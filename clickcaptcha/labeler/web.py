@@ -384,9 +384,24 @@ def create_site(contexts: list[LabelerContext], webui: Path):
             and hasattr(fetcher, "verify_code")
             and (record.get("cgid") or getattr(fetcher, "last_image", "") == path.name)
         )
+        suggestion = None
+        if context.mode != "click":
+            try:
+                predicted = predict_text_sample(path, "")
+                if predicted.get("text"):
+                    suggestion = {
+                        "text": predicted["text"],
+                        "confidence": predicted.get("confidence"),
+                        "margin": predicted.get("margin"),
+                    }
+            except (OSError, ImportError, ValueError):
+                suggestion = None
+            except Exception:  # noqa: BLE001 - model is optional
+                suggestion = None
         return jsonify(
             {
                 "name": path.name,
+                "suggestion": suggestion,
                 "verifiable": verifiable,
                 "image": f"data:image/{suffix};base64," + base64.b64encode(data).decode(),
                 "width": width,

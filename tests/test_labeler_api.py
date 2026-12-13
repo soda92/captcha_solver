@@ -277,6 +277,33 @@ class LabelerAPITest(unittest.TestCase):
         self.assertEqual(data["text"], "ABAA")
         self.assertEqual(data["distance"], 1)
 
+    def test_next_text_includes_model_suggestion(self):
+        app = create_app(
+            inbox=self.inbox,
+            sample_root=self.samples,
+            provider="vone",
+            mode="text",
+            webui=self.webui,
+            fetcher=None,
+            prefetch=4,
+        )
+        client = app.test_client()
+        prediction = {
+            "text": "AB12",
+            "confidence": -0.1,
+            "margin": 1.2,
+            "exact": False,
+            "distance": 4,
+            "characters": 0,
+        }
+        with patch(
+            "clickcaptcha.labeler.web.predict_text_sample",
+            return_value=prediction,
+        ):
+            data = client.get("/api/next").get_json()
+        self.assertEqual(data["name"], "one.jpg")
+        self.assertEqual(data["suggestion"]["text"], "AB12")
+
     def test_multi_provider_site_scopes_requests(self):
         from clickcaptcha.labeler import LabelerContext, create_site
 

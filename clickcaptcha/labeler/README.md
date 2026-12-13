@@ -61,7 +61,9 @@ The Svelte UI lives in `../webui` and talks only to `web.py`'s JSON endpoints.
 ## UI
 
 - **Label**: click points or type the code. `Enter` saves, `S` skips, `Ctrl+Z`
-  undoes clicks, `?` shows help. Drafts (code or points) survive a refresh.
+  undoes clicks, `?` shows help. Drafts (code or points) survive a refresh. In
+  text mode the current image gets a model suggestion with a high/medium/low
+  confidence and a **Use** button (it fills/selects the box, never auto-saves).
 - **Review**: confirmed samples; for text, shows the model's reading and offers
   "Use model answer" for unverified labels. Verified labels are locked.
 - **Train**: job buttons and a live, auto-scrolling log with epoch progress/ETA

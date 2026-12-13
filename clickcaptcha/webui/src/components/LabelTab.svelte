@@ -23,6 +23,18 @@
   let verifyChecked = false;
   let currentName = "";
   $: canVerify = verifyEnabled && Boolean(current && current.verifiable);
+  $: suggestion =
+    current && current.suggestion && current.suggestion.text
+      ? current.suggestion
+      : null;
+  $: suggestionLevel =
+    !suggestion || suggestion.confidence === null || suggestion.confidence === undefined
+      ? ""
+      : suggestion.confidence >= -0.45
+        ? "high"
+        : suggestion.confidence >= -0.7
+          ? "medium"
+          : "low";
 
   function draftKey(name) {
     return `captcha.draft.text.${name}`;
@@ -73,6 +85,16 @@
     onAddPoint([x, y]);
   }
 
+  async function useSuggestion() {
+    if (!suggestion) return;
+    textCode = suggestion.text;
+    await tick();
+    if (inputEl) {
+      inputEl.focus();
+      inputEl.select();
+    }
+  }
+
   async function submitText() {
     if (!textCode.trim()) return;
     const saved = await onTextSave(textCode.trim(), canVerify && verifyChecked);
@@ -97,6 +119,13 @@
       </span>
     {/each}
   </div>
+  {#if mode !== "click" && suggestion}
+    <p class="hint">
+      Model suggestion: <strong>{suggestion.text}</strong>
+      {#if suggestionLevel}· {suggestionLevel} confidence{/if}
+      <button class="secondary" on:click={useSuggestion}>Use</button>
+    </p>
+  {/if}
   {#if mode === "click"}
     <div class="toolbar">
       <button class="secondary" on:click={onUndo} disabled={!points.length}>Undo</button>
