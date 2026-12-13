@@ -41,7 +41,9 @@ uv run --extra click python -m clickcaptcha.labeler \
 
 # VONE + aTrust in one site (provider selector in the header)
 uv run --extra click python -m clickcaptcha.labeler \
-  --account atrust=玉桥VPN-1 --account vone=大红门Vone-AI6 --port 8765 --open
+  --account atrust=玉桥VPN-1 --account vone=大红门Vone-AI6 \
+  --provider-max atrust=100 --provider-max vone=400 \
+  --port 8765 --open
 ```
 
 - 10 s interval + 0–2 s jitter, a three-image buffer and a persisted daily cap.

@@ -10,13 +10,17 @@ uv run --extra click python -m clickcaptcha.labeler --profile <name> --open
 
 # several providers in one site (recommended)
 uv run --extra click python -m clickcaptcha.labeler \
-  --account atrust=玉桥VPN-1 --account vone=大红门Vone-AI6 --port 8765 --open
+  --account atrust=玉桥VPN-1 --account vone=大红门Vone-AI6 \
+  --provider-max atrust=100 --provider-max vone=400 \
+  --port 8765 --open
 ```
 
 `--provider vone` selects text mode automatically; `--provider atrust`
 (click) is the default. With `--account PROVIDER=PROFILE` (repeatable) one
 process serves every provider, and the header gets a provider selector. APIs
-take `?provider=<name>` and fetching/pausing is per provider. See
+take `?provider=<name>` and fetching/pausing is per provider. Daily fetch caps
+are per provider (`--provider-max PROVIDER=N`, overriding `--max-per-day`;
+0 = unlimited); the click captcha is harder, so give aTrust a smaller cap. See
 `docs/vone-captcha.md` for the VONE profile.
 
 ## Modules

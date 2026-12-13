@@ -77,7 +77,15 @@ def main(argv=None) -> int:
         "--max-per-day",
         type=int,
         default=200,
-        help="daily fetch cap (0 = unlimited, default: %(default)s)",
+        help="default daily fetch cap (0 = unlimited, default: %(default)s)",
+    )
+    parser.add_argument(
+        "--provider-max",
+        action="append",
+        default=[],
+        metavar="PROVIDER=N",
+        help="per-provider daily fetch cap, overriding --max-per-day "
+        "(repeatable), e.g. --provider-max atrust=100 --provider-max vone=400",
     )
     parser.add_argument(
         "--prefetch",
@@ -103,6 +111,18 @@ def main(argv=None) -> int:
         return 1
 
     accounts = _accounts(args, parser)
+    provider_max: dict[str, int] = {}
+    for item in args.provider_max:
+        if "=" not in item:
+            parser.error("--provider-max must be PROVIDER=N")
+        name, raw = item.split("=", 1)
+        try:
+            value = int(raw)
+        except ValueError:
+            parser.error(f"--provider-max {item}: N must be an integer")
+        if value < 0:
+            parser.error("--provider-max cannot be negative")
+        provider_max[name.strip().lower()] = value
     multi = len(accounts) > 1
     if multi and args.inbox:
         print("labeler: --inbox only applies to a single account", file=sys.stderr)
@@ -137,6 +157,7 @@ def main(argv=None) -> int:
             if args.prefetch is not None
             else (3 if provider == "vone" else 4)
         )
+        max_per_day = provider_max.get(provider, args.max_per_day)
         fetcher = None
         if not args.no_fetch:
             gateway = args.gateway
@@ -153,7 +174,7 @@ def main(argv=None) -> int:
                     inbox=inbox,
                     interval=interval,
                     jitter=jitter,
-                    max_per_day=args.max_per_day,
+                    max_per_day=max_per_day,
                     logf=lambda message, name=provider: print(
                         f"labeler[{name}]: {message}", file=sys.stderr
                     ),
