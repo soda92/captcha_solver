@@ -10,9 +10,9 @@ Toolkit for training and running CAPTCHA solvers used by the VPN clients:
   portals) and a math-expression variant.
 - **Labeling and training UI** — a PySide GUI for sorting raw captures into
   labeled datasets, plus CLI tools for training, evaluation and export.
-- **Click (graph) CAPTCHAs** — experimental template-matching baseline for the
-  aTrust "click the characters in order" CAPTCHA, plus the dataset collected by
-  vpngui; see [the design notes](docs/click-captcha.md).
+- **Click (graph) CAPTCHAs** — experimental template-matching baseline and a
+  Flask + Svelte labeling UI for the aTrust "click the characters in order"
+  CAPTCHA; see [the design notes](docs/click-captcha.md).
 
 AGPL-3.0-or-later. See [LICENSE](LICENSE).
 
@@ -140,14 +140,14 @@ aTrust gateways (for example 玉桥VPN-1) ask the user to click characters in th
 order shown by a caption, e.g. `Click in order "通" "忽" "元"` over a photo with
 six scattered glyphs. The images are 272×192 JPEG.
 
-An **experimental template-matching baseline** lives in `click/` (needs
+An **experimental template-matching baseline** lives in `clickcaptcha/` (needs
 `--extra click`):
 
 ```bash
-uv run --extra click python -m click.solver captcha.jpeg
+uv run --extra click python -m clickcaptcha.solver captcha.jpeg
 # {"coordinates": [[206, 22], [171, 55], [193, 95]], "confidence": 0.5, ...}
 
-uv run --extra click python -m click.solver --min-confidence 0.45 captcha.jpeg
+uv run --extra click python -m clickcaptcha.solver --min-confidence 0.45 captcha.jpeg
 ```
 
 It parses the caption (quoted glyphs between quote marks), then matches each
@@ -172,35 +172,49 @@ a hard 10 s floor, jitter is added, the daily cap lives in
 `fetch-state.json`, and it stops on the first error instead of retrying.
 
 Then label locally (click the characters in the order shown in the caption).
-The labeler can fetch on demand, so fetching and labeling form one loop:
+The labeler can fetch on demand, so fetching and labeling form one loop. Its
+UI is a Vite/Svelte app served by a small Flask server:
 
 ```bash
-uv run --extra click python -m click.labeler --profile 玉桥VPN-1 --open
-# auto: fetch when <2 queued, >=20 s (+jitter) between fetches, daily cap shared
-# with the vpnc fetcher; --no-fetch labels existing images only
+pnpm --dir clickcaptcha/webui install   # once; approves the esbuild build script
+pnpm --dir clickcaptcha/webui build
+
+uv run --extra click python -m clickcaptcha.labeler --profile 玉桥VPN-1 --open
+# fetch when <4 queued, >=10 s (+0-3 s jitter) between fetches; daily cap shared
+# with `vpnc captcha-samples fetch`; --no-fetch labels existing images only
 ```
 
-Labels take ~10 s each, so the default 20 s fetch interval keeps a small queue
-without hammering the gateway; the UI shows a cooldown countdown when it has to
-wait.
+Labels take a few seconds each, so the default 10 s interval and four-image
+buffer keep the queue full; the UI shows a cooldown countdown when the gateway
+is ahead. The web UI also has:
+
+- **Review**: browse labeled samples with their saved points; delete or move a
+  sample back to the queue for relabeling.
+- **Evaluate**: run the solver on the whole dataset in-process.
+- **Calibrate**: sweep confidence thresholds, show coverage/precision, and
+  write `clickcaptcha/calibration.json` (the solver uses it as the default
+  `--min-confidence`).
+
+`uv run --extra click` is still needed for solving/calibration (OpenCV); the
+labeling endpoints only need Pillow and Flask.
 
 The labeler writes directly into vpngui's sample store
 (`~/.config/vpngui/captcha-samples/atrust/<label>_<sha>.png` + `index.jsonl`),
 so the GUI's own sampling and this tool share one dataset. `--mode text`
 labels text CAPTCHAs instead. Skipped images move to `inbox/skipped/`.
 
-Evaluate on a vpngui export (from the vpngui repo):
+Evaluate on a vpngui export (from the vpngui repo), or use the Evaluate tab:
 
 ```bash
 python3 scripts/captcha/export_click.py --dest /tmp/click-dataset
-uv run --extra click python -m click.evaluate --dataset /tmp/click-dataset
+uv run --extra click python -m clickcaptcha.evaluate --dataset /tmp/click-dataset
 ```
 
 Integration: vpngui and vpnc accept the solver as an `exec:` command, and the
 JSON already carries the `confidence` field their thresholds use:
 
 ```bash
-VPNGUI_CAPTCHA_CLICK_SOLVER='exec:python3 /opt/captcha_solver/click/solver.py'
+VPNGUI_CAPTCHA_CLICK_SOLVER='exec:python3 /opt/captcha_solver/clickcaptcha/solver.py'
 ```
 
 ## Project layout

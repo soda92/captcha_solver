@@ -5,7 +5,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from click.labeler import label_from_points, sanitize_code, save_sample
+from clickcaptcha.labeler import label_from_points, sanitize_code, save_sample
 
 
 class LabelerHelpersTest(unittest.TestCase):

@@ -215,3 +215,8 @@ marimo/_static/
 marimo/_lsp/
 __marimo__/
 config.toml
+
+# click labeler web UI + local calibration
+clickcaptcha/webui/node_modules/
+clickcaptcha/webui/dist/
+clickcaptcha/calibration.json

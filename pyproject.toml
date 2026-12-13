@@ -5,6 +5,7 @@ description = "CRNN/ONNX CAPTCHA solver and training toolkit (text and click CAP
 readme = "README.md"
 requires-python = ">=3.8"
 dependencies = [
+    "flask>=3.0.3",
     "numpy<2",
     "onnxruntime==1.19.2",
     "pillow>=10.4.0",

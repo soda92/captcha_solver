@@ -206,13 +206,18 @@ def main(argv=None) -> int:
     parser.add_argument(
         "--min-confidence",
         type=float,
-        default=0.0,
-        help="exit non-zero when the weakest match score is below this value",
+        default=None,
+        help="exit non-zero when the weakest match score is below this value "
+        "(default: clickcaptcha/calibration.json, else 0)",
     )
     parser.add_argument(
         "--pretty", action="store_true", help="indent the JSON output"
     )
     args = parser.parse_args(argv)
+
+    threshold = args.min_confidence
+    if threshold is None:
+        threshold = calibration_threshold()
 
     try:
         if args.image == "-":
@@ -223,15 +228,24 @@ def main(argv=None) -> int:
         print(f"click solver: {exc}", file=sys.stderr)
         return 1
 
-    if payload["confidence"] < args.min_confidence:
+    if payload["confidence"] < threshold:
         print(
             f"click solver: confidence {payload['confidence']:.3f} < "
-            f"{args.min_confidence:.3f}",
+            f"{threshold:.3f}",
             file=sys.stderr,
         )
         return 1
     print(json.dumps(payload, indent=2 if args.pretty else None))
     return 0
+
+
+def calibration_threshold() -> float:
+    """Threshold produced by `python -m clickcaptcha.labeler` calibration, if any."""
+    try:
+        payload = json.loads((Path(__file__).with_name("calibration.json")).read_text())
+        return float(payload.get("threshold", 0.0))
+    except (OSError, ValueError):
+        return 0.0
 
 
 if __name__ == "__main__":

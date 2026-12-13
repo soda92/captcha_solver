@@ -18,7 +18,7 @@ import statistics
 import sys
 from pathlib import Path
 
-from click.solver import solve_image
+from clickcaptcha.solver import solve_image
 
 
 def main(argv=None) -> int:

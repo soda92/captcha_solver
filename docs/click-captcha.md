@@ -1,6 +1,6 @@
 # Click (graph) CAPTCHA design
 
-> Status: experimental template-matching baseline implemented in `click/`.
+> Status: experimental template-matching baseline implemented in `clickcaptcha/`.
 
 aTrust gateways present a photo with several scattered Chinese characters and a
 caption at the bottom listing the characters to click, in order:
@@ -48,8 +48,9 @@ Metric-learning (a small CNN embedding trained with triplet loss on
 caption-glyph vs scene-glyph pairs) is the natural upgrade if template matching
 is not robust enough. The dataset below supports both.
 
-`click/solver.py` implements steps 1–3 with OpenCV (`--extra click`), and
-`click/evaluate.py` reports per-point error on an exported dataset. Current
+`clickcaptcha/solver.py` implements steps 1–3 with OpenCV (`--extra click`), and
+`clickcaptcha/evaluate.py` reports per-point error on an exported dataset. The
+labeler's Evaluate/Calibrate tabs run both without leaving the browser. Current
 result on the two captured samples: 3/3 and 2/3 points within 15 px; the miss
 is a glyph clipped by the left image border.
 
@@ -59,7 +60,7 @@ Confirmed answers come from the GUI, but more data can be collected safely:
 `vpnc captcha-samples fetch` (vpngui) uses only the anonymous `authConfig` +
 `checkCode` endpoints, so it never submits credentials and cannot lock an
 account. It enforces a 10 s floor, jitter and a persisted daily cap. Then
-`python -m click.labeler --profile <name>` (captcha_solver, `--extra click`)
+`python -m clickcaptcha.labeler --profile <name>` (captcha_solver, `--extra click`)
 presents the queue, fetches more on demand (20 s cooldown, shared daily cap) and
 writes the same store layout.
 
