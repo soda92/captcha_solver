@@ -1,2 +1,155 @@
 # captcha_solver
-solve image captcha
+
+Toolkit for training and running CAPTCHA solvers used by the VPN clients:
+
+- **Text CAPTCHAs** — a small CRNN (CNN + linear/CTC) trained from scratch with
+  PyTorch, exported to ONNX, and shipped as a single-file standalone script.
+  Current models cover 4-character alphanumeric CAPTCHAs (VONE / EasyConnect
+  portals) and a math-expression variant.
+- **Labeling and training UI** — a PySide GUI for sorting raw captures into
+  labeled datasets, plus CLI tools for training, evaluation and export.
+- **Click (graph) CAPTCHA datasets** — the aTrust "click the characters in
+  order" CAPTCHA is a different problem; the vpngui client records confirmed
+  answers and [the design for a solver](docs/click-captcha.md) lives here.
+
+AGPL-3.0-or-later. See [LICENSE](LICENSE).
+
+## How it works
+
+1. Images are converted to grayscale, thresholded against the background
+   colour, and resized to a **100×32** canvas (aspect ratio preserved, centred).
+2. The CRNN (`solver/ml_solver.py`) reduces the canvas to a 23-step sequence
+   over 256 features and predicts one character per step.
+3. Training uses `CTCLoss`; inference greedily decodes the argmax sequence
+   (CTC blank = `-`).
+4. Vocabulary (4 characters, no `0/1/I/O` ambiguity):
+   `23456789ABCDEFGHJKLMNPQRSTUVWXYZ`.
+   The math variant uses `012345678+-=?` and evaluates the decoded expression.
+
+`model.pth` / `model.onnx` are gitignored; a fresh clone has to train a model or
+use a standalone build from a machine that has one.
+
+## Install
+
+Requires Python 3.9+ (pinned in `.python-version`) and [uv](https://docs.astral.sh/uv/):
+
+```bash
+git clone https://github.com/soda92/captcha_solver.git
+cd captcha_solver
+uv sync --no-dev     # inference only (onnxruntime, pillow, numpy)
+uv sync --dev        # training + labeling (torch, torchvision, PySide2)
+```
+
+## Solve a CAPTCHA
+
+```bash
+# From a file (needs model.onnx in the working directory)
+uv run --no-dev python -m solver test_images/W3KY.jpeg
+
+# From stdin, e.g. from a VPN client's captcha hook
+uv run --no-dev python -m solver - < captcha.jpeg
+```
+
+`--no-dev` keeps the multi-gigabyte torch/CUDA training stack out of the
+inference environment.
+
+The standalone build embeds the ONNX model and needs only `onnxruntime` +
+`pillow`, no repo layout:
+
+```bash
+uv run python release/build.py alphanumeric   # -> dist/standalone_alphanumeric.py
+uv run python release/build.py math           # -> dist/standalone_math.py
+
+python dist/standalone_alphanumeric.py < captcha.jpeg
+```
+
+Both print only the answer (or an `ERROR…` string) on stdout, which makes them
+usable as a solver command for:
+
+- **vpngui / pactun browser middleware**: `exec:python3 /path/standalone_alphanumeric.py`
+- **vpnc headless**: `--captcha-cmd "python3 /path/standalone_alphanumeric.py"`
+- **vpngui click CAPTCHAs** (coordinates, once a model exists):
+  `VPNGUI_CAPTCHA_CLICK_SOLVER=exec:...`
+
+## Label data and train
+
+Captures are labeled by renaming them `<LABEL>_<n>.jpeg` (the trainer reads the
+part before the first `_`). Use the labeling tool instead of renaming by hand:
+
+```bash
+uv run python -m labeling_tool   # PySide GUI: sort/skip/label raw captures
+```
+
+Datasets in this repo:
+
+| Directory | Contents |
+| :--- | :--- |
+| `raw_captchas/` | unlabeled portal captures |
+| `num_captchas/` | labeled 4-character alphanumeric set |
+| `test_images/` | evaluation set, filename = expected answer (gitignored) |
+| `num_test_images/` | evaluation set for the math variant (gitignored) |
+
+Model files (`model.pth`, `model.onnx`) and `dist/` are gitignored; train them
+locally or build the standalone scripts on a machine that has them.
+
+Then train, export and evaluate in one command:
+
+```bash
+uv run python -m trainer --train alphanumeric --eval alphanumeric
+uv run python -m trainer --train math --eval math
+```
+
+This writes `model.pth`, exports `model.onnx` (or `model_math.*`) and prints
+per-image results plus accuracy over `test_images/` (`num_test_images/` for
+math). Evaluation alone:
+
+```bash
+uv run python -m trainer --eval alphanumeric
+uv run python -m trainer.evaluate                      # defaults
+```
+
+## Click (graph) CAPTCHAs
+
+aTrust gateways (for example 玉桥VPN-1) ask the user to click characters in the
+order shown by a caption, e.g. `Click in order "通" "忽" "元"` over a photo with
+six scattered glyphs. The images are 272×192 JPEG.
+
+This needs a different pipeline than the CRNN (instruction parsing + glyph
+localisation); see [docs/click-captcha.md](docs/click-captcha.md). The vpngui
+client already records confirmed answers (image + ordered points) and exports
+them with:
+
+```bash
+python3 scripts/captcha/export_click.py --dest /tmp/click-dataset
+# labels.jsonl: {"image": ..., "points": [[x,y],...], "width": 272, "height": 192, ...}
+```
+
+## Project layout
+
+```text
+solver/            CRNN, ONNX runtime, preprocessing, standalone entry point
+trainer/           train / export / evaluate (+ math variants), CLI in __main__
+labeling_tool/     PySide labeling GUI (__main__ entry point)
+release/build.py   embeds model.onnx into a single-file script
+raw_captchas/      unlabeled captures
+num_captchas/      labeled alphanumeric dataset
+test_images/       evaluation images (label = filename)
+docs/              design notes (click CAPTCHA)
+```
+
+## Development
+
+```bash
+uv run ruff check .          # lint
+uv run python -m compileall solver trainer labeling_tool
+```
+
+Notes and known limitations:
+
+- The model assumes exactly four characters; variable-length decoding exists
+  but the datasets are all 4-character.
+- No confidence score is reported yet, so callers cannot reject uncertain
+  answers automatically.
+- The click CAPTCHA solver is still a design; only data collection exists.
+- Old `train.sh`, `templates/` and `GEMINI.md` are leftovers from earlier
+  template-matching experiments and are not used by the current pipeline.
