@@ -1,5 +1,7 @@
 # captcha_solver
 
+[![CI](https://github.com/soda92/captcha_solver/actions/workflows/ci.yml/badge.svg)](https://github.com/soda92/captcha_solver/actions/workflows/ci.yml)
+
 Toolkit for training and running CAPTCHA solvers used by the VPN clients:
 
 - **Text CAPTCHAs** — a small CRNN (CNN + linear/CTC) trained from scratch with
@@ -54,14 +56,37 @@ uv run --no-dev python -m solver - < captcha.jpeg
 inference environment.
 
 The standalone build embeds the ONNX model and needs only `onnxruntime` +
-`pillow`, no repo layout:
+`pillow`, no repo layout. Prebuilt scripts and the ONNX models are attached to
+[releases](https://github.com/soda92/captcha_solver/releases):
 
 ```bash
+curl -fsSLO https://github.com/soda92/captcha_solver/releases/download/v0.2.0/standalone_alphanumeric.py
+python standalone_alphanumeric.py < captcha.jpeg
+
+# Or build it yourself from a trained model:
 uv run python release/build.py alphanumeric   # -> dist/standalone_alphanumeric.py
 uv run python release/build.py math           # -> dist/standalone_math.py
-
-python dist/standalone_alphanumeric.py < captcha.jpeg
 ```
+
+### Confidence and rejection
+
+Both the CLI and the standalone scripts report the **weakest character
+probability** and can refuse uncertain answers:
+
+```bash
+uv run --no-dev python -m solver --json captcha.jpeg
+# {"answer": "UEPL", "confidence": 0.9977}
+
+uv run --no-dev python -m solver --min-confidence 0.9 captcha.jpeg
+# prints "low confidence 0.608 < 0.900" on stderr and exits 1
+
+CAPTCHA_MIN_CONFIDENCE=0.9 python standalone_alphanumeric.py < captcha.jpeg
+```
+
+Exit code 1 also covers a missing model. Solver hooks (`--captcha-cmd`,
+`exec:` middleware specs, `VPNGUI_CAPTCHA_CLICK_SOLVER`) therefore fall back to
+the interactive prompt instead of submitting a guess when the caller checks the
+exit status.
 
 Both print only the answer (or an `ERROR…` string) on stdout, which makes them
 usable as a solver command for:
@@ -142,14 +167,22 @@ docs/              design notes (click CAPTCHA)
 ```bash
 uv run ruff check .          # lint
 uv run python -m compileall solver trainer labeling_tool
+uv run python -m unittest discover -s tests -v
+uv run python tests/eval_smoke.py   # needs model.onnx
 ```
+
+CI (`.github/workflows/ci.yml`) runs the compile check, unit tests, suspicious-
+construct linting, and downloads the released `model.onnx` to enforce an 85%
+accuracy floor on the eight images in `tests/data/`. The current model scores
+36/37 (97.3%) on the larger local `test_images/` set.
 
 Notes and known limitations:
 
 - The model assumes exactly four characters; variable-length decoding exists
   but the datasets are all 4-character.
-- No confidence score is reported yet, so callers cannot reject uncertain
-  answers automatically.
+- Confidence is the weakest character probability; it is useful as a
+  rejection threshold but is not calibrated. The math variant reports the
+  confidence of the decoded expression, not of the evaluated result.
 - The click CAPTCHA solver is still a design; only data collection exists.
 - Old `train.sh`, `templates/` and `GEMINI.md` are leftovers from earlier
   template-matching experiments and are not used by the current pipeline.

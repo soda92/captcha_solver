@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.9"
+          enable-cache: true
+
+      - name: Install inference dependencies
+        run: uv sync --no-dev
+
+      - name: Compile check
+        run: uv run --no-dev python -m compileall -q solver trainer labeling_tool
+
+      - name: Unit tests
+        run: uv run --no-dev python -m unittest discover -s tests -v
+
+      - name: Download released model
+        run: >
+          curl -fsSL -o model.onnx
+          https://github.com/soda92/captcha_solver/releases/download/v0.2.0/model.onnx
+
+      - name: Solver smoke test (accuracy floor)
+        run: uv run --no-dev python tests/eval_smoke.py
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/ruff-action@v3
+        with:
+          args: check --select E9,F63,F7,F82

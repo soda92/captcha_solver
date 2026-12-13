@@ -1,6 +1,7 @@
 import onnxruntime as ort
 import numpy as np
 import os
+from solver.decoder import decode_ctc
 from solver.utils import ImgUtil
 
 
@@ -24,9 +25,14 @@ class ONNXSolver:
         else:
             print("Warning: ONNX model not found.")
 
-    def solve(self, img_path):
+    def solve_detailed(self, img_path):
+        """Return ``(text, confidence)``; confidence is the weakest character.
+
+        ``("ERROR", 0.0)`` is returned when no model is loaded so callers can
+        keep the historical string contract.
+        """
         if not hasattr(self, "ort_session"):
-            return "ERROR"
+            return "ERROR", 0.0
 
         # Preprocess full image (100x32)
         img = self.util.preprocess(img_path)
@@ -37,21 +43,10 @@ class ONNXSolver:
         # (1, 1, 32, 100)
         img_np = img_np.reshape(1, 1, 32, 100)
 
-        # Inference
+        # Inference: (SequenceLength, Batch, NumClasses)
         outputs = self.ort_session.run(None, {self.input_name: img_np})
-        # outputs[0] is (SequenceLength, Batch, NumClasses) -> (25, 1, 33)
+        return decode_ctc(outputs[0], self.idx_to_char)
 
-        preds = outputs[0]
-        # Argmax over classes
-        preds_idx = np.argmax(preds, axis=2)  # (25, 1)
-        seq = preds_idx[:, 0]  # (25,)
-
-        # CTC Decode
-        res = []
-        prev = 0  # Blank
-        for idx in seq:
-            if idx != prev and idx != 0:
-                res.append(self.idx_to_char[idx])
-            prev = idx
-
-        return "".join(res)
+    def solve(self, img_path):
+        text, _ = self.solve_detailed(img_path)
+        return text

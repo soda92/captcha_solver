@@ -1,11 +1,32 @@
 import numpy as np
 from PIL import Image
 import onnxruntime as ort
+import os
 import sys
 import io
 
 MODEL_BYTES = None
 VOCAB_TYPE = "alphanumeric"
+
+
+def decode_ctc(log_probs, idx_to_char, blank=0):
+    """Greedy CTC decode; confidence is the weakest emitted character."""
+    scores = np.asarray(log_probs, dtype=np.float64)
+    if scores.ndim == 3:
+        scores = scores[:, 0, :]
+    indices = scores.argmax(axis=1)
+    chars = []
+    confidences = []
+    previous = blank
+    for step, index in enumerate(indices):
+        index = int(index)
+        if index != blank and index != previous:
+            chars.append(idx_to_char[index])
+            confidences.append(float(np.exp(scores[step, index])))
+        previous = index
+    if not confidences:
+        return "", 0.0
+    return "".join(chars), max(0.0, min(1.0, min(confidences)))
 
 
 class ImgUtil:
@@ -74,9 +95,9 @@ class ONNXSolver:
             print(f"Error loading model: {e}")
             self.ort_session = None
 
-    def solve(self, img_source):
+    def solve_detailed(self, img_source):
         if not self.ort_session:
-            return "ERROR_MODEL_NOT_LOADED"
+            return "ERROR_MODEL_NOT_LOADED", 0.0
 
         # Preprocess full image (100x32)
         img = self.util.preprocess(img_source)
@@ -89,22 +110,7 @@ class ONNXSolver:
 
         # Inference
         outputs = self.ort_session.run(None, {self.input_name: img_np})
-        # outputs[0] is (SequenceLength, Batch, NumClasses) -> (25, 1, 33)
-
-        preds = outputs[0]
-        # Argmax over classes
-        preds_idx = np.argmax(preds, axis=2)  # (25, 1)
-        seq = preds_idx[:, 0]  # (25,)
-
-        # CTC Decode
-        res = []
-        prev = 0  # Blank
-        for idx in seq:
-            if idx != prev and idx != 0:
-                res.append(self.idx_to_char[idx])
-            prev = idx
-
-        result_str = "".join(res)
+        result_str, confidence = decode_ctc(outputs[0], self.idx_to_char)
 
         if VOCAB_TYPE == "math":
             try:
@@ -113,11 +119,15 @@ class ONNXSolver:
                 # Simple and safe eval (only allow 0-9, +, -)
                 allowed = set("0123456789+-")
                 if all(c in allowed for c in expr):
-                    return str(eval(expr))
+                    return str(eval(expr)), confidence
             except Exception:
                 pass
 
-        return result_str
+        return result_str, confidence
+
+    def solve(self, img_source):
+        text, _ = self.solve_detailed(img_source)
+        return text
 
 
 def solve(source):
@@ -131,16 +141,53 @@ def solve(source):
     return solver.solve(source)
 
 
-if __name__ == "__main__":
-    # Read from stdin
+def main(argv=None):
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Solve a CAPTCHA from stdin.")
+    parser.add_argument(
+        "--min-confidence",
+        type=float,
+        default=float(os.environ.get("CAPTCHA_MIN_CONFIDENCE", "0") or 0),
+        help="exit non-zero when the weakest character is below this probability "
+        "(env: CAPTCHA_MIN_CONFIDENCE, default 0)",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help='print {"answer":..., "confidence":...} instead of the bare answer',
+    )
+    args = parser.parse_args(argv)
+
     try:
         input_data = sys.stdin.buffer.read()
         if not input_data:
-            sys.exit(1)
+            sys.stderr.write("no image data on stdin")
+            return 2
 
         solver = ONNXSolver()
-        prediction = solver.solve(io.BytesIO(input_data))
-        sys.stdout.write(prediction)
+        prediction, confidence = solver.solve_detailed(io.BytesIO(input_data))
+        if prediction.startswith("ERROR"):
+            sys.stderr.write(prediction)
+            return 1
+        if confidence < args.min_confidence:
+            sys.stderr.write(
+                f"low confidence {confidence:.3f} < {args.min_confidence:.3f}"
+            )
+            return 1
+        if args.json:
+            import json
+
+            sys.stdout.write(
+                json.dumps({"answer": prediction, "confidence": confidence})
+            )
+        else:
+            sys.stdout.write(prediction)
+        return 0
     except Exception as e:
         sys.stderr.write(str(e))
-        sys.exit(1)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

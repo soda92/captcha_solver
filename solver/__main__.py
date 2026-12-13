@@ -7,6 +7,8 @@ be used directly as a CAPTCHA solver command.
 
 import argparse
 import io
+import json
+import os
 import sys
 
 from solver.onnx_solver import ONNXSolver
@@ -34,6 +36,18 @@ def main(argv=None):
         default="alphanumeric",
         help="character set of the model (default: %(default)s)",
     )
+    parser.add_argument(
+        "--min-confidence",
+        type=float,
+        default=float(os.environ.get("CAPTCHA_MIN_CONFIDENCE", "0") or 0),
+        help="exit non-zero when the weakest character is below this probability "
+        "(env: CAPTCHA_MIN_CONFIDENCE, default 0)",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help='print {"answer":..., "confidence":...} instead of the bare answer',
+    )
     args = parser.parse_args(argv)
 
     solver = ONNXSolver(args.model, vocab_type=args.vocab)
@@ -47,11 +61,20 @@ def main(argv=None):
     else:
         source = args.image
 
-    answer = solver.solve(source)
+    answer, confidence = solver.solve_detailed(source)
     if not answer or answer.startswith("ERROR"):
         print(answer or "empty answer", file=sys.stderr)
         return 1
-    print(answer)
+    if confidence < args.min_confidence:
+        print(
+            f"low confidence {confidence:.3f} < {args.min_confidence:.3f}",
+            file=sys.stderr,
+        )
+        return 1
+    if args.json:
+        print(json.dumps({"answer": answer, "confidence": confidence}))
+    else:
+        print(answer)
     return 0
 
 
