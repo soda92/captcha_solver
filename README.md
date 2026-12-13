@@ -272,11 +272,11 @@ classes (`l` folds to `L`, but `1` does not). The model is a conv stack +
 **character accuracy** and exact match.
 
 The 5k–10k figure in the design notes comes from the PHIS profile; VONE looks
-far easier. Greedy CTC drops characters, so inference uses a 4-character
-constrained beam search (`ctc_prefix_beam_decode`); on a checkpoint with 48.6%
-greedy exact it reaches **71.4% exact / 90% char**. The beam also returns a
-confidence score (top 50% of the pilot val answers were 100% exact), which the
-client can use to abstain. See [docs/vone-captcha.md](docs/vone-captcha.md).
+far easier. With 263 case-insensitive samples (PHIS conv init, 300 epochs) the
+BiLSTM reaches **86.5% val exact / 96.6% char**; greedy and the 4-character
+beam decoder agree. The labeler's live accuracy panel is ~96% exact on the
+newest samples. The beam decoder also returns a confidence score for
+abstaining. See [docs/vone-captcha.md](docs/vone-captcha.md).
 
 ## Bundled sample datasets
 
@@ -285,8 +285,8 @@ train and evaluate without collecting first:
 
 | dir | provider | samples |
 | :--- | :--- | :--- |
-| `datasets/vone/` | VONE text | 186 (172 gateway-verified) |
-| `datasets/atrust/` | aTrust click | 133 |
+| `datasets/vone/` | VONE text | 263 (243 gateway-verified) |
+| `datasets/atrust/` | aTrust click | 166 |
 
 The layout matches `~/.config/vpngui/captcha-samples/<provider>/`
 (`<label>_<sha12>.png` + `index.jsonl`). Use it in place:

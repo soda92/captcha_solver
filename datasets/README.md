@@ -6,8 +6,8 @@ names were removed; there are no credentials, cookies or `cgid` values.
 
 | dir | provider | samples | notes |
 | :--- | :--- | :--- | :--- |
-| `vone/` | VONE text | 186 | 172 verified against the gateway |
-| `atrust/` | aTrust click | 133 | click points in order |
+| `vone/` | VONE text | 263 | 243 verified against the gateway |
+| `atrust/` | aTrust click | 166 | click points in order |
 
 The layout matches `~/.config/vpngui/captcha-samples/<provider>/`:
 `<label>_<sha12>.png` plus `index.jsonl`.
@@ -32,8 +32,10 @@ cp -r datasets/vone ~/.config/vpngui/captcha-samples/
 
 ## Provenance
 
-The images are gateway-generated CAPTCHA challenges collected for solver
-training. The aTrust samples contain vendor-rendered background photos. Treat
+Snapshot: 2026-12-13. The images are gateway-generated CAPTCHA challenges
+collected for solver training. Newer VONE rows may include `suggestion` /
+`assisted` metadata from the labeler (ignored by training). The aTrust samples
+contain vendor-rendered background photos. Treat
 this directory as a small periodic snapshot rather than an append-only log:
 binary history grows quickly. If it grows past a few tens of MB, move it to
 Git LFS or release assets.

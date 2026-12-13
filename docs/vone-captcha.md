@@ -114,26 +114,30 @@ belong to the aTrust click CAPTCHA. “steps” is epochs for VONE.
 - **Checkpoint safety**: saving a new model copies the previous one to
   `vone.prev.pth` / `vone.prev.json` first.
 
-### Pilot results (2026-12-13)
+### Results (2026-12-13)
 
-The store had ~180 samples at the time (186 later, 172 verified):
+The store grew from ~180 samples during the first pilots to **263 (243
+verified)** for the 300-epoch run:
 
 | run | val char | val exact |
 | :--- | :--- | :--- |
-| BiLSTM, 200×60, case-insensitive, 50 epochs | 93% | 74% |
+| BiLSTM, 200×60, case-insensitive, 50 epochs (pilot) | 93% | 74% |
 | BiLSTM, 200×60, 36 classes, 400 epochs, no init | ~80% | 43–49% |
 | same + `--init model_phis.pth`, stopped at epoch 65 | 91% | 69% |
-| greedy checkpoint above, **beam-4 decode** | 90% | **71%** |
+| earlier 48.6%-greedy checkpoint, **beam-4 decode** | 90% | 71% |
+| **BiLSTM, 300 epochs, PHIS init, 263 samples** | **96.6%** | **86.5%** |
 
-Greedy decoding is the weak link: on the 48.6%-exact checkpoint, a 4-character
-constrained beam search recovered **71.4% exact** (and 90% character accuracy).
-On that pilot validation set, the top 50% of answers by beam confidence were
-100% exact — an abstain threshold is therefore worth pursuing.
+The current checkpoint is the last row. Greedy and 4-character beam decoding
+both give **86.5% exact**; the labeler's live panel scored ~96% exact on the
+newest 25 samples. Beam decoding remains as a guard against dropped characters
+(the earlier checkpoint needed 71.4% vs 48.6%). On the 35-image pilot, the top
+50% by beam confidence were 100% exact; recheck the threshold on more data.
 
-These are pilot numbers on a 20 % validation split; the model is not yet good
-enough for unattended login. More labels are the main lever. The 5k–10k figure
-in the vpngui design notes was inherited from the PHIS profile and is **not** a
-VONE requirement — a few hundred well-labeled, verified samples may be enough.
+Unattended login still needs a live-acceptance measurement: the throwaway-
+account runner (`python -m clickcaptcha.measure_vone`) fetches fresh challenges,
+solves them, and submits them to the gateway for an acceptance rate. The 5k–10k
+figure in the vpngui notes came from the PHIS profile and is **not** a VONE
+requirement — a few hundred verified samples are enough to be useful.
 
 ## Inference
 
