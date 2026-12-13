@@ -190,6 +190,12 @@ python solver/vone_standalone.py --json < captcha.png   # {"text","confidence"}
 - **Windows one-file build**: `scripts/package_vone_solver.ps1` runs PyInstaller
   `--onefile` and copies `vone.onnx` + `vone.onnx.json` next to
   `vone-solve.exe`. PyTorch is not needed on the worker.
+- **Arch package**: the model/sidecar are bundled under
+  `vpn-gui/packaging/arch-wails/vone/`. After retraining, refresh them with
+  `scripts/sync_arch_package_solver.sh`, bump `pkgrel`, and rebuild.
+- **Keep the verified data**: `measure_vone --save-samples` stores each
+  gateway-accepted answer as a `verified` sample (marked `assisted`) so the next
+  training run sees it.
 
 Each wrong CAPTCHA on a real login counts toward `login_err_num`, so keep the
 retry budget and use a low-risk account for the first live tests.

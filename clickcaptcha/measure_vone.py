@@ -23,11 +23,13 @@ from pathlib import Path
 
 from clickcaptcha.labeler.config import (
     app_config_dir,
+    default_samples,
     fetch_records,
     load_profile,
 )
 from clickcaptcha.labeler.evaluation import predict_text_sample
 from clickcaptcha.labeler.fetch import VoneFetcher
+from clickcaptcha.labeler.store import save_sample
 
 DEFAULT_OUT = app_config_dir() / "vone-live-measure.jsonl"
 
@@ -50,6 +52,11 @@ def main(argv=None) -> int:
     parser.add_argument("--interval", type=float, default=12.0)
     parser.add_argument("--jitter", type=float, default=3.0)
     parser.add_argument("--max-errors", type=int, default=3)
+    parser.add_argument(
+        "--save-samples",
+        action="store_true",
+        help="store gateway-accepted answers as verified samples (assisted)",
+    )
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     args = parser.parse_args(argv)
     if not 1 <= args.count <= 200:
@@ -63,6 +70,13 @@ def main(argv=None) -> int:
 
     results: list[dict] = []
     errors = 0
+    saved_count = 0
+    model_path = Path(__file__).resolve().parents[1] / "clickcaptcha" / "models" / "vone.pth"
+    try:
+        stat = model_path.stat()
+        model_tag = f"{stat.st_mtime}:{stat.st_size}"
+    except OSError:
+        model_tag = ""
     with tempfile.TemporaryDirectory(prefix="vone-measure-") as tmp:
         inbox = Path(tmp)
         fetcher = VoneFetcher(
@@ -134,6 +148,38 @@ def main(argv=None) -> int:
             results.append(record)
             with args.out.open("a", encoding="utf-8") as handle:
                 handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+            if accepted and args.save_samples:
+                extra = {
+                    "source": "measure",
+                    "assisted": True,
+                    "suggestion": code,
+                    "suggestion_exact": True,
+                    "suggestion_distance": 0,
+                    "suggestion_confidence": prediction.get("confidence"),
+                    "suggestion_margin": prediction.get("margin"),
+                }
+                if model_tag:
+                    extra["suggestion_model"] = model_tag
+                try:
+                    saved = save_sample(
+                        sample_root=default_samples(),
+                        provider="vone",
+                        image_path=path,
+                        gateway=gateway,
+                        kind="text",
+                        code=code,
+                        mode="text",
+                        verified=True,
+                        extra=extra,
+                    )
+                except Exception as exc:  # noqa: BLE001 - storage boundary
+                    print(f"saved sample failed: {exc}", flush=True)
+                else:
+                    if saved:
+                        saved_count += 1
+                        print(f"saved {saved.name}", flush=True)
+                    else:
+                        print("sample already in the store", flush=True)
             valid = [row for row in results if row.get("accepted") is not None]
             accepted_count = sum(1 for row in valid if row["accepted"])
             print(
@@ -162,6 +208,7 @@ def main(argv=None) -> int:
         "accepted": accepted_count,
         "rate": round(accepted_count / len(valid), 4) if valid else None,
         "errors": errors,
+        "saved": saved_count,
         "buckets": buckets,
         "out": str(args.out),
     }
