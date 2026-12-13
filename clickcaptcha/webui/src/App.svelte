@@ -8,7 +8,19 @@
 import TrainTab from "./components/TrainTab.svelte";
   import { api } from "./lib/api.js";
 
-  let tab = "label";
+  const TABS = ["label", "review", "train", "eval"];
+
+  function storedTab() {
+    try {
+      const value = localStorage.getItem("captcha.labeler.tab");
+      if (TABS.includes(value)) return value;
+    } catch (_) {
+      /* storage unavailable */
+    }
+    return "label";
+  }
+
+  let tab = storedTab();
   let mode = "click";
   let verifyEnabled = false;
   let stats = { queue: 0, labeled_click: 0, labeled_text: 0, fetch: {}, interval: 0, prefetch: 0, calibration: null };
@@ -42,6 +54,11 @@ import TrainTab from "./components/TrainTab.svelte";
 
   function setTab(next) {
     tab = next;
+    try {
+      localStorage.setItem("captcha.labeler.tab", next);
+    } catch (_) {
+      /* storage unavailable */
+    }
     if (next === "review") void loadReview();
   }
 

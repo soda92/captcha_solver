@@ -3,7 +3,17 @@
 
   import { api } from "../lib/api.js";
 
-  let steps = 800;
+  function storedSteps() {
+    try {
+      const value = Number(localStorage.getItem("captcha.trainer.steps"));
+      if (Number.isFinite(value) && value > 0) return value;
+    } catch (_) {
+      /* storage unavailable */
+    }
+    return 800;
+  }
+
+  let steps = storedSteps();
   let status = { running: false, log: "", returncode: null, seconds: 0 };
   let message = "";
   let timer = null;
@@ -20,6 +30,11 @@
   async function start(selectedMode) {
     mode = selectedMode;
     message = "";
+    try {
+      localStorage.setItem("captcha.trainer.steps", String(steps));
+    } catch (_) {
+      /* storage unavailable */
+    }
     try {
       await api("/api/train", {
         mode: selectedMode,
