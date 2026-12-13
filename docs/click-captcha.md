@@ -50,7 +50,10 @@ is not robust enough. The dataset below supports both.
 
 `clickcaptcha/solver.py` implements steps 1–3 with OpenCV (`--extra click`), and
 `clickcaptcha/evaluate.py` reports per-point error on an exported dataset. The
-labeler's Evaluate/Calibrate tabs run both without leaving the browser. Current
+labeler's Evaluate/Calibrate tabs run both without leaving the browser, and its
+Review tab overlays the solver prediction on each labeled sample with per-point
+error, which is the quickest way to see failure modes (e.g. border-clipped
+glyphs). Current
 result on the two captured samples: 3/3 and 2/3 points within 15 px; the miss
 is a glyph clipped by the left image border.
 

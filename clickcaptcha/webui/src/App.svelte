@@ -16,6 +16,10 @@ let reviewIndex = 0;
 let reviewMeta = "";
 let reviewMessage = "";
 let reviewNatural = { w: 0, h: 0 };
+let prediction = null;
+let predictionLoading = false;
+let predictionError = "";
+let predictionSha = "";
 
 let evalOutput = "No run yet.";
 let evalMessage = "";
@@ -139,6 +143,7 @@ function showReview() {
   }
   const entry = reviewEntries[reviewIndex];
   reviewNatural = { w: entry.width || 272, h: entry.height || 192 };
+  void loadPrediction(entry);
   reviewMeta = [
     `label: ${entry.label || ""}`,
     `kind: ${entry.kind || "click"}`,
@@ -152,6 +157,22 @@ function showReview() {
 
 function reviewImage(entry) {
   return "/api/labeled/image?sha=" + encodeURIComponent(entry.image_sha256);
+}
+
+async function loadPrediction(entry) {
+  prediction = null;
+  predictionError = "";
+  predictionLoading = true;
+  const sha = entry.image_sha256;
+  predictionSha = sha;
+  try {
+    const data = await api("/api/labeled/predict", { sha });
+    if (predictionSha === sha) prediction = data;
+  } catch (error) {
+    if (predictionSha === sha) predictionError = String(error.message || error);
+  } finally {
+    if (predictionSha === sha) predictionLoading = false;
+  }
 }
 
 async function reviewAction(kind) {
@@ -279,7 +300,9 @@ $: calibrationText = stats.calibration
     {/if}
     <p class="msg">{message}</p>
   {:else if tab === "review"}
-    <p class="hint">Confirmed samples. Green markers are the saved clicks.</p>
+    <p class="hint">
+      Confirmed samples. Green = your clicks, orange = the solver's prediction.
+    </p>
     {#if !reviewEntries.length}
       <p class="empty">No labeled samples yet.</p>
     {:else}
@@ -293,8 +316,28 @@ $: calibrationText = stats.calibration
             {index + 1}
           </span>
         {/each}
+        {#if prediction}
+          {#each prediction.coordinates as point, index}
+            <span class="marker predicted"
+                  title={`error ${prediction.errors[index] ?? "?"} px`}
+                  style={`left:${(point[0] / reviewNatural.w) * 100}%;top:${(point[1] / reviewNatural.h) * 100}%`}>
+              {index + 1}
+            </span>
+          {/each}
+        {/if}
       </div>
       <pre class="meta">{reviewMeta}</pre>
+      {#if predictionLoading}
+        <p class="hint">Running the solver on this sample…</p>
+      {:else if predictionError}
+        <p class="msg">Prediction unavailable: {predictionError}</p>
+      {:else if prediction}
+        <p class:hint={true}>
+          Solver: confidence {prediction.confidence}, {prediction.exact
+            ? "accepted"
+            : "miss"} (≤{prediction.tolerance}px); errors: [{prediction.errors.join(", ")}] px
+        </p>
+      {/if}
       <div class="toolbar">
         <button class="secondary" on:click={() => { reviewIndex = Math.max(0, reviewIndex - 1); showReview(); }}
                 disabled={reviewIndex === 0}>← Previous</button>

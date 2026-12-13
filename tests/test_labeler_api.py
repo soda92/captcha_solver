@@ -2,10 +2,11 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from PIL import Image
 
-from clickcaptcha.labeler import create_app, load_index, save_sample
+from clickcaptcha.labeler import compare_points, create_app, load_index, save_sample
 
 
 class LabelerAPITest(unittest.TestCase):
@@ -75,6 +76,47 @@ class LabelerAPITest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(list(self.inbox.glob("relabel-*"))), 1)
         self.assertEqual(load_index(self.samples, "atrust"), [])
+
+    def test_predict_returns_errors_and_caches(self):
+        save_sample(
+            sample_root=self.samples,
+            provider="atrust",
+            image_path=self.image,
+            gateway="g",
+            kind="click",
+            points=[[10, 20], [30, 40]],
+        )
+        entries = self.client.get("/api/labeled/list").get_json()["entries"]
+        sha = entries[0]["image_sha256"]
+
+        calls = []
+
+        def fake_solve(_path):
+            calls.append(1)
+            return {
+                "coordinates": [[12, 22], [80, 80]],
+                "confidence": 0.55,
+                "details": [{"score": 0.55}],
+            }
+
+        with patch("clickcaptcha.labeler._load_solver", return_value=fake_solve):
+            first = self.client.post("/api/labeled/predict", json={"sha": sha}).get_json()
+            second = self.client.post("/api/labeled/predict", json={"sha": sha}).get_json()
+
+        self.assertEqual(first["coordinates"], [[12, 22], [80, 80]])
+        self.assertEqual(first["errors"], [2.8, 64.0])
+        self.assertFalse(first["exact"])
+        self.assertEqual(second, first)
+        self.assertEqual(len(calls), 1, "prediction should be cached")
+
+    def test_predict_rejects_unknown_sample(self):
+        response = self.client.post("/api/labeled/predict", json={"sha": "nope"})
+        self.assertEqual(response.status_code, 404)
+
+    def test_compare_points(self):
+        self.assertTrue(compare_points([[1, 1]], [[2, 2]], tolerance=2)["exact"])
+        self.assertFalse(compare_points([[1, 1]], [[20, 20]])["exact"])
+        self.assertEqual(compare_points([[1, 1]], [])["errors"], [])
 
     def test_unknown_api_is_json_404_and_spa_falls_back(self):
         response = self.client.get("/api/nope")

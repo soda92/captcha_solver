@@ -62,7 +62,12 @@ main { padding: 18px; max-width: 980px; margin: 0 auto; }
   pointer-events: none;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
 }
-.marker.review { background: rgba(82, 196, 26, 0.9); }
+.marker.review { background: rgba(82, 196, 26, 0.9); z-index: 2; }
+.marker.predicted {
+  background: rgba(255, 159, 10, 0.9);
+  border: 1px dashed #14161a;
+  z-index: 1;
+}
 .toolbar {
   display: flex;
   align-items: center;

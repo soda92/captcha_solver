@@ -315,6 +315,23 @@ def save_calibration(payload: dict) -> None:
 # ------------------------------------------------------------ eval/calibrate
 
 
+def compare_points(
+    expected: list[list[int]], predicted: list[list[int]], tolerance: float = EVAL_TOLERANCE
+) -> dict:
+    """Per-point distances and whether the prediction is acceptable."""
+    if len(expected) != len(predicted):
+        return {"errors": [], "exact": False}
+    errors = [round(math.dist(p, q), 1) for p, q in zip(predicted, expected)]
+    return {"errors": errors, "exact": bool(errors) and all(e <= tolerance for e in errors)}
+
+
+def _load_solver():
+    """Import the OpenCV solver lazily so labeling works without the extra."""
+    from clickcaptcha.solver import solve_image
+
+    return solve_image
+
+
 def export_click_dataset(samples_root: Path, provider: str, dest: Path) -> int:
     """Write an evaluator dataset (images/ + labels.jsonl); returns sample count."""
     entries = [
@@ -385,12 +402,8 @@ def calibrate(samples_root: Path, provider: str) -> dict:
         except Exception:  # noqa: BLE001 - a broken sample must not abort calibration
             results.append((0.0, False))
             continue
-        expected = entry["points"]
-        predicted = payload["coordinates"]
-        ok = len(predicted) == len(expected) and all(
-            math.dist(p, q) <= EVAL_TOLERANCE for p, q in zip(predicted, expected)
-        )
-        results.append((float(payload["confidence"]), ok))
+        comparison = compare_points(entry["points"], payload["coordinates"])
+        results.append((float(payload["confidence"]), comparison["exact"]))
 
     lines = [f"calibration samples: {len(results)}", ""]
     table = []
@@ -550,6 +563,8 @@ def create_app(
     app = Flask(__name__)
     app.json.ensure_ascii = False
     work_lock = threading.Lock()
+    prediction_lock = threading.Lock()
+    predictions: dict[str, dict] = {}
     webui_root = webui.resolve()
 
     def fail(status: int, message: str):
@@ -707,11 +722,54 @@ def create_app(
 
     @app.post("/api/labeled/delete")
     def api_delete():
-        return review_action("delete", request.get_json(silent=True) or {})
+        payload = request.get_json(silent=True) or {}
+        predictions.pop(str(payload.get("sha", "")), None)
+        return review_action("delete", payload)
 
     @app.post("/api/labeled/relabel")
     def api_relabel():
-        return review_action("relabel", request.get_json(silent=True) or {})
+        payload = request.get_json(silent=True) or {}
+        predictions.pop(str(payload.get("sha", "")), None)
+        return review_action("relabel", payload)
+
+    @app.post("/api/labeled/predict")
+    def api_predict():
+        payload = request.get_json(silent=True) or {}
+        sha = str(payload.get("sha", ""))
+        if not sha:
+            return fail(400, "sha is required")
+        with prediction_lock:
+            if sha in predictions:
+                return jsonify(predictions[sha])
+            entries = load_index(sample_root, provider)
+            entry = next(
+                (e for e in entries if str(e.get("image_sha256")) == sha), None
+            )
+            if not entry or not entry.get("_file"):
+                return fail(404, "sample not found")
+            if (entry.get("kind") or "click") != "click":
+                return fail(400, "only click samples can be predicted")
+            try:
+                solve = _load_solver()
+            except ImportError:
+                return fail(503, "solver extra not installed (uv sync --extra click)")
+            try:
+                result = solve(Path(entry["_file"]))
+            except Exception as exc:  # noqa: BLE001 - solver boundary
+                return fail(500, str(exc))
+            comparison = compare_points(
+                entry.get("points") or [], result.get("coordinates") or []
+            )
+            prediction = {
+                "coordinates": result.get("coordinates") or [],
+                "confidence": result.get("confidence", 0.0),
+                "details": result.get("details") or [],
+                "errors": comparison["errors"],
+                "exact": comparison["exact"],
+                "tolerance": EVAL_TOLERANCE,
+            }
+            predictions[sha] = prediction
+            return jsonify(prediction)
 
     @app.post("/api/eval")
     def api_eval():

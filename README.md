@@ -188,8 +188,9 @@ Labels take a few seconds each, so the default 10 s interval and four-image
 buffer keep the queue full; the UI shows a cooldown countdown when the gateway
 is ahead. The web UI also has:
 
-- **Review**: browse labeled samples with their saved points; delete or move a
-  sample back to the queue for relabeling.
+- **Review**: browse labeled samples with their saved points, overlaid with the
+  solver's prediction (orange), per-point errors and confidence; delete or move
+  a sample back to the queue for relabeling.
 - **Evaluate**: run the solver on the whole dataset in-process.
 - **Calibrate**: sweep confidence thresholds, show coverage/precision, and
   write `clickcaptcha/calibration.json` (the solver uses it as the default
