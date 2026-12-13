@@ -132,6 +132,10 @@ def create_site(contexts: list[LabelerContext], webui: Path):
         except OSError:
             return None
 
+    def model_tag() -> str:
+        key = text_model_key()
+        return f"{key[0]}:{key[1]}" if key else ""
+
     def fail(status: int, message: str):
         response = jsonify({"error": message})
         response.status_code = status
@@ -225,6 +229,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                             ),
                             "suggestion_confidence": predicted.get("confidence"),
                             "suggestion_margin": predicted.get("margin"),
+                            "suggestion_model": model_tag(),
                             "assisted": bool(payload.get("used_suggestion")),
                         }
                 except Exception:  # noqa: BLE001 - the model is optional
@@ -353,6 +358,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
         ]
         text.reverse()  # newest first
         model_key = text_model_key()
+        tag = model_tag()
         with history_lock:
             if history_model_key[0] != model_key:
                 history_cache.clear()
@@ -363,7 +369,10 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                     break
                 label = str(entry.get("label"))
                 sha = str(entry.get("image_sha256"))
-                if entry.get("suggestion") is not None:
+                if (
+                    entry.get("suggestion") is not None
+                    and entry.get("suggestion_model") == tag
+                ):
                     prediction = {
                         "text": entry.get("suggestion"),
                         "exact": bool(entry.get("suggestion_exact")),
