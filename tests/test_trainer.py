@@ -47,6 +47,24 @@ class EmbedderTest(unittest.TestCase):
         self.assertGreaterEqual(float(output.min()), 0.0)
         self.assertLessEqual(float(output.max()), 1.0)
 
+    def test_vone_beam_decode_forces_four_characters(self):
+        import numpy as np
+
+        from solver.ml_solver import ctc_prefix_beam_decode
+
+        logits = np.full((5, 4), -10.0)
+        logits[:, 0] = -10.0
+        logits[0, 1] = -0.1
+        logits[1, 0] = -0.1
+        logits[2, 2] = -0.1
+        logits[3, 0] = -0.1
+        logits[4, 3] = -0.1
+
+        prefix, _ = ctc_prefix_beam_decode(logits, beam=4)
+        self.assertEqual(prefix, (1, 2, 3))
+        forced, _ = ctc_prefix_beam_decode(logits, beam=4, max_len=4)
+        self.assertEqual(len(forced), 4)
+
     def test_vone_bilstm_forward_shape(self):
         import torch
 

@@ -91,8 +91,17 @@ uv run --no-dev python -m clickcaptcha.trainer.train_vone \
   match — exact stays at 0 early, which previously caused the epoch-1/all-blank
   model to be saved.
 - The checkpoint records `state_dict`, `charset`, `classes`, `arch`,
-  `img_width`, `img_height` and `metrics`. `--export` writes ONNX with the same
-  input shape.
+  `img_width`, `img_height` and `metrics` (including the validation SHA list).
+  `--export` writes ONNX with the same input shape.
+- **Fixed-length decoding**: the deployed decoder is a CTC prefix beam search
+  with a hard 4-character cap (`ctc_prefix_beam_decode`), because greedy CTC
+  drops characters (the dominant failure). `--beam-eval` (on by default) records
+  `beam_exact` / `beam_char_accuracy` in the metrics JSON.
+- **Confidence**: the beam decoder also returns a normalised log-probability and
+  the margin to the runner-up, so the client can abstain on low-confidence
+  answers instead of submitting them.
+- **Checkpoint safety**: saving a new model copies the previous one to
+  `vone.prev.pth` / `vone.prev.json` first.
 
 ### Pilot results (2026-12-13)
 
@@ -103,6 +112,12 @@ The store had ~180 samples at the time (186 later, 172 verified):
 | BiLSTM, 200×60, case-insensitive, 50 epochs | 93% | 74% |
 | BiLSTM, 200×60, 36 classes, 400 epochs, no init | ~80% | 43–49% |
 | same + `--init model_phis.pth`, stopped at epoch 65 | 91% | 69% |
+| greedy checkpoint above, **beam-4 decode** | 90% | **71%** |
+
+Greedy decoding is the weak link: on the 48.6%-exact checkpoint, a 4-character
+constrained beam search recovered **71.4% exact** (and 90% character accuracy).
+On that pilot validation set, the top 50% of answers by beam confidence were
+100% exact — an abstain threshold is therefore worth pursuing.
 
 These are pilot numbers on a 20 % validation split; the model is not yet good
 enough for unattended login. More labels are the main lever. The 5k–10k figure
@@ -129,7 +144,7 @@ label with it.
 
 1. Keep collecting and verifying (the labeler is the bottleneck).
 2. Retrain with `--init`, then measure val exact again.
-3. Wire the checkpoint (with charset/image-size sidecar) into the vpngui/vpnc
-   solver hooks and add a retry budget.
+3. Wire the checkpoint (with charset/image-size sidecar) and the beam-4
+   confidence threshold into the vpngui/vpnc solver hooks with a retry budget.
 4. Measure live acceptance with the dummy-account verification trick.
 5. Package for the Windows PAS worker (ONNX + onnxruntime or a Python sidecar).

@@ -139,8 +139,9 @@
 {/if}
 {#if metrics && metrics.images}
   <p class="hint">
-    Last VONE run: val exact {metrics.exact}, char {metrics.char_accuracy} on
-    {metrics.images} images ({metrics.epochs} epochs, {metrics.generated_at}).
+    Last VONE run: greedy exact {metrics.exact}, char {metrics.char_accuracy};
+    beam-4 exact {metrics.beam_exact ?? "—"}, char {metrics.beam_char_accuracy ?? "—"}
+    on {metrics.images} images ({metrics.epochs} epochs, {metrics.generated_at}).
   </p>
 {/if}
 <pre class="out" bind:this={logEl} on:scroll={onLogScroll}>{status.log || "No training run yet."}</pre>

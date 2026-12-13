@@ -57,6 +57,8 @@ class TrainingJob:
                     str(steps),
                     "--batch",
                     str(batch),
+                    "--lr",
+                    "0.0008",
                     "--arch",
                     "bilstm",
                     "--case-insensitive",

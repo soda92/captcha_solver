@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import random
+import shutil
 import string
 import time
 from pathlib import Path
@@ -27,7 +28,7 @@ from torch.utils.data import DataLoader, Dataset
 
 from clickcaptcha.labeler.config import default_samples
 from clickcaptcha.labeler.store import load_index
-from solver.ml_solver import CRNN, build_crnn
+from solver.ml_solver import CRNN, build_crnn, ctc_prefix_beam_decode
 from solver.utils import ImgUtil
 
 DEFAULT_MODEL = Path(__file__).resolve().parent.parent / "models" / "vone.pth"
@@ -147,7 +148,9 @@ def edit_distance(a: str, b: str) -> int:
     return previous[-1]
 
 
-def evaluate(model: CRNN, dataset: VoneDataset, device, criterion=None) -> dict:
+def evaluate(
+    model: CRNN, dataset: VoneDataset, device, criterion=None, beam_len=None
+) -> dict:
     if len(dataset) == 0:
         return {"images": 0, "exact": 0.0, "exact_insensitive": 0.0}
     model.eval()
@@ -177,7 +180,15 @@ def evaluate(model: CRNN, dataset: VoneDataset, device, criterion=None) -> dict:
                 target = targets[position : position + length].tolist()
                 position += length
                 expected = "".join(dataset.idx_to_char[i] for i in target)
-                predicted = decode(indices[:, batch_index], dataset.idx_to_char)
+                if beam_len:
+                    prefix, _ = ctc_prefix_beam_decode(
+                        predictions[:, batch_index, :].cpu().numpy(),
+                        max_len=beam_len,
+                        beam=24,
+                    )
+                    predicted = "".join(dataset.idx_to_char[i] for i in prefix)
+                else:
+                    predicted = decode(indices[:, batch_index], dataset.idx_to_char)
                 total += 1
                 exact += int(predicted == expected)
                 insensitive += int(predicted.upper() == expected.upper())
@@ -235,6 +246,12 @@ def main(argv=None) -> int:
         choices=("bilstm", "crnn"),
         default="bilstm",
         help="sequence head; bilstm stabilises CTC alignment (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--beam-eval",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="report length-constrained (4-char) beam metrics at the end",
     )
     parser.add_argument("--val-fraction", type=float, default=0.2)
     parser.add_argument("--out", type=Path, default=DEFAULT_MODEL)
@@ -350,6 +367,10 @@ def main(argv=None) -> int:
     if best_state is not None:
         model.load_state_dict(best_state)
     metrics = evaluate(model, validation, device, criterion)
+    if args.beam_eval and len(validation):
+        beam_metrics = evaluate(model, validation, device, None, beam_len=4)
+        metrics["beam_exact"] = beam_metrics["exact"]
+        metrics["beam_char_accuracy"] = beam_metrics["char_accuracy"]
     metrics.update(
         {
             "train_images": len(training),
@@ -359,10 +380,18 @@ def main(argv=None) -> int:
             "img_width": args.img_width,
             "img_height": args.img_height,
             "epochs": args.epochs,
+            "val_sha256": [
+                str(entry.get("image_sha256", "")) for entry in entries[:val_count]
+            ],
             "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         }
     )
     args.out.parent.mkdir(parents=True, exist_ok=True)
+    if args.out.exists():
+        shutil.copy2(args.out, args.out.with_suffix(".prev.pth"))
+        previous_json = args.out.with_suffix(".json")
+        if previous_json.exists():
+            shutil.copy2(previous_json, args.out.with_suffix(".prev.json"))
     torch.save(
         {
             "state_dict": model.state_dict(),

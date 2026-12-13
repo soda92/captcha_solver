@@ -71,6 +71,9 @@
       {prediction.exact
         ? "· matches the label"
         : `· ${prediction.distance} edit(s) from the label`}
+      {#if prediction.confidence !== undefined}
+        · confidence {prediction.confidence} (margin {prediction.margin})
+      {/if}
     </p>
   {:else if prediction}
     <p class="hint">

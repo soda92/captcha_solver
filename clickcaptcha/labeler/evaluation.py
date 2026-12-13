@@ -121,21 +121,19 @@ def predict_text_sample(image_path: Path, label: str = "") -> dict:
     except ImportError as exc:  # pragma: no cover - training extra
         raise ImportError("torch not installed (uv sync --extra click)") from exc
 
+    from solver.ml_solver import ctc_prefix_beam_decode
+
     model, util, checkpoint = _load_text_model()
     image = util.preprocess(image_path)
     array = np.asarray(image, dtype=np.float32) / 255.0
     tensor = torch.from_numpy(array)[None, None]
     with torch.no_grad():
-        indices = model(tensor).argmax(dim=2).squeeze(1).tolist()
-    idx_to_char = dict(enumerate(checkpoint["classes"]))
-    output: list[str] = []
-    previous = 0
-    for index in indices:
-        index = int(index)
-        if index != 0 and index != previous:
-            output.append(idx_to_char[index])
-        previous = index
-    text = "".join(output)
+        logits = model(tensor)[:, 0, :].cpu().numpy()
+    classes = checkpoint["classes"]
+    candidates = ctc_prefix_beam_decode(logits, max_len=4, beam=24, top_k=2)
+    prefix, score = candidates[0]
+    text = "".join(classes[i] for i in prefix)
+    margin = float(score - candidates[1][1]) if len(candidates) > 1 else 0.0
     expected = label.strip()
     distance = _edit_distance(text.upper(), expected.upper())
     return {
@@ -144,6 +142,8 @@ def predict_text_sample(image_path: Path, label: str = "") -> dict:
         "exact": bool(expected) and text.upper() == expected.upper(),
         "distance": distance,
         "characters": len(expected),
+        "confidence": round(float(score) / 4.0, 3),
+        "margin": round(margin, 3),
     }
 
 
