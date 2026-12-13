@@ -799,9 +799,9 @@ def main(argv=None) -> int:
     )
     args = parser.parse_args(argv)
 
-    if not (args.webui / "index.html").is_file():
+    if not (args.webui_dir / "index.html").is_file():
         print(
-            f"labeler: web UI not built at {args.webui}\n"
+            f"labeler: web UI not built at {args.webui_dir}\n"
             "  pnpm --dir clickcaptcha/webui install\n"
             "  pnpm --dir clickcaptcha/webui build",
             file=sys.stderr,
@@ -839,7 +839,7 @@ def main(argv=None) -> int:
         sample_root=args.samples,
         provider=args.provider,
         mode=args.mode,
-        webui=args.webui,
+        webui=args.webui_dir,
         fetcher=fetcher,
         prefetch=max(1, args.prefetch),
     )
