@@ -132,3 +132,93 @@ mistakes from localisation mistakes.
 
 A solver should print the coordinate JSON and exit non-zero on failure so the
 client falls back to the interactive dialog.
+
+## Learning resources and public datasets
+
+The aTrust CAPTCHA is a Chinese **“click the characters in order” (文字点选)**
+CAPTCHA, so the problem is: prompt parsing → glyph detection → recognition or
+matching → ordering. There is **no public aTrust-specific dataset**; the
+material below is the closest public equivalent. Use it to pretrain and
+fine-tune on the aTrust samples in `datasets/atrust/`.
+
+### Public datasets (closest style)
+
+| dataset | contents |
+| :--- | :--- |
+| [xinhaojin/click-based-captcha-dataset](https://github.com/xinhaojin/click-based-captcha-dataset) | 4,300 Chinese character click + 2,000 icon click CAPTCHAs; **VOC and YOLO** annotations with splits — best for detector practice |
+| [Amort/captcha_chinese_click_1](https://huggingface.co/datasets/Amort/captcha_chinese_click_1) | 451 Chinese click CAPTCHA images |
+| [AIDC-AI/Captcha](https://huggingface.co/datasets/AIDC-AI/Captcha) · [AlibabaResearch/captcha-mind](https://github.com/AlibabaResearch/captcha-mind) | ~50k interactive CAPTCHA puzzles across 20 types (including click-order) |
+| [ZHEN-04/CaptchaArena](https://huggingface.co/datasets/ZHEN-04/CaptchaArena) | click-order and other interactive CAPTCHA types, plus agent trajectories |
+| [MCA-Bench (Kaggle)](https://www.kaggle.com/datasets/luffy798/mca-benchmultimodal-captchas) | multimodal CAPTCHA benchmark |
+| [FudanVI/benchmarking-chinese-text-recognition](https://github.com/FudanVI/benchmarking-chinese-text-recognition) | RCTW/CTW/LSVT/MTWI/SCUT-CTW1500 baselines for Chinese scene text (detector/recognizer pretraining) |
+| [CTW dataset](https://ctwdataset.github.io/) | 32k images / 1M Chinese character instances |
+| [PaddleOCR datasets](https://paddlepaddle.github.io/PaddleOCR/main/en/datasets/datasets.html) | Chinese/English OCR dataset recipes |
+
+Also: [janzd/awesome-scene-text](https://github.com/janzd/awesome-scene-text) (curated papers/resources).
+
+### Reference implementations
+
+| repo | approach |
+| :--- | :--- |
+| [YoTro/Geetest4_yolov8](https://github.com/YoTro/Geetest4_yolov8) | YOLOv8 detection + TrOCR/PaddleOCR + prompt order |
+| [MgArcher/Text_select_captcha](https://github.com/MgArcher/Text_select_captcha) | YOLO `char`/`target` classes + PyTorch recognition + REST API |
+| [Moyu-Dev16/CaptchaTrainingCase](https://github.com/Moyu-Dev16/CaptchaTrainingCase) | YOLOv8 + X-AnyLabeling/SAM annotation + export |
+| [AaronJny/captcha_detection](https://github.com/AaronJny/captcha_detection) | click-captcha detection solution |
+| [nickliqian/darknet_captcha](https://github.com/nickliqian/darknet_captcha) | YOLOv3 click-captcha detection; older but clear |
+| [wlkjyh/dianxuan](https://github.com/wlkjyh/dianxuan) | Siamese-network click matching |
+| [WindSeason666/Spider_Captcha](https://github.com/WindSeason666/Spider_Captcha) | YOLOv3 + Chinese recognition; ~70k text dataset, ~80% accuracy |
+| [52pojie: 点选验证码相似度识别](https://www.52pojie.cn/thread-1888314-1-1.html) | end-to-end similarity approach; references `Siamese-pytorch` |
+| [bubbliiiing/Siamese-pytorch](https://github.com/bubbliiiing/Siamese-pytorch) | clean Siamese/triplet implementation |
+| [sml2h3/ddddocr](https://github.com/sml2h3/ddddocr) · [dddd_trainer](https://github.com/sml2h3/dddd_trainer) | quick Chinese CAPTCHA OCR baseline; check community forks for 点选 |
+
+### Books, courses, videos
+
+- *Modern Computer Vision with PyTorch* (Ayyadevara & Reddy) — detection,
+  segmentation, OCR, metric learning.
+- *Dive into Deep Learning* ([d2l.ai](https://d2l.ai/), free; Chinese
+  [zh.d2l.ai](https://zh.d2l.ai/)) — vision/detection chapters, with 李沐’s
+  Bilibili course.
+- *Learning OpenCV 4* (O’Reilly) — classic template matching/features.
+- *Deep Learning for Vision Systems* (Elgendy) — intuition.
+- *Computer Vision: Algorithms and Applications* (Szeliski, free) — theory.
+- Chinese: 《动手学深度学习》《深度学习与计算机视觉》（叶韵）.
+- [Stanford CS231n](https://cs231n.stanford.edu/) — CNNs, detection,
+  segmentation; [fast.ai](https://course.fast.ai/) — practical DL.
+- [PyImageSearch](https://pyimagesearch.com/) — OpenCV/OCR/CAPTCHA;
+  [LearnOpenCV](https://learnopencv.com/); [Ultralytics](https://docs.ultralytics.com/);
+  [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR).
+- YouTube: Aladdin Persson (PyTorch YOLO/detection), Roboflow
+  (annotation/training), sentdex, Nicolas Renotte.
+- Bilibili/知乎/CSDN search terms: **点选验证码识别**, **YOLOv8 验证码**,
+  **孪生网络 验证码**, **文字点选验证码**, **PaddleOCR 教程**.
+
+### Papers
+
+- CRNN (Shi et al. 2015), CRAFT (Baek et al. 2019), DBNet (Liao et al. 2020),
+  TrOCR (Li et al. 2021) — detection/recognition.
+- FaceNet (Schroff et al. 2015), ArcFace (Deng et al. 2019), “In Defense of the
+  Triplet Loss” (Hermans et al. 2017) — metric learning.
+- von Ahn et al., *CAPTCHA: Using Hard AI Problems for Security* — background.
+
+### Concrete next experiment for aTrust
+
+1. Train a small **YOLOv8n** on the public Chinese click dataset (one `char`
+   class, or `char` + `target` as in MgArcher).
+2. Turn the 166 aTrust click **centers** into pseudo-boxes (fixed 40–48 px, or
+   connected components/SAM at the click) and fine-tune the detector.
+3. Crop detected glyphs; try **PaddleOCR** (Chinese) or **TrOCR**; if stylized
+   glyphs fail OCR, use the caption glyphs as references with a
+   Siamese/ArcFace embedder (the trainer’s triplet pipeline).
+4. Parse the prompt strip, match in prompt order, submit centers; evaluate with
+   `clickcaptcha.evaluate` (per-point <15 px).
+5. Pretrain on the public set + synthetic composites (CJK fonts over random
+   photos), then fine-tune on real aTrust labels. More real labels remain the
+   main lever.
+
+### Caveats
+
+- Public CAPTCHA datasets/repos are research-oriented and some have unclear
+  licenses; use them only on systems you own.
+- The aTrust vendor images are proprietary; keep the sample store local and
+  avoid publishing more than the sanitized snapshot.
+- The public datasets are not aTrust; fine-tune on `datasets/atrust/`.
