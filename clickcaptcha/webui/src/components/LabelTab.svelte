@@ -24,13 +24,30 @@
   let imgEl = null;
   let inputEl = null;
   let textCode = "";
-  let verifyChecked = false;
+  let verifyChecked = storedVerify();
   let currentName = "";
   let usedSuggestion = false;
   const MAG = 3;
   const LENS = 150;
   let magnifier = storedMagnifier();
   let lens = { visible: false, left: 0, top: 0, bgX: 0, bgY: 0, w: 0, h: 0 };
+
+  function storedVerify() {
+    try {
+      return localStorage.getItem("captcha.verify") === "1";
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function toggleVerify(event) {
+    verifyChecked = event.target.checked;
+    try {
+      localStorage.setItem("captcha.verify", verifyChecked ? "1" : "0");
+    } catch (_) {
+      /* storage unavailable */
+    }
+  }
 
   function storedMagnifier() {
     try {
@@ -256,7 +273,13 @@
       <button class="secondary" on:click={onSkip}>Skip</button>
       {#if canVerify}
         <label class="hint">
-          <input id="verify-gateway" name="verify" type="checkbox" bind:checked={verifyChecked} />
+          <input
+            id="verify-gateway"
+            name="verify"
+            type="checkbox"
+            checked={verifyChecked}
+            on:change={toggleVerify}
+          />
           Verify with gateway
         </label>
       {/if}

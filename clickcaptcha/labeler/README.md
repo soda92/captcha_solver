@@ -67,7 +67,8 @@ The Svelte UI lives in `../webui` and talks only to `web.py`'s JSON endpoints.
   arrow-key nudging of the last point (Shift = 5 px). In text mode the current image gets a model suggestion
   with a high/medium/low confidence, a **Use** button (fills/selects, never
   auto-saves) and, for high confidence, a one-click **Verify & save** (one
-  throwaway login attempt).
+  throwaway login attempt). The **Verify with gateway** checkbox and the
+  magnifier toggle persist across refreshes.
 - **Review**: confirmed samples, filtered by all/verified/unverified; for text,
   shows the model's reading and offers "Use model answer" for unverified
   labels. Verified labels are locked.
