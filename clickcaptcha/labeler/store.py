@@ -86,6 +86,43 @@ def rewrite_index(samples_root: Path, provider: str, drop_sha: str) -> None:
     tmp.replace(path)
 
 
+def update_label(
+    samples_root: Path, provider: str, sha: str, label: str
+) -> Path | None:
+    """Rewrite a sample's label in the index (and rename its image)."""
+    directory = provider_dir(samples_root, provider)
+    path = directory / "index.jsonl"
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    updated: list[str] = []
+    old_file: Path | None = None
+    for line in lines:
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError:
+            updated.append(line)
+            continue
+        if str(entry.get("image_sha256", "")) == sha:
+            old_file = resolve_sample_image(samples_root, provider, entry)
+            entry["label"] = label
+            entry.pop("verified", None)
+            updated.append(json.dumps(entry, ensure_ascii=False))
+        else:
+            updated.append(line)
+    if old_file is None:
+        return None
+    target = directory / f"{label}_{sha[:12]}.png"
+    if old_file != target and old_file.is_file():
+        old_file.rename(target)
+    tmp = path.with_name(".index.jsonl.tmp")
+    tmp.write_text("\n".join(updated) + ("\n" if updated else ""), encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    tmp.replace(path)
+    return target
+
+
 def save_sample(
     *,
     sample_root: Path,

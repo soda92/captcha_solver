@@ -67,6 +67,65 @@ def predict_sample(image_path: Path, expected: list[list[int]]) -> dict:
     }
 
 
+def _edit_distance(a: str, b: str) -> int:
+    if len(a) < len(b):
+        a, b = b, a
+    previous = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        current = [i]
+        for j, cb in enumerate(b, 1):
+            current.append(
+                min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (ca != cb))
+            )
+        previous = current
+    return previous[-1]
+
+
+def predict_text_sample(image_path: Path, label: str = "") -> dict:
+    """Run the trained VONE CRNN on one text sample (case-insensitive)."""
+    try:
+        import numpy as np
+        import torch
+    except ImportError as exc:  # pragma: no cover - training extra
+        raise ImportError("torch not installed (uv sync --extra click)") from exc
+    from solver.ml_solver import build_crnn
+    from solver.utils import ImgUtil
+
+    model_path = Path(__file__).resolve().parents[1] / "models" / "vone.pth"
+    if not model_path.is_file():
+        raise FileNotFoundError("no VONE model yet; train one first")
+    checkpoint = torch.load(model_path, map_location="cpu")
+    model = build_crnn(checkpoint.get("arch", "crnn"), len(checkpoint["classes"]))
+    model.load_state_dict(checkpoint["state_dict"])
+    model.eval()
+    util = ImgUtil(
+        (checkpoint.get("img_width", 100), checkpoint.get("img_height", 32))
+    )
+    image = util.preprocess(image_path)
+    array = np.asarray(image, dtype=np.float32) / 255.0
+    tensor = torch.from_numpy(array)[None, None]
+    with torch.no_grad():
+        indices = model(tensor).argmax(dim=2).squeeze(1).tolist()
+    idx_to_char = dict(enumerate(checkpoint["classes"]))
+    output: list[str] = []
+    previous = 0
+    for index in indices:
+        index = int(index)
+        if index != 0 and index != previous:
+            output.append(idx_to_char[index])
+        previous = index
+    text = "".join(output)
+    expected = label.strip()
+    distance = _edit_distance(text.upper(), expected.upper())
+    return {
+        "text": text,
+        "label": expected,
+        "exact": bool(expected) and text.upper() == expected.upper(),
+        "distance": distance,
+        "characters": len(expected),
+    }
+
+
 def export_click_dataset(samples_root: Path, provider: str, dest: Path) -> int:
     """Write an evaluator dataset (images/ + labels.jsonl); returns sample count."""
     entries = [

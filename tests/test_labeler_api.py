@@ -168,6 +168,115 @@ class LabelerAPITest(unittest.TestCase):
         self.assertEqual(len(entries), 1)
         self.assertTrue(entries[0]["verified"])
 
+    def test_pause_stops_background_fetching(self):
+        class CountingFetcher:
+            interval = 10
+            max_per_day = 200
+
+            def __init__(self):
+                self.calls = 0
+
+            def retry_after(self):
+                return 0
+
+            def daily_allowed(self):
+                return True
+
+            def fetch(self):
+                self.calls += 1
+                return None
+
+        fetcher = CountingFetcher()
+        app = create_app(
+            inbox=self.inbox,
+            sample_root=self.samples,
+            provider="atrust",
+            mode="click",
+            webui=self.webui,
+            fetcher=fetcher,
+            prefetch=4,
+        )
+        client = app.test_client()
+
+        paused = client.post("/api/fetch", json={"paused": True}).get_json()
+        self.assertTrue(paused["paused"])
+        self.assertTrue(client.get("/api/stats").get_json()["paused"])
+        self.assertTrue(client.get("/api/state").get_json()["paused"])
+
+        nxt = client.get("/api/next").get_json()
+        self.assertEqual(nxt["name"], "one.jpg")
+        self.assertEqual(fetcher.calls, 0, "paused fetching must not call the gateway")
+
+        client.post("/api/fetch", json={"paused": False})
+        client.get("/api/next")
+        self.assertEqual(fetcher.calls, 1)
+
+    def test_correct_label_and_verified_guard(self):
+        save_sample(
+            sample_root=self.samples,
+            provider="atrust",
+            image_path=self.image,
+            gateway="g",
+            kind="text",
+            code="AAAA",
+        )
+        sha = load_index(self.samples, "atrust")[0]["image_sha256"]
+        response = self.client.post(
+            "/api/labeled/correct", json={"sha": sha, "label": "ZZZZ"}
+        )
+        self.assertEqual(response.status_code, 200)
+        corrected = load_index(self.samples, "atrust")[0]
+        self.assertEqual(corrected["label"], "ZZZZ")
+        self.assertTrue(
+            (self.samples / "atrust" / f"ZZZZ_{sha[:12]}.png").is_file()
+        )
+
+        verified_image = self.inbox / "two.jpg"
+        Image.new("RGB", (100, 30), "white").save(verified_image, format="JPEG")
+        save_sample(
+            sample_root=self.samples,
+            provider="atrust",
+            image_path=verified_image,
+            gateway="g",
+            kind="text",
+            code="VVVV",
+            verified=True,
+        )
+        verified = next(
+            e for e in load_index(self.samples, "atrust") if e.get("verified")
+        )
+        blocked = self.client.post(
+            "/api/labeled/correct",
+            json={"sha": verified["image_sha256"], "label": "WWWW"},
+        )
+        self.assertEqual(blocked.status_code, 409)
+
+    def test_predict_text_uses_model(self):
+        save_sample(
+            sample_root=self.samples,
+            provider="atrust",
+            image_path=self.image,
+            gateway="g",
+            kind="text",
+            code="AAAA",
+        )
+        sha = load_index(self.samples, "atrust")[0]["image_sha256"]
+        fake = {
+            "text": "ABAA",
+            "label": "AAAA",
+            "exact": False,
+            "distance": 1,
+            "characters": 4,
+        }
+        with patch(
+            "clickcaptcha.labeler.web.predict_text_sample", return_value=fake
+        ):
+            data = self.client.post(
+                "/api/labeled/predict", json={"sha": sha}
+            ).get_json()
+        self.assertEqual(data["text"], "ABAA")
+        self.assertEqual(data["distance"], 1)
+
     def test_unknown_api_is_json_404_and_spa_falls_back(self):
         response = self.client.get("/api/nope")
         self.assertEqual(response.status_code, 404)

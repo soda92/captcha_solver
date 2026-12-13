@@ -24,12 +24,42 @@
   let currentName = "";
   $: canVerify = verifyEnabled && Boolean(current && current.verifiable);
 
+  function draftKey(name) {
+    return `captcha.draft.text.${name}`;
+  }
+
+  function loadTextDraft(name) {
+    try {
+      return localStorage.getItem(draftKey(name)) || "";
+    } catch (_) {
+      return "";
+    }
+  }
+
+  function persistTextDraft() {
+    if (!current) return;
+    try {
+      if (textCode) {
+        localStorage.setItem(draftKey(current.name), textCode);
+      } else {
+        localStorage.removeItem(draftKey(current.name));
+      }
+    } catch (_) {
+      /* storage unavailable */
+    }
+  }
+
   $: if (current && current.name !== currentName) {
     currentName = current.name;
-    textCode = "";
+    textCode = loadTextDraft(current.name);
     if (mode === "text") {
       tick().then(() => inputEl?.focus());
     }
+  }
+
+  $: if (current && current.name === currentName) {
+    textCode;
+    persistTextDraft();
   }
 
   function handleClick(event) {

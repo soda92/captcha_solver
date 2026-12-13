@@ -1,5 +1,5 @@
 <script>
-  import { onMount } from "svelte";
+  import { onDestroy, onMount } from "svelte";
 
   import EvaluateTab from "./components/EvaluateTab.svelte";
   import Header from "./components/Header.svelte";
@@ -23,26 +23,89 @@ import TrainTab from "./components/TrainTab.svelte";
   function storedTheme() {
     try {
       const value = localStorage.getItem("captcha.labeler.theme");
-      if (value === "light" || value === "dark") return value;
+      if (["auto", "light", "dark"].includes(value)) return value;
     } catch (_) {
       /* storage unavailable */
     }
     return "dark";
   }
 
+  function applyTheme(value) {
+    let resolved = value;
+    if (value === "auto") {
+      try {
+        resolved = matchMedia("(prefers-color-scheme: light)").matches
+          ? "light"
+          : "dark";
+      } catch (_) {
+        resolved = "dark";
+      }
+    }
+    document.documentElement.dataset.theme = resolved === "light" ? "light" : "dark";
+  }
+
   let tab = storedTab();
   let theme = storedTheme();
   let mode = "click";
+  let showHelp = false;
+  let sessionStart = Date.now();
+  let sessionCount = 0;
+  let statsTimer = null;
 
   function setTheme(next) {
     theme = next;
-    document.documentElement.dataset.theme = next;
+    applyTheme(next);
     try {
       localStorage.setItem("captcha.labeler.theme", next);
     } catch (_) {
       /* storage unavailable */
     }
   }
+
+  function bumpSession() {
+    sessionCount += 1;
+  }
+
+  $: sessionPerMinute = (() => {
+    const minutes = Math.max(1 / 60, (Date.now() - sessionStart) / 60000);
+    return Math.round((sessionCount / minutes) * 10) / 10;
+  })();
+
+  function draftKey(name) {
+    return `captcha.draft.points.${name}`;
+  }
+
+  function loadPointsDraft(name) {
+    try {
+      const raw = localStorage.getItem(draftKey(name));
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function persistPoints() {
+    if (!current) return;
+    try {
+      if (points.length) {
+        localStorage.setItem(draftKey(current.name), JSON.stringify(points));
+      } else {
+        localStorage.removeItem(draftKey(current.name));
+      }
+    } catch (_) {
+      /* storage unavailable */
+    }
+  }
+
+  function clearPointsDraft(name) {
+    try {
+      localStorage.removeItem(draftKey(name));
+    } catch (_) {
+      /* storage unavailable */
+    }
+  }
+
   let verifyEnabled = false;
   let stats = { queue: 0, labeled_click: 0, labeled_text: 0, fetch: {}, interval: 0, prefetch: 0, calibration: null };
 
@@ -110,6 +173,7 @@ import TrainTab from "./components/TrainTab.svelte";
         return;
       }
       current = data;
+      points = loadPointsDraft(data.name);
       natural = { w: data.width, h: data.height };
       hint = mode === "click"
         ? "Click the characters in the order shown at the bottom of the image."
@@ -121,20 +185,25 @@ import TrainTab from "./components/TrainTab.svelte";
 
   function addPoint(point) {
     points = [...points, point];
+    persistPoints();
   }
 
   function undo() {
     points = points.slice(0, -1);
+    persistPoints();
   }
 
   function clearPoints() {
     points = [];
+    persistPoints();
   }
 
   async function savePoints() {
     if (!current || points.length === 0) return;
     try {
       await api("/api/save", { name: current.name, points });
+      clearPointsDraft(current.name);
+      bumpSession();
       await loadNext();
     } catch (error) {
       message = String(error.message || error);
@@ -149,6 +218,7 @@ import TrainTab from "./components/TrainTab.svelte";
         code,
         verify,
       });
+      bumpSession();
       await loadNext();
       if (data.verified) message = "Verified against the gateway.";
       return true;
@@ -162,6 +232,7 @@ import TrainTab from "./components/TrainTab.svelte";
     if (!current) return;
     try {
       await api("/api/skip", { name: current.name });
+      clearPointsDraft(current.name);
       await loadNext();
     } catch (error) {
       message = String(error.message || error);
@@ -214,6 +285,30 @@ import TrainTab from "./components/TrainTab.svelte";
     }
   }
 
+  async function toggleFetch() {
+    try {
+      const data = await api("/api/fetch", { paused: !stats.paused });
+      stats = { ...stats, paused: data.paused };
+      hint = data.paused ? "Automatic fetching is paused." : "Fetching resumed.";
+      await refreshStats();
+    } catch (error) {
+      message = String(error.message || error);
+    }
+  }
+
+  async function correctLabel(label) {
+    const entry = reviewEntries[reviewIndex];
+    if (!entry) return;
+    try {
+      await api("/api/labeled/correct", { sha: entry.image_sha256, label });
+      reviewMessage = `Label updated to ${label}.`;
+      await loadReview();
+      await refreshStats();
+    } catch (error) {
+      reviewMessage = String(error.message || error);
+    }
+  }
+
   async function runEvaluation() {
     busy = true;
     evalMessage = "";
@@ -246,11 +341,23 @@ import TrainTab from "./components/TrainTab.svelte";
   }
 
   function handleKey(event) {
-    if (tab !== "label") return;
-    if (event.key === "Enter" && mode === "click") {
+    if (event.key === "Escape") {
+      showHelp = false;
+      return;
+    }
+    if (
+      event.key === "?" &&
+      !["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName)
+    ) {
+      event.preventDefault();
+      showHelp = !showHelp;
+      return;
+    }
+    if (event.key === "Enter" && mode === "click" && tab === "label") {
       event.preventDefault();
       void savePoints();
     }
+    if (tab !== "label") return;
     if (event.key.toLowerCase() === "s" && event.target.tagName !== "INPUT") {
       event.preventDefault();
       void skip();
@@ -262,17 +369,34 @@ import TrainTab from "./components/TrainTab.svelte";
   }
 
   onMount(async () => {
+    applyTheme(theme);
     const state = await api("/api/state");
     mode = state.mode;
     verifyEnabled = Boolean(state.verify);
     await refreshStats();
     await loadNext();
+    statsTimer = setInterval(refreshStats, 2000);
+  });
+
+  onDestroy(() => {
+    if (statsTimer) clearInterval(statsTimer);
   });
 </script>
 
 <svelte:window on:keydown={handleKey} />
 
-<Header {stats} {tab} {theme} on:select={(event) => setTab(event.detail)} on:theme={(event) => setTheme(event.detail)} />
+<Header
+  {stats}
+  {tab}
+  {theme}
+  paused={Boolean(stats.paused)}
+  cooldown={stats.cooldown || 0}
+  session={{ count: sessionCount, perMinute: sessionPerMinute }}
+  on:select={(event) => setTab(event.detail)}
+  on:theme={(event) => setTheme(event.detail)}
+  on:toggleFetch={toggleFetch}
+  on:help={() => (showHelp = true)}
+/>
 
 <main>
   {#if tab === "label"}
@@ -304,6 +428,7 @@ import TrainTab from "./components/TrainTab.svelte";
       onNext={() => { reviewIndex = Math.min(reviewEntries.length - 1, reviewIndex + 1); showReview(); }}
       onDelete={() => reviewAction("delete")}
       onRelabel={() => reviewAction("relabel")}
+      onCorrect={correctLabel}
     />
   {:else if tab === "train"}
     <TrainTab />
@@ -317,3 +442,15 @@ import TrainTab from "./components/TrainTab.svelte";
     />
   {/if}
 </main>
+
+{#if showHelp}
+  <div class="help-backdrop" on:click={() => (showHelp = false)} role="presentation">
+    <div class="help-panel" role="presentation" on:click|stopPropagation>
+      <h2>Keyboard</h2>
+      <p><kbd>Enter</kbd> save (click mode / text code)</p>
+      <p><kbd>S</kbd> skip · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo clicks</p>
+      <p><kbd>?</kbd> this help · <kbd>Esc</kbd> close</p>
+      <button class="secondary" on:click={() => (showHelp = false)}>Close</button>
+    </div>
+  </div>
+{/if}

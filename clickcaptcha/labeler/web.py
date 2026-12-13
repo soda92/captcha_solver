@@ -22,11 +22,18 @@ from .evaluation import (
     calibrate,
     load_calibration,
     predict_sample,
+    predict_text_sample,
     run_evaluation,
 )
 from .fetch import Fetcher
 from ..trainer.jobs import training_job
-from .store import load_index, rewrite_index, save_sample
+from .store import (
+    load_index,
+    rewrite_index,
+    sanitize_code,
+    save_sample,
+    update_label,
+)
 
 
 def stats(samples_root: Path, provider: str, inbox: Path, fetcher, prefetch: int) -> dict:
@@ -71,6 +78,7 @@ def create_app(
     work_lock = threading.Lock()
     prediction_lock = threading.Lock()
     predictions: dict[str, dict] = {}
+    fetch_state = {"paused": False}
     webui_root = webui.resolve()
 
     def fail(status: int, message: str):
@@ -175,12 +183,25 @@ def create_app(
                 "remaining": len(inbox_images(inbox)),
                 "verify": bool(fetcher is not None and hasattr(fetcher, "verify_code")),
                 "provider": provider,
+                "paused": fetch_state["paused"],
+                "cooldown": max(0, math.ceil(fetcher.retry_after())) if fetcher else 0,
             }
         )
 
     @app.get("/api/stats")
     def api_stats():
-        return jsonify(stats(sample_root, provider, inbox, fetcher, prefetch))
+        payload = stats(sample_root, provider, inbox, fetcher, prefetch)
+        payload["paused"] = fetch_state["paused"]
+        payload["cooldown"] = (
+            max(0, math.ceil(fetcher.retry_after())) if fetcher else 0
+        )
+        return jsonify(payload)
+
+    @app.post("/api/fetch")
+    def api_fetch():
+        payload = request.get_json(silent=True) or {}
+        fetch_state["paused"] = bool(payload.get("paused"))
+        return jsonify({"paused": fetch_state["paused"]})
 
     @app.post("/api/train")
     def api_train():
@@ -230,7 +251,11 @@ def create_app(
     def api_next():
         images = inbox_images(inbox)
         retry_after = 0.0
-        if len(images) < prefetch and fetcher is not None:
+        if (
+            len(images) < prefetch
+            and fetcher is not None
+            and not fetch_state["paused"]
+        ):
             retry_after = fetcher.retry_after()
             if retry_after <= 0:
                 if fetcher.daily_allowed():
@@ -303,6 +328,30 @@ def create_app(
         predictions.pop(str(payload.get("sha", "")), None)
         return review_action("relabel", payload)
 
+    @app.post("/api/labeled/correct")
+    def api_correct():
+        payload = request.get_json(silent=True) or {}
+        sha = str(payload.get("sha", ""))
+        label = sanitize_code(str(payload.get("label", "")))
+        if not sha or not label:
+            return fail(400, "sha and label are required")
+        entries = load_index(sample_root, provider)
+        entry = next(
+            (e for e in entries if str(e.get("image_sha256")) == sha), None
+        )
+        if not entry:
+            return fail(404, "sample not found")
+        if entry.get("verified"):
+            return fail(409, "verified samples keep their label")
+        try:
+            updated = update_label(sample_root, provider, sha, label)
+        except OSError as exc:
+            return fail(500, str(exc))
+        if updated is None:
+            return fail(404, "sample not found in index")
+        predictions.pop(sha, None)
+        return jsonify({"ok": True, "label": label})
+
     @app.post("/api/labeled/predict")
     def api_predict():
         payload = request.get_json(silent=True) or {}
@@ -318,14 +367,20 @@ def create_app(
             )
             if not entry or not entry.get("_file"):
                 return fail(404, "sample not found")
-            if (entry.get("kind") or "click") != "click":
-                return fail(400, "only click samples can be predicted")
+            kind = entry.get("kind") or ("text" if provider == "vone" else "click")
             try:
-                prediction = predict_sample(
-                    Path(entry["_file"]), entry.get("points") or []
-                )
+                if kind == "text":
+                    prediction = predict_text_sample(
+                        Path(entry["_file"]), str(entry.get("label", ""))
+                    )
+                else:
+                    prediction = predict_sample(
+                        Path(entry["_file"]), entry.get("points") or []
+                    )
             except ImportError:
                 return fail(503, "solver extra not installed (uv sync --extra click)")
+            except FileNotFoundError as exc:
+                return fail(503, str(exc))
             except Exception as exc:  # noqa: BLE001 - solver boundary
                 return fail(500, str(exc))
             predictions[sha] = prediction

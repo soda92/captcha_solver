@@ -10,6 +10,7 @@
   export let onNext = () => {};
   export let onDelete = () => {};
   export let onRelabel = () => {};
+  export let onCorrect = () => {};
 
   $: entry = entries[index];
   $: natural = { w: (entry && entry.width) || 272, h: (entry && entry.height) || 192 };
@@ -17,6 +18,7 @@
     ? [
         `label: ${entry.label || ""}`,
         `kind: ${entry.kind || "click"}`,
+        `verified: ${entry.verified ? "yes" : "no"}`,
         `points: ${JSON.stringify(entry.points || [])}`,
         `gateway: ${entry.gateway || ""}`,
         `captured: ${entry.captured_at || ""}`,
@@ -32,6 +34,7 @@
 
 <p class="hint">
   Confirmed samples. Green = your clicks, orange = the solver's prediction.
+  {#if entry?.verified}✓ This sample was verified against the gateway.{/if}
 </p>
 {#if !entries.length}
   <p class="empty">No labeled samples yet.</p>
@@ -57,9 +60,16 @@
   </div>
   <pre class="meta">{meta}</pre>
   {#if predictionLoading}
-    <p class="hint">Running the solver on this sample…</p>
+    <p class="hint">Running the model on this sample…</p>
   {:else if predictionError}
     <p class="msg">Prediction unavailable: {predictionError}</p>
+  {:else if prediction && prediction.text !== undefined}
+    <p class="hint">
+      Model: <strong>{prediction.text || "(empty)"}</strong>
+      {prediction.exact
+        ? "· matches the label"
+        : `· ${prediction.distance} edit(s) from the label`}
+    </p>
   {:else if prediction}
     <p class="hint">
       Solver: confidence {prediction.confidence}, {prediction.exact
@@ -71,6 +81,18 @@
     <button class="secondary" on:click={onPrev} disabled={index === 0}>← Previous</button>
     <button class="secondary" on:click={onNext} disabled={index >= entries.length - 1}>Next →</button>
     <span class="status">{index + 1} / {entries.length}</span>
+    {#if entry.kind === "text" && prediction?.text && !prediction.exact}
+      <button
+        class="secondary"
+        on:click={() => onCorrect(prediction.text)}
+        disabled={entry.verified}
+        title={entry.verified
+          ? "verified labels are locked"
+          : "replace the stored label with the model output"}
+      >
+        Use model answer
+      </button>
+    {/if}
     <button class="secondary" on:click={onRelabel}>Move back to queue</button>
     <button class="danger" on:click={onDelete}>Delete</button>
   </div>
