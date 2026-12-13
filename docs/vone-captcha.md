@@ -139,11 +139,12 @@ model, beam-decodes, and compares case-insensitively with the stored label. The
 labeler's Review tab shows the model's reading and can replace an **unverified**
 label with it.
 
-The labeler also records the model's suggestion when you save a text label and
-serves a **History** tab: the latest N samples, exact / character accuracy,
-confidence buckets, and an `assisted` flag for labels that started from the
-suggestion. Older samples are scored on demand (cached), so the measured
-precision reflects the current model.
+The labeler also records the model's suggestion when you save a text label. The
+Label tab has a collapsible **Model accuracy** panel: exact / character accuracy
+over the latest N samples, confidence buckets, and a prediction-vs-label table.
+`assisted` marks labels that started from the suggestion (excluded from the
+unassisted metric). Older samples are scored on demand (cached), so the measured
+accuracy reflects the current model.
 
 ## Gotchas / decisions
 

@@ -238,3 +238,24 @@ kbd {
   color: var(--muted);
   font-size: 11px;
 }
+
+.accuracy-panel {
+  margin-top: 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+.accuracy-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.accuracy-head strong { font-size: 13px; }
+.accuracy-head .metric { font-weight: 600; }
+.accuracy-head .muted { color: var(--muted); font-size: 12px; }
+.accuracy-head button { margin-left: auto; }
+.accuracy-detail { margin: 8px 0 0; }
+.accuracy-toolbar { margin: 8px 0; }
+.accuracy-list { max-height: 32vh; }

@@ -3,13 +3,12 @@
 
   import EvaluateTab from "./components/EvaluateTab.svelte";
   import Header from "./components/Header.svelte";
-  import HistoryTab from "./components/HistoryTab.svelte";
   import LabelTab from "./components/LabelTab.svelte";
   import ReviewTab from "./components/ReviewTab.svelte";
 import TrainTab from "./components/TrainTab.svelte";
   import { api, setProvider } from "./lib/api.js";
 
-  const TABS = ["label", "review", "history", "train", "eval"];
+  const TABS = ["label", "review", "train", "eval"];
 
   function storedTab() {
     try {
@@ -53,6 +52,7 @@ import TrainTab from "./components/TrainTab.svelte";
   let showHelp = false;
   let sessionStart = Date.now();
   let sessionCount = 0;
+  let historyVersion = 0;
   let statsTimer = null;
 
   function setTheme(next) {
@@ -261,6 +261,7 @@ import TrainTab from "./components/TrainTab.svelte";
         used_suggestion: usedSuggestion,
       });
       bumpSession();
+      historyVersion += 1;
       await loadNext();
       if (data.verified) message = "Verified against the gateway.";
       return true;
@@ -454,6 +455,8 @@ import TrainTab from "./components/TrainTab.svelte";
   {#if tab === "label"}
     <LabelTab
       {mode}
+      {provider}
+      {historyVersion}
       {current}
       {natural}
       {points}
@@ -483,8 +486,6 @@ import TrainTab from "./components/TrainTab.svelte";
       onRelabel={() => reviewAction("relabel")}
       onCorrect={correctLabel}
     />
-  {:else if tab === "history"}
-    <HistoryTab {provider} />
   {:else if tab === "train"}
     <TrainTab />
   {:else if tab === "eval"}

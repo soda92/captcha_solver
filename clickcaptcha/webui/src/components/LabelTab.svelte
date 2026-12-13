@@ -1,7 +1,11 @@
 <script>
   import { tick } from "svelte";
 
+  import HistoryPanel from "./HistoryPanel.svelte";
+
   export let mode = "click";
+  export let provider = "";
+  export let historyVersion = 0;
   export let current = null;
   export let natural = { w: 0, h: 0 };
   export let points = [];
@@ -175,5 +179,8 @@
       </p>
     {/if}
   {/if}
+{/if}
+{#if mode !== "click"}
+  <HistoryPanel {provider} version={historyVersion} />
 {/if}
 <p class="msg">{message}</p>

@@ -66,10 +66,11 @@ The Svelte UI lives in `../webui` and talks only to `web.py`'s JSON endpoints.
   confidence and a **Use** button (it fills/selects the box, never auto-saves).
 - **Review**: confirmed samples; for text, shows the model's reading and offers
   "Use model answer" for unverified labels. Verified labels are locked.
-- **History** (text): live prediction-vs-label table for the latest N samples
-  with exact / character accuracy, confidence buckets and an assisted flag.
-  New labels are scored when saved; older labels are backfilled on demand
-  (cached per process/model).
+- **Accuracy panel** (text, in the Label tab): live exact / character accuracy
+  over the latest N samples, confidence buckets and a collapsible
+  prediction-vs-label table. New labels are scored when saved; older labels are
+  backfilled on demand (cached per process/model). `assisted` marks labels that
+  started from the suggestion and is excluded from the unassisted metric.
 - **Train**: job buttons and a live, auto-scrolling log with epoch progress/ETA
   and the last-run metrics.
 - **Evaluate**: click evaluation and calibration.
