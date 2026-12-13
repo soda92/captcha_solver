@@ -57,6 +57,12 @@ class TrainingJob:
                     str(steps),
                     "--batch",
                     str(batch),
+                    "--case-insensitive",
+                    "--augment",
+                    "--img-width",
+                    "200",
+                    "--val-fraction",
+                    "0.2",
                     "--out",
                     str(models / "vone.pth"),
                 ]

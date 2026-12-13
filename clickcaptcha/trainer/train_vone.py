@@ -50,9 +50,19 @@ def decode(indices, idx_to_char) -> str:
 
 
 class VoneDataset(Dataset):
-    def __init__(self, entries: list[dict], charset: str, case_insensitive: bool = False):
+    def __init__(
+        self,
+        entries: list[dict],
+        charset: str,
+        case_insensitive: bool = False,
+        augment: bool = False,
+        img_width: int = 100,
+    ):
         self.case_insensitive = case_insensitive
-        self.util = ImgUtil()
+        self.augment = augment
+        self.img_width = img_width
+        self.rng = random.Random(0)
+        self.util = ImgUtil((img_width, 32))
         self.classes = ["-"] + list(charset)
         self.char_to_idx = {c: i for i, c in enumerate(self.classes)}
         self.idx_to_char = {i: c for c, i in self.char_to_idx.items()}
@@ -72,12 +82,26 @@ class VoneDataset(Dataset):
                 continue
             try:
                 image = self.util.preprocess(path)
+                if augment:
+                    image = self._augment(image)
                 array = np.asarray(image, dtype=np.float32) / 255.0
             except Exception:  # noqa: BLE001 - unreadable sample
                 skipped += 1
                 continue
             self.items.append((torch.from_numpy(array)[None, :, :], target))
         self.skipped = skipped
+
+    def _augment(self, image: Image.Image) -> Image.Image:
+        angle = self.rng.uniform(-4, 4)
+        image = image.rotate(angle, resample=Image.BICUBIC, fillcolor=255)
+        scale = self.rng.uniform(0.95, 1.05)
+        width, height = image.size
+        image = image.resize(
+            (max(8, int(width * scale)), max(8, int(height * scale))), Image.BILINEAR
+        ).resize((width, height), Image.BILINEAR)
+        array = np.asarray(image, dtype=np.float32)
+        array = array * self.rng.uniform(0.9, 1.1) + self.rng.uniform(-12, 12)
+        return Image.fromarray(np.clip(array, 0, 255).astype(np.uint8))
 
     def __len__(self) -> int:
         return len(self.items)
@@ -103,7 +127,25 @@ def load_vone_entries(samples_root: Path, provider: str) -> list[dict]:
     ]
 
 
-def evaluate(model: CRNN, dataset: VoneDataset, device) -> dict:
+def edit_distance(a: str, b: str) -> int:
+    if len(a) < len(b):
+        a, b = b, a
+    previous = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        current = [i]
+        for j, cb in enumerate(b, 1):
+            current.append(
+                min(
+                    previous[j] + 1,
+                    current[j - 1] + 1,
+                    previous[j - 1] + (ca != cb),
+                )
+            )
+        previous = current
+    return previous[-1]
+
+
+def evaluate(model: CRNN, dataset: VoneDataset, device, criterion=None) -> dict:
     if len(dataset) == 0:
         return {"images": 0, "exact": 0.0, "exact_insensitive": 0.0}
     model.eval()
@@ -111,9 +153,21 @@ def evaluate(model: CRNN, dataset: VoneDataset, device) -> dict:
     exact = 0
     insensitive = 0
     total = 0
+    total_loss = 0.0
+    char_correct = 0
+    char_total = 0
     with torch.no_grad():
         for images, targets, lengths in loader:
             predictions = model(images.to(device))
+            if criterion is not None:
+                input_lengths = torch.full(
+                    (images.size(0),), predictions.size(0), dtype=torch.long
+                )
+                total_loss += float(
+                    criterion(
+                        predictions, targets.to(device), input_lengths, lengths
+                    ).item()
+                ) * images.size(0)
             indices = predictions.argmax(dim=2).cpu().numpy()  # (T, B)
             position = 0
             for batch_index in range(images.size(0)):
@@ -125,11 +179,17 @@ def evaluate(model: CRNN, dataset: VoneDataset, device) -> dict:
                 total += 1
                 exact += int(predicted == expected)
                 insensitive += int(predicted.upper() == expected.upper())
-    return {
+                char_total += max(1, len(expected))
+                char_correct += max(0, len(expected) - edit_distance(predicted, expected))
+    result = {
         "images": total,
         "exact": round(exact / max(1, total), 4),
         "exact_insensitive": round(insensitive / max(1, total), 4),
+        "char_accuracy": round(char_correct / max(1, char_total), 4),
     }
+    if criterion is not None:
+        result["loss"] = round(total_loss / max(1, total), 4)
+    return result
 
 
 def main(argv=None) -> int:
@@ -145,6 +205,21 @@ def main(argv=None) -> int:
         "--case-insensitive",
         action="store_true",
         help="uppercase labels and use digits+A-Z (VONE is likely case-insensitive)",
+    )
+    parser.add_argument(
+        "--init",
+        type=Path,
+        help="initialise convolution weights from a CRNN checkpoint (e.g. model_phis.pth)",
+    )
+    parser.add_argument(
+        "--augment", action="store_true", help="rotate/scale/contrast augmentation"
+    )
+    parser.add_argument(
+        "--img-width",
+        type=int,
+        default=100,
+        help="preprocessed canvas width in pixels (32 high); VONE is 200x60, so "
+        "200 avoids squashing the characters (default: %(default)s)",
     )
     parser.add_argument("--val-fraction", type=float, default=0.2)
     parser.add_argument("--out", type=Path, default=DEFAULT_MODEL)
@@ -178,8 +253,16 @@ def main(argv=None) -> int:
 
     random.Random(args.seed).shuffle(entries)
     val_count = max(1, int(len(entries) * args.val_fraction))
-    validation = VoneDataset(entries[:val_count], charset, args.case_insensitive)
-    training = VoneDataset(entries[val_count:], charset, args.case_insensitive)
+    validation = VoneDataset(
+        entries[:val_count], charset, args.case_insensitive, False, args.img_width
+    )
+    training = VoneDataset(
+        entries[val_count:],
+        charset,
+        args.case_insensitive,
+        args.augment,
+        args.img_width,
+    )
     print(
         f"training {len(training)} / validating {len(validation)} "
         f"(charset {len(training.classes)} classes, skipped {training.skipped + validation.skipped})",
@@ -189,13 +272,24 @@ def main(argv=None) -> int:
         return 1
 
     model = CRNN(len(training.classes)).to(device)
+    if args.init:
+        checkpoint = torch.load(args.init, map_location="cpu")
+        state = checkpoint.get("state_dict", checkpoint)
+        own = model.state_dict()
+        loaded = 0
+        for key, value in state.items():
+            if key in own and own[key].shape == value.shape:
+                own[key] = value
+                loaded += 1
+        model.load_state_dict(own)
+        print(f"initialised {loaded} tensors from {args.init}", flush=True)
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
     criterion = nn.CTCLoss(blank=0, zero_infinity=True)
     loader = DataLoader(
         training, batch_size=args.batch, shuffle=True, collate_fn=collate
     )
     best_state = None
-    best_accuracy = -1.0
+    best_metric = -1.0
     started = time.time()
     for epoch in range(1, args.epochs + 1):
         model.train()
@@ -214,16 +308,19 @@ def main(argv=None) -> int:
             )
             optimizer.zero_grad()
             loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 5.0)
             optimizer.step()
             running += float(loss.item())
-        metrics = evaluate(model, validation, device)
+        metrics = evaluate(model, validation, device, criterion)
         print(
             f"epoch {epoch}/{args.epochs} loss {running / len(loader):.4f} "
+            f"val loss {metrics.get('loss', float('nan')):.4f} "
+            f"val char {metrics['char_accuracy']:.2f} "
             f"val exact {metrics['exact']:.2f} ({time.time() - started:.0f}s)",
             flush=True,
         )
-        if metrics["exact"] > best_accuracy:
-            best_accuracy = metrics["exact"]
+        if metrics["char_accuracy"] > best_metric:
+            best_metric = metrics["char_accuracy"]
             best_state = {
                 key: value.detach().clone()
                 for key, value in model.state_dict().items()
@@ -231,12 +328,13 @@ def main(argv=None) -> int:
 
     if best_state is not None:
         model.load_state_dict(best_state)
-    metrics = evaluate(model, validation, device)
+    metrics = evaluate(model, validation, device, criterion)
     metrics.update(
         {
             "train_images": len(training),
             "val_images": len(validation),
             "charset": charset,
+            "img_width": args.img_width,
             "epochs": args.epochs,
             "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         }
@@ -247,6 +345,7 @@ def main(argv=None) -> int:
             "state_dict": model.state_dict(),
             "charset": charset,
             "classes": training.classes,
+            "img_width": args.img_width,
             "metrics": metrics,
         },
         args.out,
