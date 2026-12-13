@@ -10,7 +10,7 @@ IDX_TO_CHAR = {0: "-", 1: "A", 2: "B"}
 
 def log_probs(rows):
     """Build a (T, 1, C) log-prob array from [[p_blank, p_A, p_B], ...]."""
-    data = np.log(np.asarray(rows, dtype=np.float64))
+    data = np.log(np.maximum(np.asarray(rows, dtype=np.float64), 1e-12))
     return data.reshape(len(rows), 1, 3)
 
 

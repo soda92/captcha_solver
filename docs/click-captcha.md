@@ -1,6 +1,6 @@
 # Click (graph) CAPTCHA design
 
-> Status: dataset collection only. No model implemented yet.
+> Status: experimental template-matching baseline implemented in `click/`.
 
 aTrust gateways present a photo with several scattered Chinese characters and a
 caption at the bottom listing the characters to click, in order:
@@ -26,7 +26,7 @@ need (a) the *instruction* (which characters, in which order) and (b) the
 *position* of each requested glyph among distractors. The output is a sequence
 of points, not a string.
 
-## Proposed pipeline
+## Baseline pipeline
 
 1. **Caption parsing.** The caption is high-contrast black text on white. Find
    the strip (bottom rows), crop it, and OCR it with Tesseract (`eng+chi_sim`)
@@ -47,6 +47,11 @@ of points, not a string.
 Metric-learning (a small CNN embedding trained with triplet loss on
 caption-glyph vs scene-glyph pairs) is the natural upgrade if template matching
 is not robust enough. The dataset below supports both.
+
+`click/solver.py` implements steps 1–3 with OpenCV (`--extra click`), and
+`click/evaluate.py` reports per-point error on an exported dataset. Current
+result on the two captured samples: 3/3 and 2/3 points within 15 px; the miss
+is a glyph clipped by the left image border.
 
 ## Dataset
 

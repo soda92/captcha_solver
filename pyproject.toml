@@ -1,6 +1,6 @@
 [project]
 name = "captcha-solver"
-version = "0.2.0"
+version = "0.3.0"
 description = "CRNN/ONNX CAPTCHA solver and training toolkit (text and click CAPTCHAs)"
 readme = "README.md"
 requires-python = ">=3.8"
@@ -12,6 +12,9 @@ dependencies = [
     "tomli>=2.4.0",
     "tomli-w>=1.0.0",
 ]
+
+[project.optional-dependencies]
+click = ["opencv-python-headless>=4.9"]
 
 [project.urls]
 Repository = "https://github.com/soda92/captcha_solver"

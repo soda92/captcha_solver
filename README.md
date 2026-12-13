@@ -10,9 +10,9 @@ Toolkit for training and running CAPTCHA solvers used by the VPN clients:
   portals) and a math-expression variant.
 - **Labeling and training UI** — a PySide GUI for sorting raw captures into
   labeled datasets, plus CLI tools for training, evaluation and export.
-- **Click (graph) CAPTCHA datasets** — the aTrust "click the characters in
-  order" CAPTCHA is a different problem; the vpngui client records confirmed
-  answers and [the design for a solver](docs/click-captcha.md) lives here.
+- **Click (graph) CAPTCHAs** — experimental template-matching baseline for the
+  aTrust "click the characters in order" CAPTCHA, plus the dataset collected by
+  vpngui; see [the design notes](docs/click-captcha.md).
 
 AGPL-3.0-or-later. See [LICENSE](LICENSE).
 
@@ -39,6 +39,7 @@ Requires Python 3.9+ (pinned in `.python-version`) and [uv](https://docs.astral.
 git clone https://github.com/soda92/captcha_solver.git
 cd captcha_solver
 uv sync --no-dev     # inference only (onnxruntime, pillow, numpy)
+uv sync --extra click  # + OpenCV for the click-CAPTCHA baseline
 uv sync --dev        # training + labeling (torch, torchvision, PySide2)
 ```
 
@@ -139,14 +140,33 @@ aTrust gateways (for example 玉桥VPN-1) ask the user to click characters in th
 order shown by a caption, e.g. `Click in order "通" "忽" "元"` over a photo with
 six scattered glyphs. The images are 272×192 JPEG.
 
-This needs a different pipeline than the CRNN (instruction parsing + glyph
-localisation); see [docs/click-captcha.md](docs/click-captcha.md). The vpngui
-client already records confirmed answers (image + ordered points) and exports
-them with:
+An **experimental template-matching baseline** lives in `click/` (needs
+`--extra click`):
+
+```bash
+uv run --extra click python -m click.solver captcha.jpeg
+# {"coordinates": [[206, 22], [171, 55], [193, 95]], "confidence": 0.5, ...}
+
+uv run --extra click python -m click.solver --min-confidence 0.45 captcha.jpeg
+```
+
+It parses the caption (quoted glyphs between quote marks), then matches each
+caption glyph against the photo with rotation/scale search. On the two captured
+samples it is 3/3 and 2/3 points within 15 px; the miss is a glyph clipped by the
+image border. Treat it as a starting point, not production quality.
+
+Evaluate on a vpngui export (from the vpngui repo):
 
 ```bash
 python3 scripts/captcha/export_click.py --dest /tmp/click-dataset
-# labels.jsonl: {"image": ..., "points": [[x,y],...], "width": 272, "height": 192, ...}
+uv run --extra click python -m click.evaluate --dataset /tmp/click-dataset
+```
+
+Integration: vpngui and vpnc accept the solver as an `exec:` command, and the
+JSON already carries the `confidence` field their thresholds use:
+
+```bash
+VPNGUI_CAPTCHA_CLICK_SOLVER='exec:python3 /opt/captcha_solver/click/solver.py'
 ```
 
 ## Project layout
@@ -183,6 +203,7 @@ Notes and known limitations:
 - Confidence is the weakest character probability; it is useful as a
   rejection threshold but is not calibrated. The math variant reports the
   confidence of the decoded expression, not of the evaluated result.
-- The click CAPTCHA solver is still a design; only data collection exists.
+- The click CAPTCHA baseline is experimental (two samples, template matching);
+  a trained detector/embedder is the intended upgrade once more data exists.
 - Old `train.sh`, `templates/` and `GEMINI.md` are leftovers from earlier
   template-matching experiments and are not used by the current pipeline.
