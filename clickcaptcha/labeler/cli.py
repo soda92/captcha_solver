@@ -58,8 +58,9 @@ def main(argv=None) -> int:
     parser.add_argument(
         "--prefetch",
         type=int,
-        default=4,
-        help="fetch when fewer than N images are queued (default: %(default)s)",
+        default=None,
+        help="fetch when fewer than N images are queued "
+        "(default: 1 for vone so the displayed image matches the session, else 4)",
     )
     parser.add_argument(
         "--no-fetch",
@@ -110,6 +111,7 @@ def main(argv=None) -> int:
                 file=sys.stderr,
             )
 
+    prefetch = args.prefetch if args.prefetch is not None else (1 if provider == "vone" else 4)
     app = create_app(
         inbox=args.inbox,
         sample_root=args.samples,
@@ -117,7 +119,7 @@ def main(argv=None) -> int:
         mode=mode,
         webui=args.webui_dir,
         fetcher=fetcher,
-        prefetch=max(1, args.prefetch),
+        prefetch=max(1, prefetch),
     )
     url = f"http://127.0.0.1:{args.port}/"
     print(f"labeler: {len(inbox_images(args.inbox))} image(s) in {args.inbox}")

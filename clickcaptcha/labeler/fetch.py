@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import ssl
 import threading
 import time
@@ -51,6 +52,7 @@ class BaseFetcher:
         self._session_at = 0.0
         self._backoff_until = 0.0
         self._last = 0.0
+        self.last_image = ""
 
     def retry_after(self) -> float:
         state = load_fetch_state(self.inbox)
@@ -110,6 +112,7 @@ class BaseFetcher:
             state["last_unix"] = int(time.time())
             save_fetch_state(self.inbox, state)
             self._last = time.time()
+            self.last_image = name
             self.logf(f"fetched {name} ({len(data)} bytes, {state['count']} today)")
             return path
 
@@ -215,6 +218,52 @@ class VoneFetcher(BaseFetcher):
             snippet = data[:120].decode("utf-8", "replace").replace("\n", " ")
             raise RuntimeError(f"gateway did not return an image: {snippet}")
         return data
+
+    @staticmethod
+    def _parse_login_response(body: bytes) -> tuple[int, str]:
+        text = body.decode("utf-8", "replace")
+        try:
+            payload = json.loads(text)
+            return int(payload.get("Ret", 0)), str(payload.get("ErrMsg", ""))
+        except (ValueError, TypeError):
+            match = re.search(r"Ret\s*[:=]\s*(-?\d+)", text)
+            ret = int(match.group(1)) if match else 0
+            message = re.search(r'ErrMsg\s*[:=]\s*"([^"]*)"', text)
+            return ret, message.group(1) if message else ""
+        # (unreachable)
+
+    def verify_code(self, code: str) -> dict:
+        """Check a CAPTCHA answer against the live gateway.
+
+        Uses a throwaway account: the gateway validates the CAPTCHA before the
+        credentials, so a *captcha* error (Ret=-40018 / 验证码输入错误) means the
+        answer is wrong, while any other authentication error means the answer
+        was accepted. Only valid for the most recently fetched image, because
+        the session's cgid is bound to it.
+        """
+        if self._session is None:
+            raise RuntimeError("no active VONE session; fetch an image first")
+        gateway = self.gateway if "://" in self.gateway else "https://" + self.gateway
+        self._session.post(gateway + "/vone/login/auth_param", timeout=15, verify=False)
+        response = self._session.post(
+            gateway + "/vone/login/user_pswd",
+            data={
+                "U": "captcha-verify",
+                "P": "not-a-real-password",
+                "Gid": code,
+            },
+            timeout=15,
+            verify=False,
+        )
+        response.raise_for_status()
+        ret, message = self._parse_login_response(response.content)
+        captcha_error = ret == -40018 or "验证码" in message
+        return {
+            "accepted": not captcha_error,
+            "ret": ret,
+            "message": message,
+            "captcha_error": captcha_error,
+        }
 
 
 #: Backwards-compatible name used by the aTrust tests/embedders.

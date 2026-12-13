@@ -233,6 +233,17 @@ uv run --extra click python -m clickcaptcha.labeler \
   --provider vone --profile 大红门Vone-AI6 --mode text --open
 ```
 
+Labels can be **verified live** with the "Verify with gateway" checkbox. The
+gateway validates the CAPTCHA before the credentials and returns
+`Ret=-40018 / 验证码输入错误` for a wrong answer, so verification uses a
+throwaway account: any other authentication error means the CAPTCHA was
+accepted. Verified samples get `verified: true` in `index.jsonl`. This only
+works while the image is the active challenge (the labeler fetches one at a
+time in VONE mode), and each check counts as a login attempt — use it sparingly.
+
+Verified live against `大红门Vone-AI6`: `CLpy` was accepted and stored,
+`AAAA` was rejected with `验证码输入错误`.
+
 Train the CRNN (digits + ASCII letters; case-sensitive) with:
 
 ```bash

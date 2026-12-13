@@ -97,8 +97,9 @@ if __name__ == "__main__":
 
 
 class FakeVoneSession:
-    def __init__(self, images):
+    def __init__(self, images, login_response=None):
         self.images = list(images)
+        self.login_response = login_response or b'{"Ret":-40010,"ErrMsg":"bad user"}'
         self.headers = {}
         self.trust_env = True
 
@@ -109,6 +110,11 @@ class FakeVoneSession:
         if not self.images:
             return FakeResponse(b'{"error":"no image"}')
         return FakeResponse(self.images.pop(0))
+
+    def post(self, url, **_kwargs):
+        if url.endswith("/vone/login/auth_param"):
+            return FakeResponse(b"gid:\"on\"")
+        return FakeResponse(self.login_response)
 
 
 class VoneFetcherTest(unittest.TestCase):
@@ -133,3 +139,39 @@ class VoneFetcherTest(unittest.TestCase):
             self.assertTrue(path.is_file())
             self.assertFalse(session.trust_env)
             self.assertEqual(len(list(inbox.glob("*.png"))), 1)
+
+
+class VoneVerificationTest(unittest.TestCase):
+    def fetcher_with(self, login_response):
+        from clickcaptcha.labeler.fetch import VoneFetcher
+
+        with tempfile.TemporaryDirectory() as tmp:
+            session = FakeVoneSession([PNG], login_response=login_response)
+            fetcher = VoneFetcher(
+                gateway="114.242.85.194:1443",
+                verify=False,
+                inbox=Path(tmp),
+                interval=5,
+                jitter=0,
+                max_per_day=10,
+                logf=lambda _message: None,
+                session_factory=lambda: session,
+            )
+            fetcher.fetch()
+            return fetcher, session
+
+    def test_wrong_captcha_is_rejected(self):
+        fetcher, session = self.fetcher_with(
+            '{"ErrMsg":"验证码输入错误/Verification code input error","user_err_num":"0","Ret":-40018}'.encode()
+        )
+        result = fetcher.verify_code("AAAA")
+        self.assertFalse(result["accepted"])
+        self.assertTrue(result["captcha_error"])
+
+    def test_non_captcha_error_means_captcha_accepted(self):
+        fetcher, session = self.fetcher_with(
+            '{"ErrMsg":"user not found","user_err_num":"1","Ret":-40010}'.encode()
+        )
+        result = fetcher.verify_code("1aV4")
+        self.assertTrue(result["accepted"])
+        self.assertFalse(result["captcha_error"])

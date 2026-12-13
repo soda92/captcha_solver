@@ -80,6 +80,7 @@ def create_app(
         if not image_path.is_file():
             return fail(404, "image not found (already labeled?)")
         gateway = gateway_index(inbox).get(name, "")
+        verified = False
         try:
             if kind == "skip":
                 skipped = inbox / "skipped"
@@ -100,20 +101,39 @@ def create_app(
                     mode="click",
                 )
             else:
+                code = str(payload.get("code", ""))
+                if payload.get("verify"):
+                    if fetcher is None or not hasattr(fetcher, "verify_code"):
+                        return fail(400, "live verification is not enabled")
+                    if fetcher.last_image != name:
+                        return fail(
+                            409,
+                            "this image is no longer the active challenge; verify while it is displayed",
+                        )
+                    result = fetcher.verify_code(code)
+                    if not result["accepted"]:
+                        return fail(
+                            400,
+                            "gateway rejected the captcha: "
+                            + (result["message"] or f"Ret={result['ret']}"),
+                        )
+                    verified = True
                 saved = save_sample(
                     sample_root=sample_root,
                     provider=provider,
                     image_path=image_path,
                     gateway=gateway,
                     kind="text",
-                    code=str(payload.get("code", "")),
+                    code=code,
                     mode="text",
+                    verified=verified,
                 )
         except Exception as exc:  # noqa: BLE001 - storage boundary
             return fail(500, str(exc))
         return jsonify(
             {
                 "saved": str(saved) if saved else "duplicate",
+                "verified": verified,
                 "remaining": len(inbox_images(inbox)),
             }
         )
@@ -140,7 +160,15 @@ def create_app(
 
     @app.get("/api/state")
     def api_state():
-        return jsonify({"mode": mode, "remaining": len(inbox_images(inbox))})
+        return jsonify(
+            {
+                "mode": mode,
+                "pattern": "click" if mode == "click" else "text",
+                "remaining": len(inbox_images(inbox)),
+                "verify": bool(fetcher is not None and hasattr(fetcher, "verify_code")),
+                "provider": provider,
+            }
+        )
 
     @app.get("/api/stats")
     def api_stats():
@@ -219,9 +247,15 @@ def create_app(
             path.rename(path.with_suffix(path.suffix + ".bad"))
             return fail(500, f"cannot read {path.name}: {exc}")
         suffix = "jpeg" if path.suffix.lower() in (".jpg", ".jpeg") else path.suffix.lstrip(".")
+        verifiable = bool(
+            fetcher is not None
+            and hasattr(fetcher, "verify_code")
+            and getattr(fetcher, "last_image", "") == path.name
+        )
         return jsonify(
             {
                 "name": path.name,
+                "verifiable": verifiable,
                 "image": f"data:image/{suffix};base64," + base64.b64encode(data).decode(),
                 "width": width,
                 "height": height,

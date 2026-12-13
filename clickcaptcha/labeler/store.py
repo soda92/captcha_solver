@@ -96,6 +96,7 @@ def save_sample(
     points: list[list[int]] | None = None,
     code: str | None = None,
     mode: str = "click",
+    verified: bool = False,
 ) -> Path | None:
     """Store one labeled sample in the vpngui captchasamples layout."""
     image_path = Path(image_path)
@@ -130,6 +131,8 @@ def save_sample(
         "captured_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "source": f"labeler:{mode}",
     }
+    if verified:
+        record["verified"] = True
     if kind == "click":
         record["points"] = [[int(x), int(y)] for x, y in points or []]
     if target.exists():

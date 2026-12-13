@@ -118,6 +118,56 @@ class LabelerAPITest(unittest.TestCase):
         self.assertFalse(compare_points([[1, 1]], [[20, 20]])["exact"])
         self.assertEqual(compare_points([[1, 1]], [])["errors"], [])
 
+    def test_live_verification_accepts_and_rejects(self):
+        class FakeFetcher:
+            last_image = "one.jpg"
+            interval = 10
+            max_per_day = 200
+
+            def retry_after(self):
+                return 0
+
+            def daily_allowed(self):
+                return True
+
+            def verify_code(self, code):
+                accepted = code == "CLpy"
+                return {
+                    "accepted": accepted,
+                    "ret": 0 if accepted else -40018,
+                    "message": "" if accepted else "验证码输入错误",
+                    "captcha_error": not accepted,
+                }
+
+        app = create_app(
+            inbox=self.inbox,
+            sample_root=self.samples,
+            provider="vone",
+            mode="text",
+            webui=self.webui,
+            fetcher=FakeFetcher(),
+            prefetch=4,
+        )
+        client = app.test_client()
+
+        bad = client.post(
+            "/api/text",
+            json={"name": "one.jpg", "code": "AAAA", "verify": True},
+        )
+        self.assertEqual(bad.status_code, 400)
+        self.assertIn("rejected", bad.get_json()["error"])
+        self.assertEqual(load_index(self.samples, "vone"), [])
+
+        good = client.post(
+            "/api/text",
+            json={"name": "one.jpg", "code": "CLpy", "verify": True},
+        )
+        self.assertEqual(good.status_code, 200)
+        self.assertTrue(good.get_json()["verified"])
+        entries = load_index(self.samples, "vone")
+        self.assertEqual(len(entries), 1)
+        self.assertTrue(entries[0]["verified"])
+
     def test_unknown_api_is_json_404_and_spa_falls_back(self):
         response = self.client.get("/api/nope")
         self.assertEqual(response.status_code, 404)

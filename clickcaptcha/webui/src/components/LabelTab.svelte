@@ -6,6 +6,7 @@
   export let hint = "";
   export let message = "";
   export let prefetch = 0;
+  export let verifyEnabled = false;
 
   export let onAddPoint = () => {};
   export let onUndo = () => {};
@@ -16,6 +17,8 @@
 
   let imgEl = null;
   let textCode = "";
+  let verifyChecked = false;
+  $: canVerify = verifyEnabled && Boolean(current && current.verifiable);
 
   function handleClick(event) {
     if (!imgEl || mode !== "click" || !natural.w || !natural.h) return;
@@ -30,7 +33,7 @@
 
   function submitText() {
     if (!textCode.trim()) return;
-    onTextSave(textCode.trim());
+    onTextSave(textCode.trim(), canVerify && verifyChecked);
     textCode = "";
   }
 </script>
@@ -65,7 +68,20 @@
       <input type="text" bind:value={textCode} placeholder="captcha code" autocomplete="off" />
       <button class="primary" on:click={submitText} disabled={!textCode.trim()}>Save</button>
       <button class="secondary" on:click={onSkip}>Skip</button>
+      {#if canVerify}
+        <label class="hint">
+          <input type="checkbox" bind:checked={verifyChecked} />
+          Verify with gateway
+        </label>
+      {/if}
     </div>
+    {#if canVerify}
+      <p class="hint">
+        Live verification submits a throwaway login with the entered code; a
+        wrong code counts as a login attempt. Verify only while the image is
+        displayed.
+      </p>
+    {/if}
   {/if}
 {/if}
 <p class="msg">{message}</p>

@@ -10,6 +10,7 @@ import TrainTab from "./components/TrainTab.svelte";
 
   let tab = "label";
   let mode = "click";
+  let verifyEnabled = false;
   let stats = { queue: 0, labeled_click: 0, labeled_text: 0, fetch: {}, interval: 0, prefetch: 0, calibration: null };
 
   let current = null;
@@ -102,11 +103,16 @@ import TrainTab from "./components/TrainTab.svelte";
     }
   }
 
-  async function saveText(code) {
+  async function saveText(code, verify = false) {
     if (!current) return;
     try {
-      await api("/api/text", { name: current.name, code });
+      const data = await api("/api/text", {
+        name: current.name,
+        code,
+        verify,
+      });
       await loadNext();
+      if (data.verified) message = "Verified against the gateway.";
     } catch (error) {
       message = String(error.message || error);
     }
@@ -218,6 +224,7 @@ import TrainTab from "./components/TrainTab.svelte";
   onMount(async () => {
     const state = await api("/api/state");
     mode = state.mode;
+    verifyEnabled = Boolean(state.verify);
     await refreshStats();
     await loadNext();
   });
@@ -236,6 +243,7 @@ import TrainTab from "./components/TrainTab.svelte";
       {points}
       {hint}
       {message}
+      {verifyEnabled}
       prefetch={stats.prefetch}
       onAddPoint={addPoint}
       onUndo={undo}
