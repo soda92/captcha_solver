@@ -233,6 +233,13 @@ uv run --extra click python -m clickcaptcha.labeler \
   --provider vone --profile 大红门Vone-AI6 --mode text --open
 ```
 
+Labeler UI: `Enter` saves the code, drafts (typed code or clicked points)
+survive a refresh, `S` skips, `Ctrl+Z` undoes clicks and `?` shows the
+shortcuts. The header can pause/resume fetching (showing the next-fetch
+countdown), and the theme selector offers Auto/Dark/Light. Review shows the
+model's reading for text samples and can replace an unverified label with it;
+verified samples are locked.
+
 Labels can be **verified live** with the "Verify with gateway" checkbox. The
 gateway validates the CAPTCHA before the credentials and returns
 `Ret=-40018 / 验证码输入错误` for a wrong answer, so verification uses a
