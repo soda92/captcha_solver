@@ -36,6 +36,17 @@ class EmbedderTest(unittest.TestCase):
         lengths = output.norm(dim=1)
         self.assertTrue(torch.allclose(lengths, torch.ones_like(lengths), atol=1e-5))
 
+    def test_detector_forward_shape(self):
+        import torch
+
+        from clickcaptcha.trainer.detector import GlyphDetector
+
+        model = GlyphDetector()
+        output = model(torch.rand(2, 1, 96, 136))
+        self.assertEqual(tuple(output.shape), (2, 1, 96, 136))
+        self.assertGreaterEqual(float(output.min()), 0.0)
+        self.assertLessEqual(float(output.max()), 1.0)
+
     def test_triplet_loss(self):
         import torch
 

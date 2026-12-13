@@ -51,11 +51,12 @@ caption-glyph vs scene-glyph pairs) is the natural upgrade if template matching
 is not robust enough. `clickcaptcha/trainer/` now implements that pilot
 (synthetic triplets from CJK fonts + photo crops, CPU training, three-way
 real-label evaluation); the labeler's Train tab runs it. Synthetic pretraining
-reaches 54.7% three-way matching; fine-tuning on labeled pairs lifts the held-out
-validation to 81.5% (44.4% exact). A synthetic heatmap detector reaches 82.3%
-recall, but combining both end-to-end is currently *worse* than the template
-baseline (11.7% vs 14.0% exact). The embedding works in isolation; candidate
-recall/scoring and data volume are the blockers.
+reaches 54.7% three-way matching; fine-tuning on labeled pairs lifts held-out
+validation to ~78–82% point (54% exact) once positives are cropped at detector
+centers. A synthetic heatmap detector fine-tuned on clicks reaches 82–93% recall
+depending on the candidate budget. End-to-end now edges past the template
+baseline (15.4% vs 12.8% exact), but only marginally: localisation and
+assignment, not embedding capacity, are the remaining blockers.
 
 `clickcaptcha/solver.py` implements steps 1–3 with OpenCV (`--extra click`), and
 `clickcaptcha/evaluate.py` reports per-point error on an exported dataset. The

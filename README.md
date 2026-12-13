@@ -252,19 +252,23 @@ uv run --no-dev python -m clickcaptcha.embed_solver --evaluate --tolerance 20
 The labeler's **Train** tab runs all three training modes in the background and
 streams the log.
 
-Pilot results on the captured 玉桥VPN-1 data (93–94 labeled images):
+Pilot results on the captured 玉桥VPN-1 data (labels grew from 93 to 133 during
+these runs, so treat cross-row comparisons as approximate):
 
 | stage | metric |
 | :--- | :--- |
 | synthetic embedder (1500 steps) | 3-way point accuracy 54.7% (pixel baseline 32.4%), exact 10.7% |
-| + real fine-tune (600 steps) | validation **81.5%** point / **44.4%** exact; all labels 78.1% / 45.2% |
-| synthetic detector (600 steps) | **82.3%** recall @ 8.4 candidates/image |
-| end-to-end (detector + embedder) | 11.7% exact (11/94) vs 14.0% template baseline |
+| + real fine-tune (600 steps, 93 labels) | validation 81.5% point / 44.4% exact |
+| detector: synthetic then fine-tuned on clicks (400 steps) | **93% recall** @ 14 candidates (threshold 0.1); 82% @ ~5 candidates (0.2) |
+| aligned fine-tune (800 steps, positives cropped at detector centers) | validation 77.8% point / 54.2% exact |
+| end-to-end (detector + embedder) | 15.4% exact (20/130) vs 12.8% template baseline (17/133) |
 
-The embedding clearly works in isolation after fine-tuning (81% held-out), but
-the current end-to-end combination is not yet better than the template baseline:
-detector recall (82%) and candidate ambiguity dominate. The next lever is
-detector quality and candidate scoring, not more embedding capacity. Treat the Train
+The embedding works in isolation after fine-tuning (54% exact three-way on
+held-out detector-aligned crops), and end-to-end finally edges past the template
+baseline — but only by ~2 points, well within noise on this dataset. Detector
+recall (82–93% depending on candidate budget) and assignment ambiguity remain
+the bottlenecks; more labels and a better candidate/localisation stage are the
+next levers, not more embedding capacity. Treat the Train
 tab and these scripts as an experiment console until the dataset reaches a few
 hundred labels and detection improves.
 

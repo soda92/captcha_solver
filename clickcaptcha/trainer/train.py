@@ -17,6 +17,7 @@ import random
 import time
 from pathlib import Path
 
+import cv2
 import numpy as np
 import torch
 from torch import optim
@@ -86,6 +87,7 @@ def main(argv=None) -> int:
     parser.add_argument("--real-lr", type=float, default=2e-4)
     parser.add_argument("--val-fraction", type=float, default=0.2)
     parser.add_argument("--eval-every", type=int, default=100)
+    parser.add_argument("--background-negatives", action="store_true")
     parser.add_argument("--no-eval", action="store_true")
     args = parser.parse_args(argv)
 
@@ -95,6 +97,21 @@ def main(argv=None) -> int:
 
     images = sample_images(args.samples, args.provider)
     backgrounds = Backgrounds(images)
+    background_patches: list[np.ndarray] = []
+    for path in images[:120]:
+        gray = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+        if gray is None:
+            continue
+        photo = gray[: int(gray.shape[0] * 0.82), :]
+        for _ in range(3):
+            if photo.shape[0] <= 44 or photo.shape[1] <= 44:
+                break
+            x = random.randint(0, photo.shape[1] - 44)
+            y = random.randint(0, photo.shape[0] - 44)
+            patch = cv2.resize(
+                photo[y : y + 44, x : x + 44], (32, 32), interpolation=cv2.INTER_AREA
+            )
+            background_patches.append(patch.astype(np.float32) / 255.0)
     triplets = SyntheticTriplets(CHARS, backgrounds, seed=args.seed)
 
     model = Embedder(args.embedding_dim)
@@ -134,7 +151,17 @@ def main(argv=None) -> int:
 
     real_metrics = {}
     if args.real_steps > 0:
-        real_samples = load_real_samples(args.samples, args.provider)
+        detector = None
+        detector_path = Path(__file__).resolve().parent.parent / "models" / "detector_ft.pt"
+        if detector_path.is_file():
+            try:
+                from clickcaptcha.detect import load_detector
+
+                detector = load_detector(detector_path)
+                print(f"aligning real positives to {detector_path.name}", flush=True)
+            except Exception:  # noqa: BLE001 - optional alignment
+                detector = None
+        real_samples = load_real_samples(args.samples, args.provider, detector=detector)
         if len(real_samples) < 5:
             print("not enough real samples for fine-tuning", flush=True)
         else:
@@ -147,7 +174,12 @@ def main(argv=None) -> int:
                 f"fine-tuning on {len(training)} images, validating on {len(validation)}",
                 flush=True,
             )
-            pairs = RealPairs(training, seed=args.seed)
+            pairs = RealPairs(
+                training,
+                seed=args.seed,
+                backgrounds=background_patches,
+                background_prob=0.35 if args.background_negatives else 0.0,
+            )
             fine_optimizer = optim.Adam(model.parameters(), lr=args.real_lr)
             best_state = None
             best_accuracy = -1.0

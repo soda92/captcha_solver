@@ -47,6 +47,9 @@ def solve_image(
     detector,
     threshold: float = 0.30,
     max_candidates: int = 14,
+    candidate_limit: int = 0,
+    detector_weight: float = 0.0,
+    shift_radius: int = 0,
 ) -> dict:
     start = caption_start(gray)
     _, glyph_boxes = caption_templates(gray, start)
@@ -58,15 +61,39 @@ def solve_image(
     )
     if len(centers) < 3:
         raise ValueError(f"detector found only {len(centers)} candidates")
-    candidates = [_candidate_crop(gray, (x, y)) for x, y, _ in centers]
     anchor_emb = _embed(embedder, anchors)
-    candidate_emb = _embed(embedder, candidates)
+    if shift_radius > 0:
+        shifts = [
+            dx
+            for dx in range(-shift_radius, shift_radius + 1, shift_radius)
+        ]
+        columns = []
+        for x, y, _ in centers:
+            patches = [
+                _candidate_crop(gray, (x + dx, y + dy))
+                for dx in shifts
+                for dy in shifts
+            ]
+            columns.append(_embed(embedder, patches).mean(axis=0))
+        candidate_emb = np.stack(columns)
+    else:
+        candidates = [_candidate_crop(gray, (x, y)) for x, y, _ in centers]
+        candidate_emb = _embed(embedder, candidates)
     similarity = anchor_emb @ candidate_emb.T
+
+    indices = list(range(len(centers)))
+    if candidate_limit and len(indices) > candidate_limit:
+        # Rank by the best similarity any anchor has to the candidate.
+        best_per_candidate = similarity.max(axis=0)
+        indices = sorted(indices, key=lambda i: -best_per_candidate[i])[:candidate_limit]
 
     best_score = -2.0
     best = None
-    for choice in itertools.permutations(range(len(centers)), 3):
-        score = sum(similarity[i, choice[i]] for i in range(3))
+    for choice in itertools.permutations(indices, 3):
+        score = sum(
+            similarity[i, choice[i]] + detector_weight * centers[choice[i]][2]
+            for i in range(3)
+        )
         if score > best_score:
             best_score = score
             best = choice
@@ -87,6 +114,9 @@ def evaluate(
     detector,
     threshold: float,
     tolerance: float,
+    candidate_limit: int = 0,
+    detector_weight: float = 0.0,
+    shift_radius: int = 0,
 ) -> dict:
     entries = [
         e
@@ -103,7 +133,15 @@ def evaluate(
             continue
         total += 1
         try:
-            result = solve_image(gray, embedder, detector, threshold=threshold)
+            result = solve_image(
+                gray,
+                embedder,
+                detector,
+                threshold=threshold,
+                candidate_limit=candidate_limit,
+                detector_weight=detector_weight,
+                shift_radius=shift_radius,
+            )
         except Exception:  # noqa: BLE001 - detector/parser failure
             failures += 1
             continue
@@ -134,6 +172,9 @@ def main(argv=None) -> int:
     parser.add_argument("--provider", default="atrust")
     parser.add_argument("--threshold", type=float, default=0.30)
     parser.add_argument("--tolerance", type=float, default=20.0)
+    parser.add_argument("--candidate-limit", type=int, default=0)
+    parser.add_argument("--detector-weight", type=float, default=0.0)
+    parser.add_argument("--shift-radius", type=int, default=0)
     parser.add_argument("--evaluate", action="store_true")
     args = parser.parse_args(argv)
 
@@ -153,6 +194,9 @@ def main(argv=None) -> int:
                 detector,
                 args.threshold,
                 args.tolerance,
+                args.candidate_limit,
+                args.detector_weight,
+                args.shift_radius,
             ),
             indent=2,
         )

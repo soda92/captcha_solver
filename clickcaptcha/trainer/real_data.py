@@ -51,7 +51,9 @@ def _scene_crop(gray: np.ndarray, point: list[int]) -> np.ndarray:
 
 
 def load_real_samples(
-    samples_root: Path | None = None, provider: str = "atrust"
+    samples_root: Path | None = None,
+    provider: str = "atrust",
+    detector=None,
 ) -> list[dict]:
     """Return [{'name', 'anchors': [32x32], 'scenes': [32x32]}] per usable image."""
     root = samples_root or default_samples()
@@ -68,11 +70,30 @@ def load_real_samples(
         points = entry.get("points") or []
         if len(glyphs) != 3 or len(points) != 3:
             continue
+        centers = []
+        if detector is not None:
+            from clickcaptcha.detect import detect_glyphs
+
+            centers = detect_glyphs(detector, image, threshold=0.2)
+        scenes = []
+        for point in points:
+            crop_point = point
+            if centers:
+                nearest = min(
+                    centers,
+                    key=lambda c: (c[0] - point[0]) ** 2 + (c[1] - point[1]) ** 2,
+                )
+                if (
+                    (nearest[0] - point[0]) ** 2 + (nearest[1] - point[1]) ** 2
+                    <= 25**2
+                ):
+                    crop_point = [nearest[0], nearest[1]]
+            scenes.append(_scene_crop(image, crop_point))
         samples.append(
             {
                 "name": path.name,
                 "anchors": [_caption_crop(image, start, box) for box in glyphs],
-                "scenes": [_scene_crop(image, point) for point in points],
+                "scenes": scenes,
             }
         )
     return samples
@@ -97,8 +118,16 @@ class RealPairs:
     patch from another image.
     """
 
-    def __init__(self, samples: list[dict], seed: int = 0):
+    def __init__(
+        self,
+        samples: list[dict],
+        seed: int = 0,
+        backgrounds: list[np.ndarray] | None = None,
+        background_prob: float = 0.0,
+    ):
         self.samples = samples
+        self.backgrounds = backgrounds or []
+        self.background_prob = background_prob
         self.rng = random.Random(seed)
 
     def _augment(self, patch: np.ndarray, scene: bool) -> np.ndarray:
@@ -107,7 +136,7 @@ class RealPairs:
             angle = self.rng.uniform(-15, 15)
             image = image.rotate(angle, resample=Image.BICUBIC, fillcolor=0)
             image = ImageChops.offset(
-                image, self.rng.randint(-3, 3), self.rng.randint(-3, 3)
+                image, self.rng.randint(-6, 6), self.rng.randint(-6, 6)
             )
             scale = self.rng.uniform(0.9, 1.12)
             size = max(8, int(32 * scale))
@@ -129,5 +158,10 @@ class RealPairs:
         if self.rng.random() < 0.5:
             other = self.rng.choice(self.samples)
             candidates.append(other["scenes"][self.rng.randrange(3)])
-        negative = self._augment(self.rng.choice(candidates), scene=True)
+        if self.backgrounds and self.rng.random() < self.background_prob:
+            # Teach the embedding that plain photo texture is not a glyph.
+            negative_patch = self.rng.choice(self.backgrounds)
+        else:
+            negative_patch = self.rng.choice(candidates)
+        negative = self._augment(negative_patch, scene=True)
         return anchor, positive, negative

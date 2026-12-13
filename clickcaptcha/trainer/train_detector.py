@@ -16,7 +16,7 @@ import numpy as np
 import torch
 from torch import optim
 
-from clickcaptcha.detect import detect_glyphs
+from clickcaptcha.detect import HEIGHT, PHOTO_RATIO, WIDTH, detect_glyphs
 from clickcaptcha.labeler.config import default_samples
 from clickcaptcha.labeler.store import load_index
 
@@ -28,12 +28,15 @@ from .vocab import CHARS
 DETECTOR_PATH = Path(__file__).resolve().parent.parent / "models" / "detector.pt"
 
 
-def evaluate_detector(model: GlyphDetector, samples_root: Path, provider: str, threshold: float) -> dict:
-    entries = [
+def load_entries(samples_root: Path, provider: str) -> list[dict]:
+    return [
         e
         for e in load_index(samples_root, provider)
         if (e.get("kind") or "click") == "click" and e.get("_file") and e.get("points")
     ]
+
+
+def evaluate_entries(model: GlyphDetector, entries: list[dict], threshold: float) -> dict:
     hits = 0
     total = 0
     counts = []
@@ -55,6 +58,32 @@ def evaluate_detector(model: GlyphDetector, samples_root: Path, provider: str, t
     }
 
 
+def evaluate_detector(model: GlyphDetector, samples_root: Path, provider: str, threshold: float) -> dict:
+    return evaluate_entries(model, load_entries(samples_root, provider), threshold)
+
+
+def real_target(gray: np.ndarray, points: list, flip: bool) -> tuple[np.ndarray, np.ndarray]:
+    """Photo crop resized to the detector input plus center heatmap."""
+    photo = gray[: int(gray.shape[0] * PHOTO_RATIO), :]
+    height, width = photo.shape
+    image = cv2.resize(photo, (WIDTH, HEIGHT), interpolation=cv2.INTER_AREA)
+    heatmap = np.zeros((HEIGHT, WIDTH), dtype=np.float32)
+    scale_x = WIDTH / width
+    scale_y = HEIGHT / height
+    yy, xx = np.mgrid[0:HEIGHT, 0:WIDTH]
+    for x, y in points:
+        if flip:
+            x = width - 1 - x
+        cx = x * scale_x
+        cy = y * scale_y
+        sigma = 4.0
+        heatmap += np.exp(-((xx - cx) ** 2 + (yy - cy) ** 2) / (2 * sigma * sigma))
+    heatmap = np.clip(heatmap, 0, 1)
+    if flip:
+        image = np.ascontiguousarray(image[:, ::-1])
+    return image.astype(np.float32) / 255.0, heatmap
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--steps", type=int, default=600)
@@ -65,6 +94,11 @@ def main(argv=None) -> int:
     parser.add_argument("--provider", default="atrust")
     parser.add_argument("--out", type=Path, default=DETECTOR_PATH)
     parser.add_argument("--threshold", type=float, default=0.30)
+    parser.add_argument("--init", type=Path, help="start from a detector checkpoint")
+    parser.add_argument("--real-steps", type=int, default=0, help="fine-tune steps on real clicks")
+    parser.add_argument("--real-lr", type=float, default=1e-4)
+    parser.add_argument("--val-fraction", type=float, default=0.2)
+    parser.add_argument("--eval-every", type=int, default=50)
     args = parser.parse_args(argv)
 
     random.seed(args.seed)
@@ -74,6 +108,10 @@ def main(argv=None) -> int:
     backgrounds = SceneBackgrounds(sample_images(args.samples, args.provider), seed=args.seed)
     scenes = SceneSynth(CHARS, backgrounds, seed=args.seed)
     model = GlyphDetector()
+    if args.init:
+        checkpoint = torch.load(args.init, map_location="cpu")
+        model.load_state_dict(checkpoint["state_dict"])
+        print(f"initialised from {args.init}", flush=True)
     optimizer = optim.Adam(model.parameters(), lr=args.lr)
     loss_fn = torch.nn.MSELoss()
     model.train()
@@ -96,10 +134,63 @@ def main(argv=None) -> int:
                 flush=True,
             )
 
+    real_metrics = {}
+    if args.real_steps > 0:
+        entries = load_entries(args.samples, args.provider)
+        shuffled = list(entries)
+        random.Random(args.seed).shuffle(shuffled)
+        val_count = max(1, int(len(shuffled) * args.val_fraction))
+        validation = shuffled[:val_count]
+        training = shuffled[val_count:]
+        print(
+            f"fine-tuning detector on {len(training)} images, validating on {len(validation)}",
+            flush=True,
+        )
+        fine_optimizer = optim.Adam(model.parameters(), lr=args.real_lr)
+        best_state = None
+        best_recall = -1.0
+        for step in range(1, args.real_steps + 1):
+            entry = random.choice(training)
+            gray = cv2.imread(str(entry["_file"]), cv2.IMREAD_GRAYSCALE)
+            if gray is None:
+                continue
+            flip = random.random() < 0.5
+            image, target = real_target(gray, entry["points"], flip)
+            prediction = model(torch.from_numpy(image[None, None, :, :]).float())
+            loss = loss_fn(prediction, torch.from_numpy(target[None, None, :, :]).float())
+            fine_optimizer.zero_grad()
+            loss.backward()
+            fine_optimizer.step()
+            if step % 25 == 0 or step == args.real_steps:
+                print(f"real step {step}/{args.real_steps} loss {float(loss):.4f}", flush=True)
+            if step % args.eval_every == 0 or step == args.real_steps:
+                current = evaluate_entries(model, validation, args.threshold)
+                if current["recall"] > best_recall:
+                    best_recall = current["recall"]
+                    best_state = {
+                        key: value.detach().clone()
+                        for key, value in model.state_dict().items()
+                    }
+                print(
+                    f"  val recall {current['recall']:.3f} "
+                    f"@ {current['candidates_avg']} candidates (best {best_recall:.3f})",
+                    flush=True,
+                )
+        if best_state is not None:
+            model.load_state_dict(best_state)
+        real_metrics = {
+            "train_images": len(training),
+            "val_images": len(validation),
+            "val": evaluate_entries(model, validation, args.threshold),
+            "train": evaluate_entries(model, training, args.threshold),
+        }
+        print(json.dumps(real_metrics, indent=2), flush=True)
+
     args.out.parent.mkdir(parents=True, exist_ok=True)
     torch.save({"state_dict": model.state_dict()}, args.out)
     print(f"saved {args.out}", flush=True)
     metrics = evaluate_detector(model, args.samples, args.provider, args.threshold)
+    metrics["real"] = real_metrics
     print(json.dumps(metrics, indent=2), flush=True)
     args.out.with_suffix(".json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
     return 0
