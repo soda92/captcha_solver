@@ -126,7 +126,7 @@
       <button class="secondary" on:click={onSkip}>Skip</button>
       {#if canVerify}
         <label class="hint">
-          <input type="checkbox" bind:checked={verifyChecked} />
+          <input id="verify-gateway" name="verify" type="checkbox" bind:checked={verifyChecked} />
           Verify with gateway
         </label>
       {/if}

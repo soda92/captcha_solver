@@ -109,7 +109,7 @@
 <div class="toolbar">
   <label class="hint">
     steps
-    <input type="text" bind:value={steps} style="width:90px" />
+    <input id="train-steps" name="steps" type="text" bind:value={steps} style="width:90px" />
   </label>
   <button class="primary" on:click={() => start("synthetic")} disabled={status.running}>
     Pretrain (synthetic)
