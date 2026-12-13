@@ -47,6 +47,16 @@ class EmbedderTest(unittest.TestCase):
         self.assertGreaterEqual(float(output.min()), 0.0)
         self.assertLessEqual(float(output.max()), 1.0)
 
+    def test_vone_bilstm_forward_shape(self):
+        import torch
+
+        from solver.ml_solver import CRNNBiLSTM
+
+        model = CRNNBiLSTM(63)
+        output = model(torch.rand(2, 1, 60, 200))
+        # (T, B, classes): 200 wide -> T=50, 63 = blank + 62 characters.
+        self.assertEqual(tuple(output.shape), (50, 2, 63))
+
     def test_triplet_loss(self):
         import torch
 

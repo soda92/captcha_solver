@@ -245,17 +245,20 @@ it sparingly.
 Verified live against `大红门Vone-AI6`: `CLpy` was accepted and stored,
 `AAAA` was rejected with `验证码输入错误`.
 
-Train the CRNN (digits + ASCII letters; case-sensitive) with:
+Train the CRNN with:
 
 ```bash
 uv run --no-dev python -m clickcaptcha.trainer.train_vone --epochs 60
 ```
 
-It writes `clickcaptcha/models/vone.pth` plus metrics JSON, and warns until the
-store has a few hundred samples. With ~19 samples both the case-sensitive and
-`--case-insensitive` runs collapse (validation exact 0%, the decoder emits long
-garbage sequences), so this remains a pipeline check: label a few hundred VONE
-captchas before expecting a usable model.
+The gateway treats `0/O` and `1/l/I` as **distinct**, so training is
+case-sensitive over the 62-character alphabet (`0-9A-Za-z`); do not fold cases
+or ambiguous glyphs. The model is a conv stack + **BiLSTM** head on the native
+**200×60** image (no 32px squash). It writes `clickcaptcha/models/vone.pth` plus
+metrics JSON, reporting validation **character accuracy** and exact match.
+Validation exact stays near zero until the store has a few hundred samples;
+with ~180 case-insensitive samples the BiLSTM reached 74% val exact, so the
+case-sensitive target needs the 5k–10k samples in the design doc.
 
 ## Training the click embedder and detector
 

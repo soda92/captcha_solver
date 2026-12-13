@@ -27,7 +27,7 @@ from torch.utils.data import DataLoader, Dataset
 
 from clickcaptcha.labeler.config import default_samples
 from clickcaptcha.labeler.store import load_index
-from solver.ml_solver import CRNN
+from solver.ml_solver import CRNN, build_crnn
 from solver.utils import ImgUtil
 
 DEFAULT_MODEL = Path(__file__).resolve().parent.parent / "models" / "vone.pth"
@@ -56,13 +56,15 @@ class VoneDataset(Dataset):
         charset: str,
         case_insensitive: bool = False,
         augment: bool = False,
-        img_width: int = 100,
+        img_width: int = 200,
+        img_height: int = 60,
     ):
         self.case_insensitive = case_insensitive
         self.augment = augment
         self.img_width = img_width
+        self.img_height = img_height
         self.rng = random.Random(0)
-        self.util = ImgUtil((img_width, 32))
+        self.util = ImgUtil((img_width, img_height))
         self.classes = ["-"] + list(charset)
         self.char_to_idx = {c: i for i, c in enumerate(self.classes)}
         self.idx_to_char = {i: c for c, i in self.char_to_idx.items()}
@@ -217,9 +219,22 @@ def main(argv=None) -> int:
     parser.add_argument(
         "--img-width",
         type=int,
-        default=100,
-        help="preprocessed canvas width in pixels (32 high); VONE is 200x60, so "
-        "200 avoids squashing the characters (default: %(default)s)",
+        default=200,
+        help="preprocessed canvas width (default: %(default)s, native VONE)",
+    )
+    parser.add_argument(
+        "--img-height",
+        type=int,
+        default=60,
+        help="preprocessed canvas height; must pool to 1 (32/48/60 all work). "
+        "The design doc says keep 48-60 to preserve thin lines "
+        "(default: %(default)s, native VONE)",
+    )
+    parser.add_argument(
+        "--arch",
+        choices=("bilstm", "crnn"),
+        default="bilstm",
+        help="sequence head; bilstm stabilises CTC alignment (default: %(default)s)",
     )
     parser.add_argument("--val-fraction", type=float, default=0.2)
     parser.add_argument("--out", type=Path, default=DEFAULT_MODEL)
@@ -254,7 +269,12 @@ def main(argv=None) -> int:
     random.Random(args.seed).shuffle(entries)
     val_count = max(1, int(len(entries) * args.val_fraction))
     validation = VoneDataset(
-        entries[:val_count], charset, args.case_insensitive, False, args.img_width
+        entries[:val_count],
+        charset,
+        args.case_insensitive,
+        False,
+        args.img_width,
+        args.img_height,
     )
     training = VoneDataset(
         entries[val_count:],
@@ -262,6 +282,7 @@ def main(argv=None) -> int:
         args.case_insensitive,
         args.augment,
         args.img_width,
+        args.img_height,
     )
     print(
         f"training {len(training)} / validating {len(validation)} "
@@ -271,7 +292,7 @@ def main(argv=None) -> int:
     if len(training) == 0:
         return 1
 
-    model = CRNN(len(training.classes)).to(device)
+    model = build_crnn(args.arch, len(training.classes)).to(device)
     if args.init:
         checkpoint = torch.load(args.init, map_location="cpu")
         state = checkpoint.get("state_dict", checkpoint)
@@ -334,7 +355,9 @@ def main(argv=None) -> int:
             "train_images": len(training),
             "val_images": len(validation),
             "charset": charset,
+            "arch": args.arch,
             "img_width": args.img_width,
+            "img_height": args.img_height,
             "epochs": args.epochs,
             "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         }
@@ -345,7 +368,9 @@ def main(argv=None) -> int:
             "state_dict": model.state_dict(),
             "charset": charset,
             "classes": training.classes,
+            "arch": args.arch,
             "img_width": args.img_width,
+            "img_height": args.img_height,
             "metrics": metrics,
         },
         args.out,
@@ -359,7 +384,7 @@ def main(argv=None) -> int:
         model.eval()
         torch.onnx.export(
             model,
-            torch.randn(1, 1, 32, 100),
+            torch.randn(1, 1, args.img_height, args.img_width),
             str(onnx_path),
             input_names=["input"],
             output_names=["output"],

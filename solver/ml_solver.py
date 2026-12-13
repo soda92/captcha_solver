@@ -43,6 +43,43 @@ class CRNN(nn.Module):
         return F.log_softmax(x, dim=2)
 
 
+class CRNNBiLSTM(nn.Module):
+    """CRNN with a bidirectional LSTM head.
+
+    CTC alignment is much more stable with sequence context; the VONE profile
+    uses native 200x60 input (H divisibility keeps the squeezed length at 1).
+    """
+
+    def __init__(self, num_classes, hidden=128):
+        super().__init__()
+        self.conv1 = nn.Conv2d(1, 32, kernel_size=3, padding=1)
+        self.bn1 = nn.BatchNorm2d(32)
+        self.conv2 = nn.Conv2d(32, 64, kernel_size=3, padding=1)
+        self.bn2 = nn.BatchNorm2d(64)
+        self.conv3 = nn.Conv2d(64, 128, kernel_size=3, padding=1)
+        self.bn3 = nn.BatchNorm2d(128)
+        self.conv4 = nn.Conv2d(128, 256, kernel_size=3, padding=1)
+        self.bn4 = nn.BatchNorm2d(256)
+        self.rnn = nn.LSTM(256, hidden, num_layers=1, bidirectional=True)
+        self.fc = nn.Linear(hidden * 2, num_classes)
+
+    def forward(self, x):
+        x = F.max_pool2d(F.relu(self.bn1(self.conv1(x))), 2)
+        x = F.max_pool2d(F.relu(self.bn2(self.conv2(x))), 2)
+        x = F.max_pool2d(F.relu(self.bn3(self.conv3(x))), (2, 1))
+        x = F.max_pool2d(F.relu(self.bn4(self.conv4(x))), (4, 1))
+        # (B, 256, 1, W) -> (W, B, 256)
+        x = x.squeeze(2).permute(2, 0, 1)
+        x, _ = self.rnn(x)
+        return F.log_softmax(self.fc(x), dim=2)
+
+
+def build_crnn(arch: str, num_classes: int):
+    if arch == "bilstm":
+        return CRNNBiLSTM(num_classes)
+    return CRNN(num_classes)
+
+
 class MLSolver:
     def __init__(self, model_path="model.pth", vocab_type="alphanumeric"):
         self.util = ImgUtil()
