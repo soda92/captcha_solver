@@ -12,6 +12,8 @@
   --msg: #ffb454;
   --code: #9ecbff;
   --marker-border: #14161a;
+  --code-font: "JetBrainsMono Nerd Font", "CaskaydiaMono Nerd Font",
+    "DejaVu Sans Mono", ui-monospace, Menlo, monospace;
 }
 :root[data-theme="light"] {
   color-scheme: light;
@@ -128,8 +130,22 @@ input[type="text"] {
   border-radius: 8px;
   padding: 12px;
   white-space: pre-wrap;
-  font-family: ui-monospace, Menlo, monospace;
 }
+.code-font,
+input#captcha-code,
+code,
+.meta {
+  font-family: var(--code-font);
+  font-variant-numeric: slashed-zero;
+  font-feature-settings: "zero" 1;
+  letter-spacing: 0.04em;
+}
+input#captcha-code {
+  font-size: 18px;
+  width: 240px;
+}
+.code-legend { margin: -2px 0 10px; }
+.code-legend .code-font { font-size: 14px; }
 .out {
   background: var(--log-bg);
   border: 1px solid var(--line);
@@ -222,7 +238,7 @@ kbd {
 }
 .history-row:last-child { border-bottom: none; }
 .history-row code {
-  font-family: ui-monospace, Menlo, monospace;
+  font-family: var(--code-font);
   padding: 1px 5px;
   background: var(--panel);
   border-radius: 4px;

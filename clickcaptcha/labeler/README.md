@@ -62,8 +62,9 @@ The Svelte UI lives in `../webui` and talks only to `web.py`'s JSON endpoints.
 
 - **Label**: click points or type the code. `Enter` saves, `S` skips, `Ctrl+Z`
   undoes clicks, `?` shows help. Drafts (code or points) survive a refresh.
-  Click mode has a 3× hover **magnifier** and arrow-key nudging of the last
-  point (Shift = 5 px). In text mode the current image gets a model suggestion
+  Code text uses a disambiguated monospace (slashed zero, tailed `l`, serifed
+  `I`) with a `0/O/1/I/l` legend. Click mode has a 3× hover **magnifier** and
+  arrow-key nudging of the last point (Shift = 5 px). In text mode the current image gets a model suggestion
   with a high/medium/low confidence, a **Use** button (fills/selects, never
   auto-saves) and, for high confidence, a one-click **Verify & save** (one
   throwaway login attempt).

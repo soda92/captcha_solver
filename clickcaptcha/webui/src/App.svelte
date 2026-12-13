@@ -527,6 +527,7 @@ import TrainTab from "./components/TrainTab.svelte";
   {:else if tab === "review"}
     <ReviewTab
       entries={visibleReview}
+      {provider}
       filter={reviewFilter}
       onFilter={setReviewFilter}
       index={reviewIndex}

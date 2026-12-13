@@ -2,6 +2,7 @@
   export let entries = [];
   export let index = 0;
   export let mode = "click";
+  export let provider = "";
   export let filter = "all";
   export let onFilter = () => {};
   export let prediction = null;
@@ -32,7 +33,12 @@
     : "";
 
   function imageUrl(item) {
-    return "/api/labeled/image?sha=" + encodeURIComponent(item.image_sha256);
+    return (
+      "/api/labeled/image?sha=" +
+      encodeURIComponent(item.image_sha256) +
+      "&provider=" +
+      encodeURIComponent(provider)
+    );
   }
 </script>
 
@@ -84,7 +90,7 @@
     <p class="msg">Prediction unavailable: {predictionError}</p>
   {:else if prediction && prediction.text !== undefined}
     <p class="hint">
-      Model: <strong>{prediction.text || "(empty)"}</strong>
+      Model: <strong class="code-font">{prediction.text || "(empty)"}</strong>
       {prediction.exact
         ? "· matches the label"
         : `· ${prediction.distance} edit(s) from the label`}

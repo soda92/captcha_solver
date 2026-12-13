@@ -203,7 +203,7 @@
   </div>
   {#if mode !== "click" && suggestion}
     <p class="hint">
-      Model suggestion: <strong>{suggestion.text}</strong>
+      Model suggestion: <strong class="code-font">{suggestion.text}</strong>
       {#if suggestionLevel}· {suggestionLevel} confidence{/if}
       <button class="secondary" on:click={useSuggestion}>Use</button>
       {#if canVerify && suggestionLevel === "high"}
@@ -261,6 +261,13 @@
         </label>
       {/if}
     </div>
+    <p class="hint code-legend">
+      <span class="code-font">0</span> zero ·
+      <span class="code-font">O</span> letter O ·
+      <span class="code-font">1</span> one ·
+      <span class="code-font">I</span> cap I ·
+      <span class="code-font">l</span> lower L
+    </p>
     {#if canVerify}
       <p class="hint">
         Live verification submits a throwaway login with the entered code; a
