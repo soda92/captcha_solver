@@ -44,6 +44,8 @@
     </button>
     <button class="theme" title="Keyboard help (?)" on:click={() => dispatch("help")}>?</button>
     <select
+      id="theme"
+      name="theme"
       class="theme"
       title="Theme"
       value={theme}
