@@ -155,6 +155,33 @@ caption glyph against the photo with rotation/scale search. On the two captured
 samples it is 3/3 and 2/3 points within 15 px; the miss is a glyph clipped by the
 image border. Treat it as a starting point, not production quality.
 
+### Collecting and labeling more samples
+
+The aTrust gateway exposes the CAPTCHA image to anonymous sessions, so images
+can be fetched **without login attempts** (no password, no failed-login
+counter). The vpngui repo ships a deliberately slow fetcher:
+
+```bash
+# 1 image at a time, 30–40 s apart, max 200/day, persisted across runs
+vpnc captcha-samples fetch --profile 玉桥VPN-1 --count 5 --interval 30s
+# -> ~/.config/vpngui/captcha-inbox/atrust/*.jpg
+```
+
+Safety properties: only `authConfig` + `checkCode` are called, the interval has
+a hard 10 s floor, jitter is added, the daily cap lives in
+`fetch-state.json`, and it stops on the first error instead of retrying.
+
+Then label locally (click the characters in the order shown in the caption):
+
+```bash
+uv run --extra click python -m click.labeler --mode click --open
+```
+
+The labeler writes directly into vpngui's sample store
+(`~/.config/vpngui/captcha-samples/atrust/<label>_<sha>.png` + `index.jsonl`),
+so the GUI's own sampling and this tool share one dataset. `--mode text`
+labels text CAPTCHAs instead. Skipped images move to `inbox/skipped/`.
+
 Evaluate on a vpngui export (from the vpngui repo):
 
 ```bash

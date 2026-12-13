@@ -55,6 +55,13 @@ is a glyph clipped by the left image border.
 
 ## Dataset
 
+Confirmed answers come from the GUI, but more data can be collected safely:
+`vpnc captcha-samples fetch` (vpngui) uses only the anonymous `authConfig` +
+`checkCode` endpoints, so it never submits credentials and cannot lock an
+account. It enforces a 10 s floor, jitter and a persisted daily cap. Then
+`python -m click.labeler` (captcha_solver, `--extra click`) presents the queue
+and writes the same store layout.
+
 vpngui writes confirmed answers to
 `~/.config/vpngui/captcha-samples/atrust/` (rejected attempts are kept under
 `unlabeled/`). Export with:
