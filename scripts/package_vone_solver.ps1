@@ -1,7 +1,7 @@
 # Build the VONE text solver sidecar for Windows.
 #
 # 1) Export the ONNX model (on any machine with torch + onnx):
-#      uv run --no-dev python -m solver.export_vone --out dist\vone.onnx
+#      uv run python -m solver.export_vone --out dist\vone.onnx
 #    That writes dist\vone.onnx and dist\vone.onnx.json.
 #
 # 2) On Windows (Python 3.9+):

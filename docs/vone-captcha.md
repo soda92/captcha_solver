@@ -170,7 +170,7 @@ The model runs without PyTorch: export ONNX plus a JSON sidecar, then use
 `solver/vone_standalone.py` (onnxruntime + numpy + Pillow).
 
 ```bash
-uv run --no-dev python -m solver.export_vone \
+uv run python -m solver.export_vone \
   --checkpoint clickcaptcha/models/vone.pth --out dist/vone.onnx
 # dist/vone.onnx + dist/vone.onnx.json (charset, 200x60, arch)
 
