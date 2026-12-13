@@ -287,3 +287,40 @@ kbd {
   pointer-events: none;
   z-index: 3;
 }
+
+.train-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 14px;
+  margin: 12px 0;
+}
+.train-card {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px 14px;
+  background: var(--panel);
+}
+.train-card h3 {
+  margin: 0 0 6px;
+  font-size: 15px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.train-outputs { margin: 8px 0 0; padding-left: 18px; }
+.train-outputs li { margin: 4px 0; }
+.train-help { margin: 10px 0; }
+.train-help summary { cursor: pointer; color: var(--text); font-size: 13px; }
+.train-help table {
+  border-collapse: collapse;
+  margin-top: 8px;
+  font-size: 12px;
+  width: 100%;
+}
+.train-help th,
+.train-help td {
+  border: 1px solid var(--line);
+  padding: 5px 8px;
+  text-align: left;
+}
+.train-help th { color: var(--muted); font-weight: 600; }

@@ -78,7 +78,7 @@
       await api("/api/train", {
         mode: selectedMode,
         steps: Number(steps) || 800,
-        batch: 32,
+        batch: selectedMode === "vone" ? 16 : 32,
       });
       stick = true;
       await refresh();
@@ -96,33 +96,17 @@
 </script>
 
 <p class="hint">
-  <strong>Pretrain</strong> learns glyph invariance from synthetic triplets
-  (CJK fonts + photo crops). <strong>Fine-tune</strong> needs
-  <code>clickcaptcha/models/embedder.pt</code> from a pretrain run and trains on
-  your caption↔clicked-patch pairs (writes <code>embedder_ft.pt</code>).
-  <strong>Train detector</strong> trains the synthetic heatmap localizer
-  (<code>detector.pt</code>). <strong>Train VONE</strong> trains the text CRNN on
-  the VONE sample store (<code>vone.pth</code>); its "steps" field is epochs.
-  With under a few hundred labels this is an experiment console, not production
-  training.
+  Training is global, not tied to the selected provider. The four jobs train
+  <strong>two different solvers</strong>; only <strong>Train VONE</strong>
+  affects VONE.
 </p>
+
 <div class="toolbar">
   <label class="hint">
     steps
     <input id="train-steps" name="steps" type="text" bind:value={steps} style="width:90px" />
   </label>
-  <button class="primary" on:click={() => start("synthetic")} disabled={status.running}>
-    Pretrain (synthetic)
-  </button>
-  <button class="secondary" on:click={() => start("finetune")} disabled={status.running}>
-    Fine-tune on labels
-  </button>
-  <button class="secondary" on:click={() => start("detector")} disabled={status.running}>
-    Train detector
-  </button>
-  <button class="secondary" on:click={() => start("vone")} disabled={status.running}>
-    Train VONE (text)
-  </button>
+  <span class="hint">epochs for VONE · steps for the click jobs</span>
   {#if status.running}
     <span class="status">
       running ({status.seconds}s){#if progress}
@@ -134,6 +118,80 @@
     <span class="status">last run exited {status.returncode}</span>
   {/if}
 </div>
+
+<div class="train-grid">
+  <section class="train-card">
+    <h3>VONE text solver <span class="tag">VONE</span></h3>
+    <p class="hint">
+      Trains the 4-character text CRNN on the VONE sample store. This is the
+      model used by the VONE Label/Review tabs and the accuracy panel.
+      “steps” = epochs. Writes <code>clickcaptcha/models/vone.pth</code> plus a
+      metrics JSON; the previous model is kept as <code>vone.prev.pth</code>.
+    </p>
+    <button class="primary" on:click={() => start("vone")} disabled={status.running}>
+      Train VONE (text)
+    </button>
+  </section>
+
+  <section class="train-card">
+    <h3>aTrust click solver <span class="tag">aTrust</span></h3>
+    <p class="hint">
+      Trains the click-glyph pipeline for the aTrust “click the characters”
+      CAPTCHA. <strong>None of these affect VONE.</strong> Run pretrain before
+      fine-tune; the detector is independent.
+    </p>
+    <div class="toolbar">
+      <button class="secondary" on:click={() => start("synthetic")} disabled={status.running}>
+        Pretrain (synthetic)
+      </button>
+      <button class="secondary" on:click={() => start("finetune")} disabled={status.running}>
+        Fine-tune on labels
+      </button>
+      <button class="secondary" on:click={() => start("detector")} disabled={status.running}>
+        Train detector
+      </button>
+    </div>
+    <ul class="hint train-outputs">
+      <li><strong>Pretrain</strong> — synthetic CJK fonts + photo crops → <code>embedder.pt</code></li>
+      <li><strong>Fine-tune</strong> — <code>embedder.pt</code> + your caption↔click pairs → <code>embedder_ft.pt</code> (needs pretrain first)</li>
+      <li><strong>Train detector</strong> — synthetic heatmap localizer → <code>detector.pt</code></li>
+    </ul>
+  </section>
+</div>
+
+<details class="train-help">
+  <summary>Which button should I use?</summary>
+  <table>
+    <thead>
+      <tr><th>Button</th><th>For</th><th>Data</th><th>Output</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Train VONE (text)</td><td>VONE</td>
+        <td>VONE text sample store</td><td><code>vone.pth</code></td>
+      </tr>
+      <tr>
+        <td>Pretrain (synthetic)</td><td>aTrust click</td>
+        <td>synthetic CJK fonts + photo crops</td><td><code>embedder.pt</code></td>
+      </tr>
+      <tr>
+        <td>Fine-tune on labels</td><td>aTrust click</td>
+        <td><code>embedder.pt</code> + your click pairs</td>
+        <td><code>embedder_ft.pt</code></td>
+      </tr>
+      <tr>
+        <td>Train detector</td><td>aTrust click</td>
+        <td>synthetic heatmaps</td><td><code>detector.pt</code></td>
+      </tr>
+    </tbody>
+  </table>
+  <p class="hint">
+    After adding VONE labels, run <strong>Train VONE</strong>. The three click
+    jobs feed the aTrust Evaluate/Review tools, not the VONE model. Training is
+    an experiment console until there are a few hundred labels.
+  </p>
+</details>
+
 {#if progress}
   <progress max="100" value={progress.pct}></progress>
 {/if}

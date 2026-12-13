@@ -79,8 +79,12 @@ The Svelte UI lives in `../webui` and talks only to `web.py`'s JSON endpoints.
   started from the suggestion and is excluded from the unassisted metric.
   Mismatches can be exported as CSV. Queued images are served even when the
   daily fetch cap is reached or a fetch fails (only an empty queue shows it).
-- **Train**: job buttons and a live, auto-scrolling log with epoch progress/ETA
-  and the last-run metrics.
+- **Train**: two groups. **VONE text solver** is the only job that trains the
+  VONE model (`vone.pth`); **aTrust click solver** has pretrain / fine-tune /
+  detector for the click pipeline (`embedder*.pt`, `detector.pt`). “steps” is
+  epochs for VONE and steps for the click jobs. The tab includes a
+  “Which button should I use?” table, an auto-scrolling log, progress/ETA and
+  the last VONE metrics.
 - **Evaluate**: click evaluation and calibration.
 - **Header**: queue/counts, daily fetch, next-fetch countdown, pause/resume,
   session labels/min, theme (Auto/Dark/Light) and keyboard help.

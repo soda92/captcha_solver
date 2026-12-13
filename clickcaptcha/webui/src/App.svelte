@@ -563,6 +563,10 @@ import TrainTab from "./components/TrainTab.svelte";
       <p><kbd>S</kbd> skip · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo clicks</p>
       <p><kbd>←↑↓→</kbd> nudge the last click (Shift = 5 px)</p>
       <p><kbd>?</kbd> this help · <kbd>Esc</kbd> close</p>
+      <p>
+        <strong>Train tab:</strong> only “Train VONE” trains the VONE model; the
+        other three train the aTrust click solver.
+      </p>
       <button class="secondary" on:click={() => (showHelp = false)}>Close</button>
     </div>
   </div>

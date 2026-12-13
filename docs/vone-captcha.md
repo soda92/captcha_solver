@@ -100,6 +100,10 @@ uv run --no-dev python -m clickcaptcha.trainer.train_vone \
 - The checkpoint records `state_dict`, `charset`, `classes`, `arch`,
   `img_width`, `img_height` and `metrics` (including the validation SHA list).
   `--export` writes ONNX with the same input shape.
+The labeler's Train tab groups jobs by solver: **Train VONE (text)** is the only
+one that trains this model; the other three (pretrain / fine-tune / detector)
+belong to the aTrust click CAPTCHA. “steps” is epochs for VONE.
+
 - **Fixed-length decoding**: the deployed decoder is a CTC prefix beam search
   with a hard 4-character cap (`ctc_prefix_beam_decode`), because greedy CTC
   drops characters (the dominant failure). `--beam-eval` (on by default) records
