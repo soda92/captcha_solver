@@ -1,0 +1,180 @@
+"""Dataset export, solver evaluation and confidence calibration."""
+
+from __future__ import annotations
+
+import json
+import math
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+from .config import calibration_path
+from .store import load_index
+
+CALIBRATION_NAME = "calibration.json"
+EVAL_TOLERANCE = 15.0
+
+
+def load_calibration() -> dict | None:
+    try:
+        return json.loads(calibration_path().read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def save_calibration(payload: dict) -> None:
+    path = calibration_path()
+    tmp = path.with_name(".calibration.tmp")
+    tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    tmp.replace(path)
+
+
+
+def compare_points(
+    expected: list[list[int]], predicted: list[list[int]], tolerance: float = EVAL_TOLERANCE
+) -> dict:
+    """Per-point distances and whether the prediction is acceptable."""
+    if len(expected) != len(predicted):
+        return {"errors": [], "exact": False}
+    errors = [round(math.dist(p, q), 1) for p, q in zip(predicted, expected)]
+    return {"errors": errors, "exact": bool(errors) and all(e <= tolerance for e in errors)}
+
+
+def _load_solver():
+    """Import the OpenCV solver lazily so labeling works without the extra."""
+    from clickcaptcha.solver import solve_image
+
+    return solve_image
+
+
+def predict_sample(image_path: Path, expected: list[list[int]]) -> dict:
+    """Run the solver on one labeled sample and compare it to the saved points."""
+    solve = _load_solver()
+    result = solve(image_path)
+    comparison = compare_points(expected, result.get("coordinates") or [])
+    return {
+        "coordinates": result.get("coordinates") or [],
+        "confidence": result.get("confidence", 0.0),
+        "details": result.get("details") or [],
+        "errors": comparison["errors"],
+        "exact": comparison["exact"],
+        "tolerance": EVAL_TOLERANCE,
+    }
+
+
+def export_click_dataset(samples_root: Path, provider: str, dest: Path) -> int:
+    """Write an evaluator dataset (images/ + labels.jsonl); returns sample count."""
+    entries = [
+        e
+        for e in load_index(samples_root, provider)
+        if (e.get("kind") or "click") == "click" and e.get("points") and e.get("_file")
+    ]
+    images = dest / "images"
+    images.mkdir(parents=True, exist_ok=True)
+    lines = []
+    for index, entry in enumerate(entries):
+        source = Path(entry["_file"])
+        target = images / f"{provider}__{index:04d}{source.suffix or '.png'}"
+        shutil.copyfile(source, target)
+        lines.append(
+            json.dumps(
+                {
+                    "image": str(target.relative_to(dest)),
+                    "points": entry.get("points") or [],
+                    "width": entry.get("width") or 0,
+                    "height": entry.get("height") or 0,
+                    "kind": "click",
+                    "provider": entry.get("provider") or provider,
+                    "gateway": entry.get("gateway", ""),
+                    "profile": entry.get("profile", ""),
+                    "rejected": False,
+                },
+                ensure_ascii=False,
+            )
+        )
+    (dest / "labels.jsonl").write_text("\n".join(lines) + ("\n" if lines else ""))
+    return len(entries)
+
+
+def run_evaluation(samples_root: Path, provider: str) -> str:
+    with tempfile.TemporaryDirectory(prefix="click-eval-") as tmp:
+        count = export_click_dataset(samples_root, provider, Path(tmp))
+        if count == 0:
+            raise ValueError("no confirmed click samples to evaluate")
+        result = subprocess.run(
+            [sys.executable, "-m", "click.evaluate", "--dataset", tmp],
+            cwd=str(Path(__file__).resolve().parent.parent.parent),
+            capture_output=True,
+            text=True,
+            timeout=900,
+        )
+        output = (result.stdout or "") + (result.stderr or "")
+        if result.returncode != 0:
+            raise RuntimeError(output.strip() or f"evaluate exited {result.returncode}")
+        return output.strip()
+
+
+def calibrate(samples_root: Path, provider: str) -> dict:
+    from clickcaptcha.solver import solve_image  # needs the optional cv2 extra
+
+    entries = [
+        e
+        for e in load_index(samples_root, provider)
+        if (e.get("kind") or "click") == "click" and e.get("points") and e.get("_file")
+    ]
+    if not entries:
+        raise ValueError("no confirmed click samples to calibrate on")
+
+    results: list[tuple[float, bool]] = []
+    for entry in entries:
+        try:
+            payload = solve_image(Path(entry["_file"]))
+        except Exception:  # noqa: BLE001 - a broken sample must not abort calibration
+            results.append((0.0, False))
+            continue
+        comparison = compare_points(entry["points"], payload["coordinates"])
+        results.append((float(payload["confidence"]), comparison["exact"]))
+
+    lines = [f"calibration samples: {len(results)}", ""]
+    table = []
+    best = None
+    for step in range(0, 20):
+        threshold = step / 20
+        accepted = [ok for confidence, ok in results if confidence >= threshold]
+        coverage = len(accepted) / len(results)
+        precision = (sum(accepted) / len(accepted)) if accepted else 0.0
+        score = precision * coverage
+        table.append(
+            {"threshold": round(threshold, 2), "coverage": round(coverage, 3), "precision": round(precision, 3)}
+        )
+        lines.append(
+            f"threshold {threshold:.2f}: coverage {coverage:.0%}, precision {precision:.0%}"
+        )
+        if best is None or score > best["score"]:
+            best = {
+                "score": score,
+                "threshold": round(threshold, 2),
+                "coverage": round(coverage, 3),
+                "precision": round(precision, 3),
+            }
+    calibration = {
+        "threshold": best["threshold"] if best else 0.0,
+        "coverage": best["coverage"] if best else 0.0,
+        "precision": best["precision"] if best else 0.0,
+        "samples": len(results),
+        "tolerance_px": EVAL_TOLERANCE,
+        "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+    }
+    save_calibration(calibration)
+    lines.append("")
+    lines.append(
+        f"chosen threshold {calibration['threshold']:.2f} "
+        f"(coverage {calibration['coverage']:.0%}, precision {calibration['precision']:.0%})"
+    )
+    return {"calibration": calibration, "output": "\n".join(lines), "table": table}
+
+

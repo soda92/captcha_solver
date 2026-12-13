@@ -1,0 +1,298 @@
+"""Flask app factory, JSON APIs and SPA static serving."""
+
+from __future__ import annotations
+
+import base64
+import math
+import shutil
+import threading
+from pathlib import Path
+
+from flask import Flask, Response, jsonify, request, send_from_directory
+from PIL import Image
+
+from .config import gateway_index, image_suffix, inbox_images, load_fetch_state
+from .evaluation import (
+    calibrate,
+    load_calibration,
+    predict_sample,
+    run_evaluation,
+)
+from .fetch import Fetcher
+from .store import load_index, rewrite_index, save_sample
+
+
+def stats(samples_root: Path, provider: str, inbox: Path, fetcher, prefetch: int) -> dict:
+    entries = load_index(samples_root, provider)
+    click = sum(1 for e in entries if (e.get("kind") or "click") == "click")
+    text = sum(1 for e in entries if e.get("kind") == "text")
+    state = load_fetch_state(inbox)
+    calibration = load_calibration()
+    return {
+        "queue": len(inbox_images(inbox)),
+        "labeled_click": click,
+        "labeled_text": text,
+        "fetch": {
+            "date": state.get("date", ""),
+            "count": int(state.get("count", 0)),
+            "max": fetcher.max_per_day if fetcher else 0,
+        },
+        "interval": fetcher.interval if fetcher else 0,
+        "prefetch": prefetch,
+        "calibration": calibration,
+    }
+
+
+
+def create_app(
+    *,
+    inbox: Path,
+    sample_root: Path,
+    provider: str,
+    mode: str,
+    webui: Path,
+    fetcher: Fetcher | None = None,
+    prefetch: int = 4,
+):
+    app = Flask(__name__)
+    app.json.ensure_ascii = False
+    work_lock = threading.Lock()
+    prediction_lock = threading.Lock()
+    predictions: dict[str, dict] = {}
+    webui_root = webui.resolve()
+
+    def fail(status: int, message: str):
+        response = jsonify({"error": message})
+        response.status_code = status
+        return response
+
+    def label_action(kind: str, payload: dict):
+        name = str(payload.get("name", ""))
+        if not name or "/" in name or "\\" in name or name.startswith("."):
+            return fail(400, "invalid file name")
+        image_path = inbox / name
+        if not image_path.is_file():
+            return fail(404, "image not found (already labeled?)")
+        gateway = gateway_index(inbox).get(name, "")
+        try:
+            if kind == "skip":
+                skipped = inbox / "skipped"
+                skipped.mkdir(exist_ok=True)
+                shutil.move(str(image_path), str(skipped / name))
+                return jsonify({"remaining": len(inbox_images(inbox))})
+            if kind == "save":
+                points = payload.get("points") or []
+                if not isinstance(points, list) or not 1 <= len(points) <= 10:
+                    return fail(400, "expected 1..10 points")
+                saved = save_sample(
+                    sample_root=sample_root,
+                    provider=provider,
+                    image_path=image_path,
+                    gateway=gateway,
+                    kind="click",
+                    points=points,
+                    mode="click",
+                )
+            else:
+                saved = save_sample(
+                    sample_root=sample_root,
+                    provider=provider,
+                    image_path=image_path,
+                    gateway=gateway,
+                    kind="text",
+                    code=str(payload.get("code", "")),
+                    mode="text",
+                )
+        except Exception as exc:  # noqa: BLE001 - storage boundary
+            return fail(500, str(exc))
+        return jsonify(
+            {
+                "saved": str(saved) if saved else "duplicate",
+                "remaining": len(inbox_images(inbox)),
+            }
+        )
+
+    def review_action(kind: str, payload: dict):
+        sha = str(payload.get("sha", ""))
+        entries = load_index(sample_root, provider)
+        entry = next((e for e in entries if str(e.get("image_sha256")) == sha), None)
+        if not entry or not entry.get("_file"):
+            return fail(404, "sample not found")
+        source = Path(entry["_file"])
+        try:
+            if kind == "delete":
+                source.unlink()
+            else:
+                data = source.read_bytes()
+                suffix = image_suffix(data) or source.suffix.lstrip(".") or "png"
+                target = inbox / f"relabel-{sha[:12]}.{suffix}"
+                shutil.move(str(source), str(target))
+            rewrite_index(sample_root, provider, sha)
+        except OSError as exc:
+            return fail(500, str(exc))
+        return jsonify({"ok": True, "remaining": len(inbox_images(inbox))})
+
+    @app.get("/api/state")
+    def api_state():
+        return jsonify({"mode": mode, "remaining": len(inbox_images(inbox))})
+
+    @app.get("/api/stats")
+    def api_stats():
+        return jsonify(stats(sample_root, provider, inbox, fetcher, prefetch))
+
+    @app.get("/api/calibration")
+    def api_calibration():
+        return jsonify({"calibration": load_calibration()})
+
+    @app.get("/api/labeled/list")
+    def api_labeled_list():
+        entries = [
+            {k: v for k, v in entry.items() if not k.startswith("_")}
+            for entry in load_index(sample_root, provider)
+        ]
+        return jsonify({"entries": entries})
+
+    @app.get("/api/labeled/image")
+    def api_labeled_image():
+        sha = request.args.get("sha", "")
+        entries = load_index(sample_root, provider)
+        entry = next((e for e in entries if str(e.get("image_sha256")) == sha), None)
+        if not entry or not entry.get("_file"):
+            return fail(404, "sample not found")
+        data = Path(entry["_file"]).read_bytes()
+        content_type = "image/jpeg" if image_suffix(data) == "jpg" else "image/png"
+        return Response(data, mimetype=content_type)
+
+    @app.get("/api/next")
+    def api_next():
+        images = inbox_images(inbox)
+        retry_after = 0.0
+        if len(images) < prefetch and fetcher is not None:
+            retry_after = fetcher.retry_after()
+            if retry_after <= 0:
+                if fetcher.daily_allowed():
+                    try:
+                        fetcher.fetch()
+                    except Exception as exc:  # noqa: BLE001 - gateway/network
+                        app.logger.warning("fetch failed: %s", exc)
+                        return jsonify(
+                            {"remaining": 0, "retry_after": 60, "error": str(exc)}
+                        )
+                else:
+                    return jsonify({"remaining": 0, "daily_cap": True})
+            images = inbox_images(inbox)
+        if not images:
+            return jsonify({"remaining": 0, "retry_after": math.ceil(retry_after)})
+        path = images[0]
+        try:
+            with Image.open(path) as image:
+                width, height = image.size
+            data = path.read_bytes()
+        except Exception as exc:  # noqa: BLE001 - corrupt fetch
+            path.rename(path.with_suffix(path.suffix + ".bad"))
+            return fail(500, f"cannot read {path.name}: {exc}")
+        suffix = "jpeg" if path.suffix.lower() in (".jpg", ".jpeg") else path.suffix.lstrip(".")
+        return jsonify(
+            {
+                "name": path.name,
+                "image": f"data:image/{suffix};base64," + base64.b64encode(data).decode(),
+                "width": width,
+                "height": height,
+                "remaining": len(images),
+            }
+        )
+
+    @app.post("/api/save")
+    def api_save():
+        return label_action("save", request.get_json(silent=True) or {})
+
+    @app.post("/api/text")
+    def api_text():
+        return label_action("text", request.get_json(silent=True) or {})
+
+    @app.post("/api/skip")
+    def api_skip():
+        return label_action("skip", request.get_json(silent=True) or {})
+
+    @app.post("/api/labeled/delete")
+    def api_delete():
+        payload = request.get_json(silent=True) or {}
+        predictions.pop(str(payload.get("sha", "")), None)
+        return review_action("delete", payload)
+
+    @app.post("/api/labeled/relabel")
+    def api_relabel():
+        payload = request.get_json(silent=True) or {}
+        predictions.pop(str(payload.get("sha", "")), None)
+        return review_action("relabel", payload)
+
+    @app.post("/api/labeled/predict")
+    def api_predict():
+        payload = request.get_json(silent=True) or {}
+        sha = str(payload.get("sha", ""))
+        if not sha:
+            return fail(400, "sha is required")
+        with prediction_lock:
+            if sha in predictions:
+                return jsonify(predictions[sha])
+            entries = load_index(sample_root, provider)
+            entry = next(
+                (e for e in entries if str(e.get("image_sha256")) == sha), None
+            )
+            if not entry or not entry.get("_file"):
+                return fail(404, "sample not found")
+            if (entry.get("kind") or "click") != "click":
+                return fail(400, "only click samples can be predicted")
+            try:
+                prediction = predict_sample(
+                    Path(entry["_file"]), entry.get("points") or []
+                )
+            except ImportError:
+                return fail(503, "solver extra not installed (uv sync --extra click)")
+            except Exception as exc:  # noqa: BLE001 - solver boundary
+                return fail(500, str(exc))
+            predictions[sha] = prediction
+            return jsonify(prediction)
+
+    @app.post("/api/eval")
+    def api_eval():
+        if not work_lock.acquire(blocking=False):
+            return fail(409, "another evaluation/calibration is running")
+        try:
+            return jsonify({"output": run_evaluation(sample_root, provider)})
+        except Exception as exc:  # noqa: BLE001 - CLI boundary
+            return fail(500, str(exc))
+        finally:
+            work_lock.release()
+
+    @app.post("/api/calibrate")
+    def api_calibrate():
+        if not work_lock.acquire(blocking=False):
+            return fail(409, "another evaluation/calibration is running")
+        try:
+            return jsonify(calibrate(sample_root, provider))
+        except Exception as exc:  # noqa: BLE001 - CLI boundary
+            return fail(500, str(exc))
+        finally:
+            work_lock.release()
+
+    @app.get("/")
+    def index():
+        return send_from_directory(webui, "index.html")
+
+    @app.get("/<path:asset>")
+    def spa(asset: str):
+        if asset.startswith("api/"):
+            return fail(404, "not found")
+        candidate = (webui / asset).resolve()
+        try:
+            candidate.relative_to(webui_root)
+        except ValueError:
+            return fail(403, "forbidden")
+        if candidate.is_file():
+            return send_from_directory(webui, asset)
+        return send_from_directory(webui, "index.html")
+
+    return app
+
+

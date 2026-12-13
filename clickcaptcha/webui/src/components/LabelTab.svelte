@@ -1,0 +1,71 @@
+<script>
+  export let mode = "click";
+  export let current = null;
+  export let natural = { w: 0, h: 0 };
+  export let points = [];
+  export let hint = "";
+  export let message = "";
+  export let prefetch = 0;
+
+  export let onAddPoint = () => {};
+  export let onUndo = () => {};
+  export let onClear = () => {};
+  export let onSave = () => {};
+  export let onSkip = () => {};
+  export let onTextSave = () => {};
+
+  let imgEl = null;
+  let textCode = "";
+
+  function handleClick(event) {
+    if (!imgEl || mode !== "click" || !natural.w || !natural.h) return;
+    const rect = imgEl.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const x = Math.max(0, Math.min(natural.w - 1,
+      Math.round(((event.clientX - rect.left) * natural.w) / rect.width)));
+    const y = Math.max(0, Math.min(natural.h - 1,
+      Math.round(((event.clientY - rect.top) * natural.h) / rect.height)));
+    onAddPoint([x, y]);
+  }
+
+  function submitText() {
+    if (!textCode.trim()) return;
+    onTextSave(textCode.trim());
+    textCode = "";
+  }
+</script>
+
+<p class="hint">{hint}</p>
+{#if !current}
+  <p class="empty">
+    Waiting for images. Fetching starts automatically when fewer than
+    {prefetch} are queued.
+  </p>
+{:else}
+  <div class="stage" on:click={handleClick} role="presentation">
+    <img bind:this={imgEl} src={current.image} alt="captcha" draggable="false"
+         style={`width:${Math.min(natural.w * 2, 860)}px`} />
+    {#each points as point, index}
+      <span class="marker"
+            style={`left:${(point[0] / natural.w) * 100}%;top:${(point[1] / natural.h) * 100}%`}>
+        {index + 1}
+      </span>
+    {/each}
+  </div>
+  {#if mode === "click"}
+    <div class="toolbar">
+      <button class="secondary" on:click={onUndo} disabled={!points.length}>Undo</button>
+      <button class="secondary" on:click={onClear} disabled={!points.length}>Clear</button>
+      <button class="primary" on:click={onSave} disabled={!points.length}>Save</button>
+      <button class="secondary" on:click={onSkip}>Skip</button>
+      <span class="status">{points.length} point{points.length === 1 ? "" : "s"}</span>
+    </div>
+  {:else}
+    <div class="toolbar">
+      <input type="text" bind:value={textCode} placeholder="captcha code" autocomplete="off" />
+      <button class="primary" on:click={submitText} disabled={!textCode.trim()}>Save</button>
+      <button class="secondary" on:click={onSkip}>Skip</button>
+    </div>
+  {/if}
+{/if}
+<p class="msg">{message}</p>

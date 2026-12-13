@@ -99,7 +99,7 @@ class LabelerAPITest(unittest.TestCase):
                 "details": [{"score": 0.55}],
             }
 
-        with patch("clickcaptcha.labeler._load_solver", return_value=fake_solve):
+        with patch("clickcaptcha.labeler.evaluation._load_solver", return_value=fake_solve):
             first = self.client.post("/api/labeled/predict", json={"sha": sha}).get_json()
             second = self.client.post("/api/labeled/predict", json={"sha": sha}).get_json()
 

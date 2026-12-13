@@ -1,0 +1,78 @@
+<script>
+  export let entries = [];
+  export let index = 0;
+  export let prediction = null;
+  export let predictionLoading = false;
+  export let predictionError = "";
+  export let message = "";
+
+  export let onPrev = () => {};
+  export let onNext = () => {};
+  export let onDelete = () => {};
+  export let onRelabel = () => {};
+
+  $: entry = entries[index];
+  $: natural = { w: (entry && entry.width) || 272, h: (entry && entry.height) || 192 };
+  $: meta = entry
+    ? [
+        `label: ${entry.label || ""}`,
+        `kind: ${entry.kind || "click"}`,
+        `points: ${JSON.stringify(entry.points || [])}`,
+        `gateway: ${entry.gateway || ""}`,
+        `captured: ${entry.captured_at || ""}`,
+        `source: ${entry.source || ""}`,
+        `sha256: ${entry.image_sha256 || ""}`,
+      ].join("\n")
+    : "";
+
+  function imageUrl(item) {
+    return "/api/labeled/image?sha=" + encodeURIComponent(item.image_sha256);
+  }
+</script>
+
+<p class="hint">
+  Confirmed samples. Green = your clicks, orange = the solver's prediction.
+</p>
+{#if !entries.length}
+  <p class="empty">No labeled samples yet.</p>
+{:else if entry}
+  <div class="stage review">
+    <img src={imageUrl(entry)} alt="labeled captcha" draggable="false"
+         style={`width:${Math.min(natural.w * 2, 860)}px`} />
+    {#each entry.points || [] as point, i}
+      <span class="marker review"
+            style={`left:${(point[0] / natural.w) * 100}%;top:${(point[1] / natural.h) * 100}%`}>
+        {i + 1}
+      </span>
+    {/each}
+    {#if prediction}
+      {#each prediction.coordinates as point, i}
+        <span class="marker predicted"
+              title={`error ${prediction.errors[i] ?? "?"} px`}
+              style={`left:${(point[0] / natural.w) * 100}%;top:${(point[1] / natural.h) * 100}%`}>
+          {i + 1}
+        </span>
+      {/each}
+    {/if}
+  </div>
+  <pre class="meta">{meta}</pre>
+  {#if predictionLoading}
+    <p class="hint">Running the solver on this sample…</p>
+  {:else if predictionError}
+    <p class="msg">Prediction unavailable: {predictionError}</p>
+  {:else if prediction}
+    <p class="hint">
+      Solver: confidence {prediction.confidence}, {prediction.exact
+        ? "accepted"
+        : "miss"} (≤{prediction.tolerance}px); errors: [{prediction.errors.join(", ")}] px
+    </p>
+  {/if}
+  <div class="toolbar">
+    <button class="secondary" on:click={onPrev} disabled={index === 0}>← Previous</button>
+    <button class="secondary" on:click={onNext} disabled={index >= entries.length - 1}>Next →</button>
+    <span class="status">{index + 1} / {entries.length}</span>
+    <button class="secondary" on:click={onRelabel}>Move back to queue</button>
+    <button class="danger" on:click={onDelete}>Delete</button>
+  </div>
+{/if}
+<p class="msg">{message}</p>
