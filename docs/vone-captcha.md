@@ -164,6 +164,36 @@ over the latest N samples, confidence buckets, and a prediction-vs-label table.
 unassisted metric). Older samples are scored on demand (cached), so the measured
 accuracy reflects the current model.
 
+## Client integration / Windows packaging
+
+The model runs without PyTorch: export ONNX plus a JSON sidecar, then use
+`solver/vone_standalone.py` (onnxruntime + numpy + Pillow).
+
+```bash
+uv run --no-dev python -m solver.export_vone \
+  --checkpoint clickcaptcha/models/vone.pth --out dist/vone.onnx
+# dist/vone.onnx + dist/vone.onnx.json (charset, 200x60, arch)
+
+pip install onnxruntime numpy pillow
+python solver/vone_standalone.py < captcha.png          # plain text
+python solver/vone_standalone.py --json < captcha.png   # {"text","confidence"}
+```
+
+- **vpnc**: `--captcha-cmd "python C:\vpngui\vone_standalone.py"` — the PNG is
+  on stdin and the first stdout line is the answer (2-minute timeout;
+  `AutoCaptcha` enables automatic re-login). The client retries **CAPTCHA
+  rejections only**, up to 3 answers with a fresh image each; wrong credentials
+  stop immediately (`legacy-vpn-improved/pkg/client`).
+- **Wails**: `VPNGUI_CAPTCHA_TEXT_SOLVER=exec:python C:\vpngui\vone_standalone.py --json`
+  and `VPNGUI_CAPTCHA_TEXT_MIN_CONFIDENCE=0.5`. The app and the elevated helper
+  try the solver before the modal; errors/low confidence fall back to it.
+- **Windows one-file build**: `scripts/package_vone_solver.ps1` runs PyInstaller
+  `--onefile` and copies `vone.onnx` + `vone.onnx.json` next to
+  `vone-solve.exe`. PyTorch is not needed on the worker.
+
+Each wrong CAPTCHA on a real login counts toward `login_err_num`, so keep the
+retry budget and use a low-risk account for the first live tests.
+
 ## Gotchas / decisions
 
 - Use the **native 200×60** image, not 100×32.

@@ -446,7 +446,21 @@ def main(argv=None) -> int:
             output_names=["output"],
             dynamic_axes={"input": {0: "batch"}, "output": {1: "batch"}},
         )
-        print(f"exported {onnx_path}", flush=True)
+        (onnx_path.with_name(onnx_path.name + ".json")).write_text(
+            json.dumps(
+                {
+                    "charset": charset,
+                    "classes": training.classes,
+                    "img_width": args.img_width,
+                    "img_height": args.img_height,
+                    "arch": args.arch,
+                },
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        print(f"exported {onnx_path} (+ JSON sidecar)", flush=True)
     return 0
 
 
