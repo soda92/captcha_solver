@@ -25,8 +25,13 @@ from .store import load_index, rewrite_index, save_sample
 
 def stats(samples_root: Path, provider: str, inbox: Path, fetcher, prefetch: int) -> dict:
     entries = load_index(samples_root, provider)
-    click = sum(1 for e in entries if (e.get("kind") or "click") == "click")
-    text = sum(1 for e in entries if (e.get("kind") or "text") == "text")
+    default_kind = "text" if provider == "vone" else "click"
+
+    def kind_of(entry: dict) -> str:
+        return entry.get("kind") or default_kind
+
+    click = sum(1 for e in entries if kind_of(e) == "click")
+    text = sum(1 for e in entries if kind_of(e) == "text")
     state = load_fetch_state(inbox)
     calibration = load_calibration()
     return {
