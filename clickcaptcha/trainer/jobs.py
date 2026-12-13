@@ -69,6 +69,9 @@ class TrainingJob:
                     "--out",
                     str(models / "vone.pth"),
                 ]
+                init = root / "model_phis.pth"
+                if init.is_file():
+                    command += ["--init", str(init)]
             elif mode == "detector":
                 command = [
                     sys.executable,
