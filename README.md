@@ -252,17 +252,19 @@ uv run --no-dev python -m clickcaptcha.embed_solver --evaluate --tolerance 20
 The labeler's **Train** tab runs all three training modes in the background and
 streams the log.
 
-Pilot results on the captured 玉桥VPN-1 data (75–88 labeled images):
+Pilot results on the captured 玉桥VPN-1 data (93–94 labeled images):
 
 | stage | metric |
 | :--- | :--- |
 | synthetic embedder (1500 steps) | 3-way point accuracy 54.7% (pixel baseline 32.4%), exact 10.7% |
-| + real fine-tune (600 steps) | validation 66.7% point / 26.7% exact; all labels 79.6% / 53.3% |
-| synthetic detector (600 steps) | 83% recall @ 9 candidates/image |
-| end-to-end (detector + embedder) | 15.9% exact (14/88) vs 15.0% template baseline |
+| + real fine-tune (600 steps) | validation **81.5%** point / **44.4%** exact; all labels 78.1% / 45.2% |
+| synthetic detector (600 steps) | **82.3%** recall @ 8.4 candidates/image |
+| end-to-end (detector + embedder) | 11.7% exact (11/94) vs 14.0% template baseline |
 
-The embedding clearly works in isolation after fine-tuning; end-to-end is held
-back by detector recall (83% ceiling) and candidate ambiguity. Treat the Train
+The embedding clearly works in isolation after fine-tuning (81% held-out), but
+the current end-to-end combination is not yet better than the template baseline:
+detector recall (82%) and candidate ambiguity dominate. The next lever is
+detector quality and candidate scoring, not more embedding capacity. Treat the Train
 tab and these scripts as an experiment console until the dataset reaches a few
 hundred labels and detection improves.
 
