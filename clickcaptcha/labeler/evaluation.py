@@ -81,10 +81,12 @@ def _edit_distance(a: str, b: str) -> int:
     return previous[-1]
 
 
-def predict_text_sample(image_path: Path, label: str = "") -> dict:
-    """Run the trained VONE CRNN on one text sample (case-insensitive)."""
+_TEXT_MODEL_CACHE: dict = {}
+
+
+def _load_text_model():
+    """Load (and cache) the VONE checkpoint; reload when the file changes."""
     try:
-        import numpy as np
         import torch
     except ImportError as exc:  # pragma: no cover - training extra
         raise ImportError("torch not installed (uv sync --extra click)") from exc
@@ -94,6 +96,11 @@ def predict_text_sample(image_path: Path, label: str = "") -> dict:
     model_path = Path(__file__).resolve().parents[1] / "models" / "vone.pth"
     if not model_path.is_file():
         raise FileNotFoundError("no VONE model yet; train one first")
+    stat = model_path.stat()
+    key = (str(model_path), stat.st_mtime, stat.st_size)
+    cached = _TEXT_MODEL_CACHE.get(key)
+    if cached is not None:
+        return cached
     checkpoint = torch.load(model_path, map_location="cpu")
     model = build_crnn(checkpoint.get("arch", "crnn"), len(checkpoint["classes"]))
     model.load_state_dict(checkpoint["state_dict"])
@@ -101,6 +108,20 @@ def predict_text_sample(image_path: Path, label: str = "") -> dict:
     util = ImgUtil(
         (checkpoint.get("img_width", 100), checkpoint.get("img_height", 32))
     )
+    _TEXT_MODEL_CACHE.clear()
+    _TEXT_MODEL_CACHE[key] = (model, util, checkpoint)
+    return model, util, checkpoint
+
+
+def predict_text_sample(image_path: Path, label: str = "") -> dict:
+    """Run the trained VONE CRNN on one text sample (case-insensitive)."""
+    try:
+        import numpy as np
+        import torch
+    except ImportError as exc:  # pragma: no cover - training extra
+        raise ImportError("torch not installed (uv sync --extra click)") from exc
+
+    model, util, checkpoint = _load_text_model()
     image = util.preprocess(image_path)
     array = np.asarray(image, dtype=np.float32) / 255.0
     tensor = torch.from_numpy(array)[None, None]
