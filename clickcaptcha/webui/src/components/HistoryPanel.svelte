@@ -32,6 +32,50 @@
     return `${Math.round(value * 1000) / 10}%`;
   }
 
+  function csv(value) {
+    const text = String(value ?? "");
+    return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  }
+
+  function exportMismatches() {
+    if (!data) return;
+    const rows = data.entries.filter((row) => !row.exact);
+    const header = [
+      "label",
+      "suggestion",
+      "distance",
+      "confidence",
+      "assisted",
+      "verified",
+      "captured_at",
+      "sha256",
+    ];
+    const lines = [
+      header.join(","),
+      ...rows.map((row) =>
+        [
+          row.label,
+          row.suggestion,
+          row.distance,
+          row.confidence,
+          row.assisted,
+          row.verified,
+          row.captured_at,
+          row.sha256,
+        ]
+          .map(csv)
+          .join(","),
+      ),
+    ];
+    const blob = new Blob([lines.join("\n")], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${provider}-mismatches-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
   function bucket(confidence) {
     if (confidence === null || confidence === undefined) return "?";
     if (confidence >= -0.45) return "high";
@@ -145,6 +189,9 @@
         mismatches only
       </label>
       {#if data}<span class="muted">{data.scored} / {data.total_text}</span>{/if}
+      <button class="secondary" on:click={exportMismatches} disabled={!data}>
+        Export mismatches
+      </button>
     </div>
     {#if rows.length}
       <div class="history-list accuracy-list">

@@ -80,7 +80,10 @@ still answers "会话无效") with a short backoff on failures. Then
 `python -m clickcaptcha.labeler --profile <name>` (captcha_solver, `--extra click`)
 presents the queue, fetches more on demand (10 s interval + jitter, shared daily
 cap) and writes the same store layout. The labeler can pause/resume fetching,
-keeps label drafts across a refresh, and offers Auto/Dark/Light themes.
+keeps label drafts across a refresh, and offers Auto/Dark/Light themes. Click
+mode has a 3× hover magnifier and arrow-key nudging (Shift = 5 px) for precise
+points, Review filters all/verified/unverified, and the accuracy panel can
+export mismatches as CSV.
 
 vpngui writes confirmed answers to
 `~/.config/vpngui/captcha-samples/atrust/` (rejected attempts are kept under

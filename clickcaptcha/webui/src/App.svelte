@@ -120,6 +120,8 @@ import TrainTab from "./components/TrainTab.svelte";
   let cooldownTimer = null;
 
   let reviewEntries = [];
+  let reviewFilter = "all";
+  let visibleReview = [];
   let reviewIndex = 0;
   let reviewMessage = "";
   let prediction = null;
@@ -282,12 +284,25 @@ import TrainTab from "./components/TrainTab.svelte";
     }
   }
 
+  function filteredReview(entries = reviewEntries, filter = reviewFilter) {
+    return entries.filter((entry) =>
+      filter === "all"
+        ? true
+        : filter === "verified"
+          ? entry.verified
+          : !entry.verified,
+    );
+  }
+
+  $: visibleReview = filteredReview(reviewEntries, reviewFilter);
+
   async function loadReview() {
     reviewMessage = "";
     try {
       const data = await api("/api/labeled/list");
       reviewEntries = data.entries || [];
-      reviewIndex = Math.min(reviewIndex, Math.max(0, reviewEntries.length - 1));
+      const list = filteredReview();
+      reviewIndex = Math.min(reviewIndex, Math.max(0, list.length - 1));
       showReview();
     } catch (error) {
       reviewMessage = String(error.message || error);
@@ -295,8 +310,23 @@ import TrainTab from "./components/TrainTab.svelte";
   }
 
   function showReview() {
-    if (!reviewEntries.length) return;
-    void loadPrediction(reviewEntries[reviewIndex]);
+    const list = filteredReview();
+    if (!list.length) {
+      prediction = null;
+      predictionLoading = false;
+      predictionError = "";
+      return;
+    }
+    void loadPrediction(list[reviewIndex]);
+  }
+
+  function setReviewFilter(value) {
+    reviewFilter = value;
+    reviewIndex = 0;
+    prediction = null;
+    predictionLoading = false;
+    predictionError = "";
+    showReview();
   }
 
   async function loadPrediction(entry) {
@@ -316,7 +346,7 @@ import TrainTab from "./components/TrainTab.svelte";
   }
 
   async function reviewAction(kind) {
-    const entry = reviewEntries[reviewIndex];
+    const entry = filteredReview()[reviewIndex];
     if (!entry) return;
     if (kind === "delete" && !confirm("Delete this labeled sample?")) return;
     try {
@@ -340,7 +370,7 @@ import TrainTab from "./components/TrainTab.svelte";
   }
 
   async function correctLabel(label) {
-    const entry = reviewEntries[reviewIndex];
+    const entry = filteredReview()[reviewIndex];
     if (!entry) return;
     try {
       await api("/api/labeled/correct", { sha: entry.image_sha256, label });
@@ -399,6 +429,29 @@ import TrainTab from "./components/TrainTab.svelte";
     if (event.key === "Enter" && mode === "click" && tab === "label") {
       event.preventDefault();
       void savePoints();
+    }
+    const arrows = {
+      ArrowLeft: [-1, 0],
+      ArrowRight: [1, 0],
+      ArrowUp: [0, -1],
+      ArrowDown: [0, 1],
+    };
+    if (
+      tab === "label" &&
+      mode === "click" &&
+      points.length &&
+      arrows[event.key] &&
+      !["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName)
+    ) {
+      event.preventDefault();
+      const [dx, dy] = arrows[event.key];
+      const step = event.shiftKey ? 5 : 1;
+      const last = points[points.length - 1];
+      const nx = Math.max(0, Math.min(natural.w - 1, last[0] + dx * step));
+      const ny = Math.max(0, Math.min(natural.h - 1, last[1] + dy * step));
+      points = [...points.slice(0, -1), [nx, ny]];
+      persistPoints();
+      return;
     }
     if (tab !== "label") return;
     if (
@@ -473,7 +526,9 @@ import TrainTab from "./components/TrainTab.svelte";
     />
   {:else if tab === "review"}
     <ReviewTab
-      entries={reviewEntries}
+      entries={visibleReview}
+      filter={reviewFilter}
+      onFilter={setReviewFilter}
       index={reviewIndex}
       {mode}
       {prediction}
@@ -505,6 +560,7 @@ import TrainTab from "./components/TrainTab.svelte";
       <h2>Keyboard</h2>
       <p><kbd>Enter</kbd> save (click mode / text code)</p>
       <p><kbd>S</kbd> skip · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo clicks</p>
+      <p><kbd>←↑↓→</kbd> nudge the last click (Shift = 5 px)</p>
       <p><kbd>?</kbd> this help · <kbd>Esc</kbd> close</p>
       <button class="secondary" on:click={() => (showHelp = false)}>Close</button>
     </div>

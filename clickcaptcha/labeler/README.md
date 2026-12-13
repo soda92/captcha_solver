@@ -61,16 +61,22 @@ The Svelte UI lives in `../webui` and talks only to `web.py`'s JSON endpoints.
 ## UI
 
 - **Label**: click points or type the code. `Enter` saves, `S` skips, `Ctrl+Z`
-  undoes clicks, `?` shows help. Drafts (code or points) survive a refresh. In
-  text mode the current image gets a model suggestion with a high/medium/low
-  confidence and a **Use** button (it fills/selects the box, never auto-saves).
-- **Review**: confirmed samples; for text, shows the model's reading and offers
-  "Use model answer" for unverified labels. Verified labels are locked.
+  undoes clicks, `?` shows help. Drafts (code or points) survive a refresh.
+  Click mode has a 3× hover **magnifier** and arrow-key nudging of the last
+  point (Shift = 5 px). In text mode the current image gets a model suggestion
+  with a high/medium/low confidence, a **Use** button (fills/selects, never
+  auto-saves) and, for high confidence, a one-click **Verify & save** (one
+  throwaway login attempt).
+- **Review**: confirmed samples, filtered by all/verified/unverified; for text,
+  shows the model's reading and offers "Use model answer" for unverified
+  labels. Verified labels are locked.
 - **Accuracy panel** (text, in the Label tab): live exact / character accuracy
   over the latest N samples, confidence buckets and a collapsible
   prediction-vs-label table. New labels are scored when saved; older labels are
   backfilled on demand (cached per process/model). `assisted` marks labels that
   started from the suggestion and is excluded from the unassisted metric.
+  Mismatches can be exported as CSV. Queued images are served even when the
+  daily fetch cap is reached or a fetch fails (only an empty queue shows it).
 - **Train**: job buttons and a live, auto-scrolling log with epoch progress/ETA
   and the last-run metrics.
 - **Evaluate**: click evaluation and calibration.

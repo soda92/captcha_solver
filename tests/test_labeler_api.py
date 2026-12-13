@@ -364,6 +364,59 @@ class LabelerAPITest(unittest.TestCase):
         self.assertEqual(data["metrics"]["unassisted_rows"], 1)
         self.assertEqual(data["metrics"]["unassisted_exact"], 1.0)
 
+    def test_next_serves_queue_when_daily_cap_reached(self):
+        class CapFetcher:
+            interval = 10
+            max_per_day = 100
+
+            def retry_after(self):
+                return 0
+
+            def daily_allowed(self):
+                return False
+
+            def fetch(self):
+                raise AssertionError("must not fetch when the cap is reached")
+
+        app = create_app(
+            inbox=self.inbox,
+            sample_root=self.samples,
+            provider="atrust",
+            mode="click",
+            webui=self.webui,
+            fetcher=CapFetcher(),
+            prefetch=4,
+        )
+        data = app.test_client().get("/api/next").get_json()
+        self.assertEqual(data["name"], "one.jpg")
+        self.assertNotIn("daily_cap", data)
+
+    def test_next_serves_queue_when_fetch_fails(self):
+        class BrokenFetcher:
+            interval = 10
+            max_per_day = 200
+
+            def retry_after(self):
+                return 0
+
+            def daily_allowed(self):
+                return True
+
+            def fetch(self):
+                raise RuntimeError("gateway down")
+
+        app = create_app(
+            inbox=self.inbox,
+            sample_root=self.samples,
+            provider="atrust",
+            mode="click",
+            webui=self.webui,
+            fetcher=BrokenFetcher(),
+            prefetch=4,
+        )
+        data = app.test_client().get("/api/next").get_json()
+        self.assertEqual(data["name"], "one.jpg")
+
     def test_next_text_includes_model_suggestion(self):
         app = create_app(
             inbox=self.inbox,

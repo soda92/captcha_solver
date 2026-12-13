@@ -259,3 +259,15 @@ kbd {
 .accuracy-detail { margin: 8px 0 0; }
 .accuracy-toolbar { margin: 8px 0; }
 .accuracy-list { max-height: 32vh; }
+
+.magnifier {
+  position: absolute;
+  width: 150px;
+  height: 150px;
+  border-radius: 50%;
+  border: 2px solid rgba(120, 180, 255, 0.95);
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.35), 0 8px 24px rgba(0, 0, 0, 0.35);
+  background-repeat: no-repeat;
+  pointer-events: none;
+  z-index: 3;
+}

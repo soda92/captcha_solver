@@ -2,6 +2,8 @@
   export let entries = [];
   export let index = 0;
   export let mode = "click";
+  export let filter = "all";
+  export let onFilter = () => {};
   export let prediction = null;
   export let predictionLoading = false;
   export let predictionError = "";
@@ -38,8 +40,23 @@
   Confirmed samples. Green = your clicks, orange = the solver's prediction.
   {#if entry?.verified}✓ This sample was verified against the gateway.{/if}
 </p>
+<div class="toolbar">
+  <select
+    id="review-filter"
+    name="review-filter"
+    value={filter}
+    on:change={(event) => onFilter(event.target.value)}
+  >
+    <option value="all">all</option>
+    <option value="verified">verified</option>
+    <option value="unverified">unverified</option>
+  </select>
+  <span class="status">{entries.length} shown</span>
+</div>
 {#if !entries.length}
-  <p class="empty">No labeled samples yet.</p>
+  <p class="empty">
+    {filter === "all" ? "No labeled samples yet." : `No ${filter} samples.`}
+  </p>
 {:else if entry}
   <div class="stage review">
     <img src={imageUrl(entry)} alt="labeled captcha" draggable="false"

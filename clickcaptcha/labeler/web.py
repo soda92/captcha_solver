@@ -494,26 +494,28 @@ def create_site(contexts: list[LabelerContext], webui: Path):
         fetcher = context.fetcher
         images = inbox_images(inbox)
         retry_after = 0.0
+        fetch_error = ""
         if len(images) < context.prefetch and fetcher is not None and not context.paused:
             retry_after = fetcher.retry_after()
-            if retry_after <= 0:
-                if fetcher.daily_allowed():
-                    try:
-                        fetcher.fetch()
-                    except Exception as exc:  # noqa: BLE001 - gateway/network
-                        app.logger.warning("fetch failed: %s", exc)
-                        retry_after = max(60, math.ceil(fetcher.retry_after()))
-                        return jsonify(
-                            {
-                                "remaining": 0,
-                                "retry_after": retry_after,
-                                "error": str(exc),
-                            }
-                        )
-                else:
-                    return jsonify({"remaining": 0, "daily_cap": True})
+            if retry_after <= 0 and fetcher.daily_allowed():
+                try:
+                    fetcher.fetch()
+                except Exception as exc:  # noqa: BLE001 - gateway/network
+                    app.logger.warning("fetch failed: %s", exc)
+                    fetch_error = str(exc)
+                    retry_after = max(60, math.ceil(fetcher.retry_after()))
             images = inbox_images(inbox)
         if not images:
+            if fetch_error:
+                return jsonify(
+                    {
+                        "remaining": 0,
+                        "retry_after": retry_after,
+                        "error": fetch_error,
+                    }
+                )
+            if fetcher is not None and not fetcher.daily_allowed():
+                return jsonify({"remaining": 0, "daily_cap": True})
             return jsonify(
                 {
                     "remaining": 0,
