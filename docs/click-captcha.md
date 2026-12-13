@@ -62,7 +62,9 @@ is a glyph clipped by the left image border.
 Confirmed answers come from the GUI, but more data can be collected safely:
 `vpnc captcha-samples fetch` (vpngui) uses only the anonymous `authConfig` +
 `checkCode` endpoints, so it never submits credentials and cannot lock an
-account. It enforces a 10 s floor, jitter and a persisted daily cap. Then
+account. It enforces a 10 s floor, jitter and a persisted daily cap, and both
+fetchers refresh the sid every 60 s (re-authenticating once if the gateway
+still answers "会话无效") with a short backoff on failures. Then
 `python -m clickcaptcha.labeler --profile <name>` (captcha_solver, `--extra click`)
 presents the queue, fetches more on demand (20 s cooldown, shared daily cap) and
 writes the same store layout.

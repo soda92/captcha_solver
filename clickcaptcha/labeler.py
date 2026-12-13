@@ -42,6 +42,10 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
 CALIBRATION_NAME = "calibration.json"
 EVAL_TOLERANCE = 15.0
+# The gateway's anonymous sid expires after a couple of minutes; refresh well
+# before that and retry once if a request still comes back as "会话无效".
+SESSION_TTL = 60.0
+FAILURE_BACKOFF = 30.0
 
 
 # ---------------------------------------------------------------- filesystem
@@ -463,6 +467,7 @@ class Fetcher:
         jitter: float,
         max_per_day: int,
         logf,
+        session_factory=None,
     ):
         self.gateway = gateway.rstrip("/")
         self.verify = verify
@@ -471,8 +476,11 @@ class Fetcher:
         self.jitter = max(0.0, float(jitter))
         self.max_per_day = max(0, int(max_per_day))
         self.logf = logf
+        self._session_factory = session_factory or requests.Session
         self._lock = threading.Lock()
-        self._session: requests.Session | None = None
+        self._session = None
+        self._session_at = 0.0
+        self._backoff_until = 0.0
         self._last = 0.0
 
     def retry_after(self) -> float:
@@ -480,7 +488,44 @@ class Fetcher:
         if self._last <= 0:
             self._last = float(state.get("last_unix", 0) or 0)
         remaining = self.interval - (time.time() - self._last)
-        return max(0.0, remaining)
+        return max(0.0, remaining, self._backoff_until - time.time())
+
+    def _open_session(self) -> None:
+        session = self._session_factory()
+        session.headers["User-Agent"] = "vpngui-captcha-labeler/1.0"
+        config = session.get(
+            self.gateway + "/passport/v1/public/authConfig",
+            verify=self.verify,
+            timeout=15,
+        )
+        config.raise_for_status()
+        self._session = session
+        self._session_at = time.time()
+        self.logf(f"anonymous session established with {self.gateway}")
+
+    def _ensure_session(self, force: bool = False) -> None:
+        if force or self._session is None or time.time() - self._session_at > SESSION_TTL:
+            self._open_session()
+
+    def _check_code(self) -> bytes:
+        response = self._session.get(
+            self.gateway + "/passport/v1/public/checkCode",
+            params={"rnd": str(int(time.time() * 1000))},
+            verify=self.verify,
+            timeout=15,
+        )
+        response.raise_for_status()
+        return response.content
+
+    @staticmethod
+    def _session_error(data: bytes) -> str:
+        try:
+            payload = json.loads(data)
+        except (ValueError, TypeError):
+            return ""
+        if payload.get("code"):
+            return f"{payload.get('message', 'error')} (code {payload.get('code')})"
+        return ""
 
     def daily_allowed(self) -> bool:
         state = load_fetch_state(self.inbox)
@@ -495,29 +540,23 @@ class Fetcher:
         with self._lock:
             if self.retry_after() > 0 or not self.daily_allowed():
                 return None
-            if self._session is None:
-                session = requests.Session()
-                session.headers["User-Agent"] = "vpngui-captcha-labeler/1.0"
-                config = session.get(
-                    self.gateway + "/passport/v1/public/authConfig",
-                    verify=self.verify,
-                    timeout=15,
-                )
-                config.raise_for_status()
-                self._session = session
-                self.logf(f"anonymous session established with {self.gateway}")
-            response = self._session.get(
-                self.gateway + "/passport/v1/public/checkCode",
-                params={"rnd": str(int(time.time() * 1000))},
-                verify=self.verify,
-                timeout=15,
-            )
-            response.raise_for_status()
-            data = response.content
+            self._ensure_session()
+            data = self._check_code()
             suffix = image_suffix(data)
             if not suffix:
+                # The sid can expire between the TTL check and this request.
+                self.logf("gateway rejected the session; re-authenticating")
+                self._ensure_session(force=True)
+                data = self._check_code()
+                suffix = image_suffix(data)
+            if not suffix:
+                self._backoff_until = time.time() + FAILURE_BACKOFF
+                reason = self._session_error(data)
                 snippet = data[:120].decode("utf-8", "replace").replace("\n", " ")
-                raise RuntimeError(f"gateway did not return an image: {snippet}")
+                raise RuntimeError(
+                    f"gateway did not return an image: {reason or snippet}"
+                )
+            self._backoff_until = 0.0
 
             digest = hashlib.sha256(data).hexdigest()
             name = f"{int(time.time())}-{digest[:12]}.{suffix}"
