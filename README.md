@@ -238,15 +238,15 @@ Outputs `clickcaptcha/models/embedder.pt` (gitignored) plus a metrics JSON. The
 labeler's **Train** tab runs the same command in the background and streams the
 log.
 
-Early pilot (synthetic pretraining, 40 labeled images, 400 steps):
+Pilot (synthetic pretraining, 1500 steps; evaluated on 75 labeled images):
 
 | metric | embedder | raw-pixel baseline |
 | :--- | ---: | ---: |
-| three-way point accuracy | 51.7% | 30.8% |
-| exact (all 3 correct) | 7.5% | 0% |
+| three-way point accuracy | 54.7% | 32.4% |
+| exact (all 3 correct) | 10.7% | 0% |
 
 That is a pipeline result, not a usable solver: the embedder still has to be
-plugged into candidate detection, and ~40 labels are far from enough. Treat the
+plugged into candidate detection, and 75 labels are far from enough. Treat the
 Train tab as an experiment console until the dataset reaches a few hundred
 samples.
 
