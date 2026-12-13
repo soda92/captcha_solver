@@ -286,7 +286,7 @@ train and evaluate without collecting first:
 
 | dir | provider | samples |
 | :--- | :--- | :--- |
-| `datasets/vone/` | VONE text | 264 (244 gateway-verified) |
+| `datasets/vone/` | VONE text | 264 (243 gateway-verified) |
 | `datasets/atrust/` | aTrust click | 166 |
 
 The layout matches `~/.config/vpngui/captcha-samples/<provider>/`
