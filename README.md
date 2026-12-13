@@ -273,6 +273,29 @@ The 5k–10k figure in the design notes comes from the PHIS profile; VONE looks
 far easier. With ~180 case-insensitive samples the BiLSTM reached 74% val exact
 after 50 epochs, so a few hundred well-labeled samples may already be useful.
 
+## Bundled sample datasets
+
+`datasets/` is a sanitized snapshot of the local vpngui stores, so a clone can
+train and evaluate without collecting first:
+
+| dir | provider | samples |
+| :--- | :--- | :--- |
+| `datasets/vone/` | VONE text | 186 (172 gateway-verified) |
+| `datasets/atrust/` | aTrust click | 133 |
+
+The layout matches `~/.config/vpngui/captcha-samples/<provider>/`
+(`<label>_<sha12>.png` + `index.jsonl`). Use it in place:
+
+```bash
+uv run --no-dev python -m clickcaptcha.trainer.train_vone \
+  --samples datasets --provider vone
+uv run --extra click python -m clickcaptcha.labeler \
+  --provider atrust --samples datasets --no-fetch
+```
+
+Gateway/profile fields are stripped. Keep `datasets/` a small snapshot (binary
+history grows); see [datasets/README.md](datasets/README.md).
+
 ## Training the click embedder and detector
 
 The trainer learns glyph matching from synthetic caption/scene triplets (CJK
