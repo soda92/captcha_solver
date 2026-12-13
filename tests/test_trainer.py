@@ -3,7 +3,7 @@ import unittest
 
 import numpy as np
 
-from clickcaptcha.trainer.real_data import three_way_accuracy
+from clickcaptcha.trainer.matching import three_way_accuracy
 
 TORCH = importlib.util.find_spec("torch") is not None
 

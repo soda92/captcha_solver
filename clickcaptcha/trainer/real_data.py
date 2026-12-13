@@ -19,6 +19,8 @@ from clickcaptcha.labeler.config import default_samples
 from clickcaptcha.labeler.store import load_index
 from clickcaptcha.solver import caption_start, caption_templates
 
+from .matching import three_way_accuracy
+
 SIZE = 32
 SCENE_CROP = 44
 
@@ -73,14 +75,6 @@ def load_real_samples(
             }
         )
     return samples
-
-
-def three_way_accuracy(anchor_embeddings: np.ndarray, scene_embeddings: np.ndarray) -> tuple[float, float]:
-    """Fraction of anchors whose own scene is the nearest, and image-level exact."""
-    similarity = anchor_embeddings @ scene_embeddings.T
-    best = similarity.argmax(axis=1)
-    correct = sum(int(best[i] == i) for i in range(len(best)))
-    return correct / len(best), float(correct == len(best))
 
 
 def pixel_baseline(sample: dict) -> tuple[float, float]:
