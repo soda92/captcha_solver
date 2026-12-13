@@ -20,6 +20,7 @@
   let mode = "synthetic";
   let logEl = null;
   let stick = true;
+  let metrics = null;
 
   $: progress = (() => {
     const re = /epoch (\d+)\/(\d+)/g;
@@ -51,8 +52,17 @@
         await tick();
         if (logEl) logEl.scrollTop = logEl.scrollHeight;
       }
+      if (!next.running && changed) await refreshMetrics();
     } catch (error) {
       message = String(error.message || error);
+    }
+  }
+
+  async function refreshMetrics() {
+    try {
+      metrics = await api("/api/train/metrics");
+    } catch (_) {
+      /* no metrics yet */
     }
   }
 
@@ -79,6 +89,7 @@
 
   onMount(() => {
     void refresh();
+    void refreshMetrics();
     timer = setInterval(refresh, 1500);
   });
   onDestroy(() => clearInterval(timer));
@@ -125,6 +136,12 @@
 </div>
 {#if progress}
   <progress max="100" value={progress.pct}></progress>
+{/if}
+{#if metrics && metrics.images}
+  <p class="hint">
+    Last VONE run: val exact {metrics.exact}, char {metrics.char_accuracy} on
+    {metrics.images} images ({metrics.epochs} epochs, {metrics.generated_at}).
+  </p>
 {/if}
 <pre class="out" bind:this={logEl} on:scroll={onLogScroll}>{status.log || "No training run yet."}</pre>
 <p class="msg">{message}</p>

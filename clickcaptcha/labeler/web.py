@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import json
 import math
 import shutil
 import threading
@@ -224,6 +225,14 @@ def create_app(
     def api_train_status():
         return jsonify(training_job.status())
 
+    @app.get("/api/train/metrics")
+    def api_train_metrics():
+        path = Path(__file__).resolve().parents[1] / "models" / "vone.json"
+        try:
+            return jsonify(json.loads(path.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            return jsonify({})
+
     @app.get("/api/calibration")
     def api_calibration():
         return jsonify({"calibration": load_calibration()})
@@ -277,7 +286,13 @@ def create_app(
                     return jsonify({"remaining": 0, "daily_cap": True})
             images = inbox_images(inbox)
         if not images:
-            return jsonify({"remaining": 0, "retry_after": math.ceil(retry_after)})
+            return jsonify(
+                {
+                    "remaining": 0,
+                    "retry_after": math.ceil(retry_after),
+                    "paused": fetch_state["paused"],
+                }
+            )
         path = images[0]
         try:
             with Image.open(path) as image:

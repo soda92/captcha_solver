@@ -81,7 +81,7 @@
     <button class="secondary" on:click={onPrev} disabled={index === 0}>← Previous</button>
     <button class="secondary" on:click={onNext} disabled={index >= entries.length - 1}>Next →</button>
     <span class="status">{index + 1} / {entries.length}</span>
-    {#if entry.kind === "text" && prediction?.text && !prediction.exact}
+    {#if entry.kind !== "click" && prediction?.text && !prediction.exact}
       <button
         class="secondary"
         on:click={() => onCorrect(prediction.text)}

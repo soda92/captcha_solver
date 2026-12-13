@@ -161,6 +161,8 @@ import TrainTab from "./components/TrainTab.svelte";
         current = null;
         if (data.daily_cap) {
           hint = "Daily fetch cap reached. Resume tomorrow or raise --max-per-day.";
+        } else if (data.paused) {
+          hint = "Automatic fetching is paused. Press Resume in the header.";
         } else if (data.error) {
           hint = `Fetch failed: ${data.error} — retrying in ${data.retry_after || 60}s`;
           cooldownTimer = setTimeout(loadNext, Math.min(data.retry_after || 60, 30) * 1000);
@@ -358,7 +360,10 @@ import TrainTab from "./components/TrainTab.svelte";
       void savePoints();
     }
     if (tab !== "label") return;
-    if (event.key.toLowerCase() === "s" && event.target.tagName !== "INPUT") {
+    if (
+      event.key.toLowerCase() === "s" &&
+      !["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName)
+    ) {
       event.preventDefault();
       void skip();
     }
