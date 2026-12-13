@@ -48,7 +48,11 @@ of points, not a string.
 
 Metric-learning (a small CNN embedding trained with triplet loss on
 caption-glyph vs scene-glyph pairs) is the natural upgrade if template matching
-is not robust enough. The dataset below supports both.
+is not robust enough. `clickcaptcha/trainer/` now implements that pilot
+(synthetic triplets from CJK fonts + photo crops, CPU training, three-way
+real-label evaluation); the labeler's Train tab runs it. First result with 40
+labels: 51.7% three-way point accuracy vs 30.8% for raw pixels — promising but
+not yet a usable solver.
 
 `clickcaptcha/solver.py` implements steps 1–3 with OpenCV (`--extra click`), and
 `clickcaptcha/evaluate.py` reports per-point error on an exported dataset. The

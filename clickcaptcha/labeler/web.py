@@ -19,6 +19,7 @@ from .evaluation import (
     run_evaluation,
 )
 from .fetch import Fetcher
+from ..trainer.jobs import training_job
 from .store import load_index, rewrite_index, save_sample
 
 
@@ -139,6 +140,24 @@ def create_app(
     @app.get("/api/stats")
     def api_stats():
         return jsonify(stats(sample_root, provider, inbox, fetcher, prefetch))
+
+    @app.post("/api/train")
+    def api_train():
+        payload = request.get_json(silent=True) or {}
+        try:
+            steps = int(payload.get("steps", 800) or 800)
+            batch = int(payload.get("batch", 32) or 32)
+        except (TypeError, ValueError):
+            return fail(400, "steps/batch must be integers")
+        if not 1 <= steps <= 20000 or not 1 <= batch <= 128:
+            return fail(400, "steps must be 1..20000 and batch 1..128")
+        if not training_job.start(steps, batch):
+            return fail(409, "training is already running")
+        return jsonify({"started": True, "steps": steps, "batch": batch})
+
+    @app.get("/api/train/status")
+    def api_train_status():
+        return jsonify(training_job.status())
 
     @app.get("/api/calibration")
     def api_calibration():

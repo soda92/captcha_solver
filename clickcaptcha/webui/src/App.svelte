@@ -5,6 +5,7 @@
   import Header from "./components/Header.svelte";
   import LabelTab from "./components/LabelTab.svelte";
   import ReviewTab from "./components/ReviewTab.svelte";
+import TrainTab from "./components/TrainTab.svelte";
   import { api } from "./lib/api.js";
 
   let tab = "label";
@@ -256,6 +257,8 @@
       onDelete={() => reviewAction("delete")}
       onRelabel={() => reviewAction("relabel")}
     />
+  {:else if tab === "train"}
+    <TrainTab />
   {:else if tab === "eval"}
     <EvaluateTab
       output={evalOutput}

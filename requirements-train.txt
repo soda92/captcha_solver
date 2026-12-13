@@ -1,0 +1,10 @@
+# Training-only dependencies for the click-CAPTCHA embedder.
+# Install into the project venv:
+#
+#   uv pip install --index-strategy unsafe-best-match \
+#     --index-url https://download.pytorch.org/whl/cpu \
+#     --extra-index-url https://pypi.org/simple \
+#     -r requirements-train.txt
+torch>=2.2
+opencv-python-headless>=4.9
+numpy<2

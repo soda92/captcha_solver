@@ -218,14 +218,47 @@ JSON already carries the `confidence` field their thresholds use:
 VPNGUI_CAPTCHA_CLICK_SOLVER='exec:python3 /opt/captcha_solver/clickcaptcha/solver.py'
 ```
 
+## Training the click embedder
+
+The pilot trainer learns "same glyph under rotation/scale/background" from
+synthetic caption/scene triplets (CJK fonts, photo crops from your samples) and
+then evaluates on real labels with a three-way matching task: each of the three
+caption glyphs must pick its own clicked scene patch.
+
+```bash
+uv pip install --index-strategy unsafe-best-match \
+  --index-url https://download.pytorch.org/whl/cpu \
+  --extra-index-url https://pypi.org/simple \
+  -r requirements-train.txt
+
+uv run --no-dev python -m clickcaptcha.trainer.train --steps 1500 --batch 32
+```
+
+Outputs `clickcaptcha/models/embedder.pt` (gitignored) plus a metrics JSON. The
+labeler's **Train** tab runs the same command in the background and streams the
+log.
+
+Early pilot (synthetic pretraining, 40 labeled images, 400 steps):
+
+| metric | embedder | raw-pixel baseline |
+| :--- | ---: | ---: |
+| three-way point accuracy | 51.7% | 30.8% |
+| exact (all 3 correct) | 7.5% | 0% |
+
+That is a pipeline result, not a usable solver: the embedder still has to be
+plugged into candidate detection, and ~40 labels are far from enough. Treat the
+Train tab as an experiment console until the dataset reaches a few hundred
+samples.
+
 ## Project layout
 
 ```text
 solver/            CRNN, ONNX runtime, preprocessing, standalone entry point
 trainer/           train / export / evaluate (+ math variants), CLI in __main__
 labeling_tool/     PySide labeling GUI (__main__ entry point)
-clickcaptcha/      click-CAPTCHA tools: solver, evaluator, labeler package
+clickcaptcha/      click-CAPTCHA tools: solver, evaluator, trainer, labeler
   labeler/         config / store / fetch / evaluation / web / cli modules
+  trainer/         synthetic triplets, embedder CNN, training/evaluation, job runner
   webui/           Vite + Svelte labeling UI (build with pnpm)
 release/build.py   embeds model.onnx into a single-file script
 raw_captchas/      unlabeled captures

@@ -1,0 +1,55 @@
+import importlib.util
+import unittest
+
+import numpy as np
+
+from clickcaptcha.trainer.real_data import three_way_accuracy
+
+TORCH = importlib.util.find_spec("torch") is not None
+
+
+class ThreeWayAccuracyTest(unittest.TestCase):
+    def test_perfect_matching(self):
+        anchors = np.eye(3)
+        accuracy, exact = three_way_accuracy(anchors, anchors)
+        self.assertEqual(accuracy, 1.0)
+        self.assertEqual(exact, 1.0)
+
+    def test_partial_matching(self):
+        anchors = np.array([[1.0, 0.0], [0.0, 1.0]])
+        scenes = np.array([[1.0, 0.0], [1.0, 0.0]])  # second anchor also prefers scene 0
+        accuracy, exact = three_way_accuracy(anchors, scenes)
+        self.assertEqual(accuracy, 0.5)
+        self.assertEqual(exact, 0.0)
+
+
+@unittest.skipUnless(TORCH, "torch not installed (requirements-train.txt)")
+class EmbedderTest(unittest.TestCase):
+    def test_forward_is_normalised(self):
+        import torch
+
+        from clickcaptcha.trainer.model import Embedder
+
+        model = Embedder(64)
+        output = model(torch.rand(4, 1, 32, 32))
+        self.assertEqual(tuple(output.shape), (4, 64))
+        lengths = output.norm(dim=1)
+        self.assertTrue(torch.allclose(lengths, torch.ones_like(lengths), atol=1e-5))
+
+    def test_triplet_loss(self):
+        import torch
+
+        from clickcaptcha.trainer.model import triplet_loss
+
+        anchor = torch.tensor([[1.0, 0.0]])
+        positive = torch.tensor([[0.9, 0.1]])
+        negative = torch.tensor([[0.0, 1.0]])
+        positive = positive / positive.norm(dim=1, keepdim=True)
+        negative = negative / negative.norm(dim=1, keepdim=True)
+        loss = triplet_loss(anchor, positive, negative, margin=0.3)
+        self.assertGreaterEqual(float(loss), 0.0)
+        self.assertLess(float(loss), 1.0)
+
+
+if __name__ == "__main__":
+    unittest.main()

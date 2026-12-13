@@ -224,3 +224,6 @@ clickcaptcha/calibration.json
 # the web UI's source lib/ is not a Python build artifact
 !clickcaptcha/webui/src/lib/
 !clickcaptcha/webui/src/lib/**
+
+# trained click-CAPTCHA models
+clickcaptcha/models/

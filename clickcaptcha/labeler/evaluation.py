@@ -107,7 +107,7 @@ def run_evaluation(samples_root: Path, provider: str) -> str:
         if count == 0:
             raise ValueError("no confirmed click samples to evaluate")
         result = subprocess.run(
-            [sys.executable, "-m", "click.evaluate", "--dataset", tmp],
+            [sys.executable, "-m", "clickcaptcha.evaluate", "--dataset", tmp],
             cwd=str(Path(__file__).resolve().parent.parent.parent),
             capture_output=True,
             text=True,

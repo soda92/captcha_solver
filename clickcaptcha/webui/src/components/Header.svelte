@@ -23,5 +23,6 @@
     <button class:active={tab === "label"} on:click={() => dispatch("select", "label")}>Label</button>
     <button class:active={tab === "review"} on:click={() => dispatch("select", "review")}>Review</button>
     <button class:active={tab === "eval"} on:click={() => dispatch("select", "eval")}>Evaluate</button>
+    <button class:active={tab === "train"} on:click={() => dispatch("select", "train")}>Train</button>
   </nav>
 </header>
