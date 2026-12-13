@@ -3,6 +3,7 @@
 
   export let stats = {};
   export let tab = "label";
+  export let theme = "dark";
   const dispatch = createEventDispatcher();
 
   $: fetchText = stats.fetch && stats.fetch.max
@@ -24,5 +25,12 @@
     <button class:active={tab === "review"} on:click={() => dispatch("select", "review")}>Review</button>
     <button class:active={tab === "eval"} on:click={() => dispatch("select", "eval")}>Evaluate</button>
     <button class:active={tab === "train"} on:click={() => dispatch("select", "train")}>Train</button>
+    <button
+      class="theme"
+      title="Switch theme"
+      on:click={() => dispatch("theme", theme === "dark" ? "light" : "dark")}
+    >
+      {theme === "dark" ? "Light" : "Dark"}
+    </button>
   </nav>
 </header>

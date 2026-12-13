@@ -1,4 +1,6 @@
 <script>
+  import { tick } from "svelte";
+
   export let mode = "click";
   export let current = null;
   export let natural = { w: 0, h: 0 };
@@ -16,9 +18,19 @@
   export let onTextSave = () => {};
 
   let imgEl = null;
+  let inputEl = null;
   let textCode = "";
   let verifyChecked = false;
+  let currentName = "";
   $: canVerify = verifyEnabled && Boolean(current && current.verifiable);
+
+  $: if (current && current.name !== currentName) {
+    currentName = current.name;
+    textCode = "";
+    if (mode === "text") {
+      tick().then(() => inputEl?.focus());
+    }
+  }
 
   function handleClick(event) {
     if (!imgEl || mode !== "click" || !natural.w || !natural.h) return;
@@ -66,6 +78,7 @@
   {:else}
     <div class="toolbar">
       <input
+        bind:this={inputEl}
         type="text"
         bind:value={textCode}
         placeholder="captcha code"

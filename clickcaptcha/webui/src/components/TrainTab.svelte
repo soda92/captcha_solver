@@ -1,5 +1,5 @@
 <script>
-  import { onDestroy, onMount } from "svelte";
+  import { onDestroy, onMount, tick } from "svelte";
 
   import { api } from "../lib/api.js";
 
@@ -18,10 +18,39 @@
   let message = "";
   let timer = null;
   let mode = "synthetic";
+  let logEl = null;
+  let stick = true;
+
+  $: progress = (() => {
+    const re = /epoch (\d+)\/(\d+)/g;
+    let last = null;
+    let match;
+    while ((match = re.exec(status.log || ""))) last = match;
+    if (!last) return null;
+    const done = Number(last[1]);
+    const total = Number(last[2]);
+    return { done, total, pct: Math.round((done / total) * 100) };
+  })();
+
+  $: eta =
+    progress && progress.done > 0 && status.running
+      ? Math.max(0, Math.round((status.seconds / progress.done) * (progress.total - progress.done)))
+      : null;
+
+  function onLogScroll() {
+    if (!logEl) return;
+    stick = logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 24;
+  }
 
   async function refresh() {
     try {
-      status = await api("/api/train/status");
+      const next = await api("/api/train/status");
+      const changed = next.log !== status.log;
+      status = next;
+      if (changed && stick) {
+        await tick();
+        if (logEl) logEl.scrollTop = logEl.scrollHeight;
+      }
     } catch (error) {
       message = String(error.message || error);
     }
@@ -41,6 +70,7 @@
         steps: Number(steps) || 800,
         batch: 32,
       });
+      stick = true;
       await refresh();
     } catch (error) {
       message = String(error.message || error);
@@ -83,10 +113,18 @@
     Train VONE (text)
   </button>
   {#if status.running}
-    <span class="status">running ({status.seconds}s)…</span>
+    <span class="status">
+      running ({status.seconds}s){#if progress}
+        · epoch {progress.done}/{progress.total} ({progress.pct}%){#if eta}
+        · ~{Math.ceil(eta / 60)}m left{/if}
+      {/if}
+    </span>
   {:else if status.returncode !== null}
     <span class="status">last run exited {status.returncode}</span>
   {/if}
 </div>
-<pre class="out">{status.log || "No training run yet."}</pre>
+{#if progress}
+  <progress max="100" value={progress.pct}></progress>
+{/if}
+<pre class="out" bind:this={logEl} on:scroll={onLogScroll}>{status.log || "No training run yet."}</pre>
 <p class="msg">{message}</p>

@@ -20,8 +20,29 @@ import TrainTab from "./components/TrainTab.svelte";
     return "label";
   }
 
+  function storedTheme() {
+    try {
+      const value = localStorage.getItem("captcha.labeler.theme");
+      if (value === "light" || value === "dark") return value;
+    } catch (_) {
+      /* storage unavailable */
+    }
+    return "dark";
+  }
+
   let tab = storedTab();
+  let theme = storedTheme();
   let mode = "click";
+
+  function setTheme(next) {
+    theme = next;
+    document.documentElement.dataset.theme = next;
+    try {
+      localStorage.setItem("captcha.labeler.theme", next);
+    } catch (_) {
+      /* storage unavailable */
+    }
+  }
   let verifyEnabled = false;
   let stats = { queue: 0, labeled_click: 0, labeled_text: 0, fetch: {}, interval: 0, prefetch: 0, calibration: null };
 
@@ -251,7 +272,7 @@ import TrainTab from "./components/TrainTab.svelte";
 
 <svelte:window on:keydown={handleKey} />
 
-<Header {stats} {tab} on:select={(event) => setTab(event.detail)} />
+<Header {stats} {tab} {theme} on:select={(event) => setTab(event.detail)} on:theme={(event) => setTheme(event.detail)} />
 
 <main>
   {#if tab === "label"}
