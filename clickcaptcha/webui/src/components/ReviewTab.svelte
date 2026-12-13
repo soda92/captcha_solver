@@ -1,6 +1,7 @@
 <script>
   export let entries = [];
   export let index = 0;
+  export let mode = "click";
   export let prediction = null;
   export let predictionLoading = false;
   export let predictionError = "";
@@ -13,11 +14,12 @@
   export let onCorrect = () => {};
 
   $: entry = entries[index];
+  $: kind = entry ? entry.kind || mode : "click";
   $: natural = { w: (entry && entry.width) || 272, h: (entry && entry.height) || 192 };
   $: meta = entry
     ? [
         `label: ${entry.label || ""}`,
-        `kind: ${entry.kind || "click"}`,
+        `kind: ${kind}`,
         `verified: ${entry.verified ? "yes" : "no"}`,
         `points: ${JSON.stringify(entry.points || [])}`,
         `gateway: ${entry.gateway || ""}`,
@@ -48,10 +50,10 @@
         {i + 1}
       </span>
     {/each}
-    {#if prediction}
+    {#if prediction && prediction.coordinates}
       {#each prediction.coordinates as point, i}
         <span class="marker predicted"
-              title={`error ${prediction.errors[i] ?? "?"} px`}
+              title={`error ${prediction.errors?.[i] ?? "?"} px`}
               style={`left:${(point[0] / natural.w) * 100}%;top:${(point[1] / natural.h) * 100}%`}>
           {i + 1}
         </span>
@@ -74,14 +76,16 @@
     <p class="hint">
       Solver: confidence {prediction.confidence}, {prediction.exact
         ? "accepted"
-        : "miss"} (≤{prediction.tolerance}px); errors: [{prediction.errors.join(", ")}] px
+        : "miss"} (≤{prediction.tolerance}px); errors: [{(
+        prediction.errors || []
+      ).join(", ")}] px
     </p>
   {/if}
   <div class="toolbar">
     <button class="secondary" on:click={onPrev} disabled={index === 0}>← Previous</button>
     <button class="secondary" on:click={onNext} disabled={index >= entries.length - 1}>Next →</button>
     <span class="status">{index + 1} / {entries.length}</span>
-    {#if entry.kind !== "click" && prediction?.text && !prediction.exact}
+    {#if kind === "text" && prediction?.text && !prediction.exact}
       <button
         class="secondary"
         on:click={() => onCorrect(prediction.text)}

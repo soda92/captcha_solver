@@ -425,6 +425,7 @@ import TrainTab from "./components/TrainTab.svelte";
     <ReviewTab
       entries={reviewEntries}
       index={reviewIndex}
+      {mode}
       {prediction}
       {predictionLoading}
       {predictionError}

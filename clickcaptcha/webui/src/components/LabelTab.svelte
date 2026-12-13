@@ -109,6 +109,8 @@
     <div class="toolbar">
       <input
         bind:this={inputEl}
+        id="captcha-code"
+        name="code"
         type="text"
         bind:value={textCode}
         placeholder="captcha code"
