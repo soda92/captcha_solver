@@ -144,16 +144,19 @@ def create_app(
     @app.post("/api/train")
     def api_train():
         payload = request.get_json(silent=True) or {}
+        mode = str(payload.get("mode", "synthetic"))
+        if mode not in ("synthetic", "finetune", "detector"):
+            return fail(400, "mode must be synthetic, finetune or detector")
         try:
             steps = int(payload.get("steps", 800) or 800)
             batch = int(payload.get("batch", 32) or 32)
         except (TypeError, ValueError):
             return fail(400, "steps/batch must be integers")
-        if not 1 <= steps <= 20000 or not 1 <= batch <= 128:
-            return fail(400, "steps must be 1..20000 and batch 1..128")
-        if not training_job.start(steps, batch):
-            return fail(409, "training is already running")
-        return jsonify({"started": True, "steps": steps, "batch": batch})
+        if not 1 <= steps <= 40000 or not 1 <= batch <= 128:
+            return fail(400, "steps must be 1..40000 and batch 1..128")
+        if not training_job.start(mode, steps, batch):
+            return fail(409, "training already running, or the model to fine-tune is missing")
+        return jsonify({"started": True, "mode": mode, "steps": steps, "batch": batch})
 
     @app.get("/api/train/status")
     def api_train_status():

@@ -50,9 +50,12 @@ Metric-learning (a small CNN embedding trained with triplet loss on
 caption-glyph vs scene-glyph pairs) is the natural upgrade if template matching
 is not robust enough. `clickcaptcha/trainer/` now implements that pilot
 (synthetic triplets from CJK fonts + photo crops, CPU training, three-way
-real-label evaluation); the labeler's Train tab runs it. First result with 40
-labels: 51.7% three-way point accuracy vs 30.8% for raw pixels — promising but
-not yet a usable solver.
+real-label evaluation); the labeler's Train tab runs it. Synthetic pretraining
+reaches 54.7% three-way matching, fine-tuning on labeled pairs lifts the held-out
+validation to 66.7% (26.7% exact). A synthetic heatmap detector reaches 83%
+recall, but combining both end-to-end only matches the template baseline
+(15.9% vs 15.0% exact). The pieces work in isolation; candidate recall and data
+volume are the blockers.
 
 `clickcaptcha/solver.py` implements steps 1–3 with OpenCV (`--extra click`), and
 `clickcaptcha/evaluate.py` reports per-point error on an exported dataset. The

@@ -218,12 +218,18 @@ JSON already carries the `confidence` field their thresholds use:
 VPNGUI_CAPTCHA_CLICK_SOLVER='exec:python3 /opt/captcha_solver/clickcaptcha/solver.py'
 ```
 
-## Training the click embedder
+## Training the click embedder and detector
 
-The pilot trainer learns "same glyph under rotation/scale/background" from
-synthetic caption/scene triplets (CJK fonts, photo crops from your samples) and
-then evaluates on real labels with a three-way matching task: each of the three
-caption glyphs must pick its own clicked scene patch.
+The trainer learns glyph matching from synthetic caption/scene triplets (CJK
+fonts, photo crops from your samples), fine-tunes on your labels, and can train
+a small heatmap detector. Three evaluation levels are reported:
+
+1. **Three-way matching** — each of the three caption glyphs must pick its own
+   clicked scene patch among the three (no detector).
+2. **Detector recall** — how often a clicked glyph center is found by the
+   synthetic heatmap detector (and how many candidates it returns).
+3. **End-to-end** — detector candidates + embedding assignment, scored as
+   ordered points within a tolerance.
 
 ```bash
 uv pip install --index-strategy unsafe-best-match \
@@ -231,24 +237,34 @@ uv pip install --index-strategy unsafe-best-match \
   --extra-index-url https://pypi.org/simple \
   -r requirements-train.txt
 
-uv run --no-dev python -m clickcaptcha.trainer.train --steps 1500 --batch 32
+# 1. synthetic pretraining
+uv run --no-dev python -m clickcaptcha.trainer.train --steps 1500
+# 2. fine-tune on labeled pairs (writes embedder_ft.pt)
+uv run --no-dev python -m clickcaptcha.trainer.train --steps 0 \
+  --init clickcaptcha/models/embedder.pt --real-steps 600 \
+  --out clickcaptcha/models/embedder_ft.pt
+# 3. synthetic detector (writes detector.pt)
+uv run --no-dev python -m clickcaptcha.trainer.train_detector --steps 600
+# 4. end-to-end evaluation
+uv run --no-dev python -m clickcaptcha.embed_solver --evaluate --tolerance 20
 ```
 
-Outputs `clickcaptcha/models/embedder.pt` (gitignored) plus a metrics JSON. The
-labeler's **Train** tab runs the same command in the background and streams the
-log.
+The labeler's **Train** tab runs all three training modes in the background and
+streams the log.
 
-Pilot (synthetic pretraining, 1500 steps; evaluated on 75 labeled images):
+Pilot results on the captured 玉桥VPN-1 data (75–88 labeled images):
 
-| metric | embedder | raw-pixel baseline |
-| :--- | ---: | ---: |
-| three-way point accuracy | 54.7% | 32.4% |
-| exact (all 3 correct) | 10.7% | 0% |
+| stage | metric |
+| :--- | :--- |
+| synthetic embedder (1500 steps) | 3-way point accuracy 54.7% (pixel baseline 32.4%), exact 10.7% |
+| + real fine-tune (600 steps) | validation 66.7% point / 26.7% exact; all labels 79.6% / 53.3% |
+| synthetic detector (600 steps) | 83% recall @ 9 candidates/image |
+| end-to-end (detector + embedder) | 15.9% exact (14/88) vs 15.0% template baseline |
 
-That is a pipeline result, not a usable solver: the embedder still has to be
-plugged into candidate detection, and 75 labels are far from enough. Treat the
-Train tab as an experiment console until the dataset reaches a few hundred
-samples.
+The embedding clearly works in isolation after fine-tuning; end-to-end is held
+back by detector recall (83% ceiling) and candidate ambiguity. Treat the Train
+tab and these scripts as an experiment console until the dataset reaches a few
+hundred labels and detection improves.
 
 ## Project layout
 
@@ -258,7 +274,8 @@ trainer/           train / export / evaluate (+ math variants), CLI in __main__
 labeling_tool/     PySide labeling GUI (__main__ entry point)
 clickcaptcha/      click-CAPTCHA tools: solver, evaluator, trainer, labeler
   labeler/         config / store / fetch / evaluation / web / cli modules
-  trainer/         synthetic triplets, embedder CNN, training/evaluation, job runner
+  trainer/         synthetic triplets, embedder + detector CNNs, training/evaluation
+  embed_solver.py  end-to-end detector + embedding matching (experimental)
   webui/           Vite + Svelte labeling UI (build with pnpm)
 release/build.py   embeds model.onnx into a single-file script
 raw_captchas/      unlabeled captures

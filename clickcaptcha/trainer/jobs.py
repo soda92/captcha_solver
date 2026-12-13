@@ -23,20 +23,55 @@ class TrainingJob:
         with self._lock:
             return self._process is not None and self._process.poll() is None
 
-    def start(self, steps: int = 800, batch: int = 32) -> bool:
+    def start(self, mode: str = "synthetic", steps: int = 800, batch: int = 32) -> bool:
         with self._lock:
             if self._process is not None and self._process.poll() is None:
                 return False
             root = Path(__file__).resolve().parents[2]
-            command = [
-                sys.executable,
-                "-m",
-                "clickcaptcha.trainer.train",
-                "--steps",
-                str(steps),
-                "--batch",
-                str(batch),
-            ]
+            models = root / "clickcaptcha" / "models"
+            if mode == "finetune":
+                init = models / "embedder.pt"
+                if not init.is_file():
+                    return False
+                command = [
+                    sys.executable,
+                    "-m",
+                    "clickcaptcha.trainer.train",
+                    "--steps",
+                    "0",
+                    "--init",
+                    str(init),
+                    "--real-steps",
+                    str(steps),
+                    "--batch",
+                    str(batch),
+                    "--out",
+                    str(models / "embedder_ft.pt"),
+                ]
+            elif mode == "detector":
+                command = [
+                    sys.executable,
+                    "-m",
+                    "clickcaptcha.trainer.train_detector",
+                    "--steps",
+                    str(steps),
+                    "--batch",
+                    str(max(4, batch // 4)),
+                    "--out",
+                    str(models / "detector.pt"),
+                ]
+            else:
+                command = [
+                    sys.executable,
+                    "-m",
+                    "clickcaptcha.trainer.train",
+                    "--steps",
+                    str(steps),
+                    "--batch",
+                    str(batch),
+                    "--out",
+                    str(models / "embedder.pt"),
+                ]
             self._log.clear()
             self._returncode = None
             self._started_at = time.time()

@@ -7,6 +7,7 @@
   let status = { running: false, log: "", returncode: null, seconds: 0 };
   let message = "";
   let timer = null;
+  let mode = "synthetic";
 
   async function refresh() {
     try {
@@ -16,10 +17,15 @@
     }
   }
 
-  async function start() {
+  async function start(selectedMode) {
+    mode = selectedMode;
     message = "";
     try {
-      await api("/api/train", { steps: Number(steps) || 800 });
+      await api("/api/train", {
+        mode: selectedMode,
+        steps: Number(steps) || 800,
+        batch: 32,
+      });
       await refresh();
     } catch (error) {
       message = String(error.message || error);
@@ -34,17 +40,28 @@
 </script>
 
 <p class="hint">
-  Trains a small glyph embedder on synthetic caption/scene triplets (CJK fonts,
-  photo backgrounds, rotation/scale). With few labels this is a pipeline
-  experiment: the output shows synthetic loss and three-way matching accuracy on
-  your labeled images. Model: <code>clickcaptcha/models/embedder.pt</code>.
+  <strong>Pretrain</strong> learns glyph invariance from synthetic triplets
+  (CJK fonts + photo crops). <strong>Fine-tune</strong> needs
+  <code>clickcaptcha/models/embedder.pt</code> from a pretrain run and trains on
+  your caption↔clicked-patch pairs (writes <code>embedder_ft.pt</code>).
+  <strong>Train detector</strong> trains the synthetic heatmap localizer
+  (<code>detector.pt</code>). With under a few hundred labels this is an
+  experiment console, not production training.
 </p>
 <div class="toolbar">
   <label class="hint">
     steps
     <input type="text" bind:value={steps} style="width:90px" />
   </label>
-  <button class="primary" on:click={start} disabled={status.running}>Train embedder</button>
+  <button class="primary" on:click={() => start("synthetic")} disabled={status.running}>
+    Pretrain (synthetic)
+  </button>
+  <button class="secondary" on:click={() => start("finetune")} disabled={status.running}>
+    Fine-tune on labels
+  </button>
+  <button class="secondary" on:click={() => start("detector")} disabled={status.running}>
+    Train detector
+  </button>
   {#if status.running}
     <span class="status">running ({status.seconds}s)…</span>
   {:else if status.returncode !== null}

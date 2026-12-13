@@ -25,7 +25,7 @@ from clickcaptcha.labeler.config import default_samples
 from clickcaptcha.labeler.store import load_index
 
 from .model import Embedder, triplet_loss
-from .real_data import load_real_samples, pixel_baseline, three_way_accuracy
+from .real_data import RealPairs, load_real_samples, pixel_baseline, three_way_accuracy
 from .synth import Backgrounds, SyntheticTriplets
 from .vocab import CHARS
 
@@ -81,6 +81,11 @@ def main(argv=None) -> int:
     parser.add_argument("--samples", type=Path, default=default_samples())
     parser.add_argument("--provider", default="atrust")
     parser.add_argument("--out", type=Path, default=default_model_path())
+    parser.add_argument("--init", type=Path, help="start from a checkpoint")
+    parser.add_argument("--real-steps", type=int, default=0, help="fine-tune steps on real pairs")
+    parser.add_argument("--real-lr", type=float, default=2e-4)
+    parser.add_argument("--val-fraction", type=float, default=0.2)
+    parser.add_argument("--eval-every", type=int, default=100)
     parser.add_argument("--no-eval", action="store_true")
     args = parser.parse_args(argv)
 
@@ -93,6 +98,10 @@ def main(argv=None) -> int:
     triplets = SyntheticTriplets(CHARS, backgrounds, seed=args.seed)
 
     model = Embedder(args.embedding_dim)
+    if args.init:
+        checkpoint = torch.load(args.init, map_location="cpu")
+        model.load_state_dict(checkpoint["state_dict"])
+        print(f"initialised from {args.init}", flush=True)
     optimizer = optim.Adam(model.parameters(), lr=args.lr)
     model.train()
     started = time.time()
@@ -123,6 +132,67 @@ def main(argv=None) -> int:
                 flush=True,
             )
 
+    real_metrics = {}
+    if args.real_steps > 0:
+        real_samples = load_real_samples(args.samples, args.provider)
+        if len(real_samples) < 5:
+            print("not enough real samples for fine-tuning", flush=True)
+        else:
+            shuffled = list(real_samples)
+            random.Random(args.seed).shuffle(shuffled)
+            val_count = max(1, int(len(shuffled) * args.val_fraction))
+            validation = shuffled[:val_count]
+            training = shuffled[val_count:]
+            print(
+                f"fine-tuning on {len(training)} images, validating on {len(validation)}",
+                flush=True,
+            )
+            pairs = RealPairs(training, seed=args.seed)
+            fine_optimizer = optim.Adam(model.parameters(), lr=args.real_lr)
+            best_state = None
+            best_accuracy = -1.0
+            for step in range(1, args.real_steps + 1):
+                batch = [pairs.triplet() for _ in range(args.batch)]
+                anchors = torch.from_numpy(
+                    np.stack([item[0][None, :, :] for item in batch])
+                ).float()
+                positives = torch.from_numpy(
+                    np.stack([item[1][None, :, :] for item in batch])
+                ).float()
+                negatives = torch.from_numpy(
+                    np.stack([item[2][None, :, :] for item in batch])
+                ).float()
+                loss = triplet_loss(
+                    model(anchors), model(positives), model(negatives), margin=args.margin
+                )
+                fine_optimizer.zero_grad()
+                loss.backward()
+                fine_optimizer.step()
+                if step % 25 == 0 or step == args.real_steps:
+                    print(f"real step {step}/{args.real_steps} loss {float(loss):.4f}", flush=True)
+                if step % args.eval_every == 0 or step == args.real_steps:
+                    current = evaluate(model, validation)
+                    if current["model_point_accuracy"] > best_accuracy:
+                        best_accuracy = current["model_point_accuracy"]
+                        best_state = {
+                            key: value.detach().clone()
+                            for key, value in model.state_dict().items()
+                        }
+                    print(
+                        f"  val point accuracy {current['model_point_accuracy']:.3f} "
+                        f"(best {best_accuracy:.3f})",
+                        flush=True,
+                    )
+            if best_state is not None:
+                model.load_state_dict(best_state)
+            real_metrics = {
+                "train_images": len(training),
+                "val_images": len(validation),
+                "val": evaluate(model, validation),
+                "train": evaluate(model, training),
+            }
+            print(json.dumps(real_metrics, indent=2), flush=True)
+
     args.out.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "state_dict": model.state_dict(),
@@ -134,6 +204,7 @@ def main(argv=None) -> int:
             "margin": args.margin,
             "seed": args.seed,
             "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+            "real": real_metrics,
         },
     }
     torch.save(payload, args.out)

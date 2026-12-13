@@ -9,11 +9,12 @@ requested characters apart, without needing a glyph detector.
 
 from __future__ import annotations
 
+import random
 from pathlib import Path
 
 import cv2
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageChops
 
 from clickcaptcha.labeler.config import default_samples
 from clickcaptcha.labeler.store import load_index
@@ -84,3 +85,49 @@ def pixel_baseline(sample: dict) -> tuple[float, float]:
     anchors = anchors / (np.linalg.norm(anchors, axis=1, keepdims=True) + 1e-8)
     scenes = scenes / (np.linalg.norm(scenes, axis=1, keepdims=True) + 1e-8)
     return three_way_accuracy(anchors, scenes)
+
+
+class RealPairs:
+    """Augmented triplets sampled from labeled images.
+
+    Anchor: caption glyph (slightly rotated/blurred).
+    Positive: the clicked scene patch for that glyph, shifted/scaled/contrasted
+    to simulate click-position and rendering variance.
+    Negative: another requested glyph from the same image, or a random scene
+    patch from another image.
+    """
+
+    def __init__(self, samples: list[dict], seed: int = 0):
+        self.samples = samples
+        self.rng = random.Random(seed)
+
+    def _augment(self, patch: np.ndarray, scene: bool) -> np.ndarray:
+        image = Image.fromarray((patch * 255).astype(np.uint8))
+        if scene:
+            angle = self.rng.uniform(-15, 15)
+            image = image.rotate(angle, resample=Image.BICUBIC, fillcolor=0)
+            image = ImageChops.offset(
+                image, self.rng.randint(-3, 3), self.rng.randint(-3, 3)
+            )
+            scale = self.rng.uniform(0.9, 1.12)
+            size = max(8, int(32 * scale))
+            image = image.resize((size, size), Image.BILINEAR).resize((32, 32), Image.BILINEAR)
+            array = np.asarray(image, dtype=np.float32)
+            array = array * self.rng.uniform(0.85, 1.15) + self.rng.uniform(-15, 15)
+        else:
+            angle = self.rng.uniform(-4, 4)
+            image = image.rotate(angle, resample=Image.BICUBIC, fillcolor=255)
+            array = np.asarray(image, dtype=np.float32)
+        return np.clip(array, 0, 255) / 255.0
+
+    def triplet(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        sample = self.rng.choice(self.samples)
+        index = self.rng.randrange(3)
+        anchor = self._augment(sample["anchors"][index], scene=False)
+        positive = self._augment(sample["scenes"][index], scene=True)
+        candidates = [sample["scenes"][j] for j in range(3) if j != index]
+        if self.rng.random() < 0.5:
+            other = self.rng.choice(self.samples)
+            candidates.append(other["scenes"][self.rng.randrange(3)])
+        negative = self._augment(self.rng.choice(candidates), scene=True)
+        return anchor, positive, negative
