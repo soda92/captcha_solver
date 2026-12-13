@@ -274,9 +274,10 @@ classes (`l` folds to `L`, but `1` does not). The model is a conv stack +
 The 5k–10k figure in the design notes comes from the PHIS profile; VONE looks
 far easier. With 263 case-insensitive samples (PHIS conv init, 300 epochs) the
 BiLSTM reaches **86.5% val exact / 96.6% char**; greedy and the 4-character
-beam decoder agree. The labeler's live accuracy panel is ~96% exact on the
-newest samples. The beam decoder also returns a confidence score for
-abstaining. See [docs/vone-captcha.md](docs/vone-captcha.md).
+beam decoder agree. **Live gateway acceptance: 26/30 = 86.7%** (zero connection
+errors), matching validation; with three retries that is ~99.8% per login if
+independent. The labeler's live panel is ~96% exact on the newest samples. See
+[docs/vone-captcha.md](docs/vone-captcha.md).
 
 ## Bundled sample datasets
 

@@ -133,11 +133,21 @@ newest 25 samples. Beam decoding remains as a guard against dropped characters
 (the earlier checkpoint needed 71.4% vs 48.6%). On the 35-image pilot, the top
 50% by beam confidence were 100% exact; recheck the threshold on more data.
 
-Unattended login still needs a live-acceptance measurement: the throwaway-
-account runner (`python -m clickcaptcha.measure_vone`) fetches fresh challenges,
-solves them, and submits them to the gateway for an acceptance rate. The 5k–10k
-figure in the vpngui notes came from the PHIS profile and is **not** a VONE
-requirement — a few hundred verified samples are enough to be useful.
+**Live gateway acceptance (2026-12-13): 26/30 = 86.7%** (95% CI ~70–95%), with
+zero connection errors at 12 s spacing. It matches the 86.5% validation result.
+The confidence buckets were not discriminative on this sample (high 22/26,
+medium 1/1, low 3/3), so do not gate auto-submit on the current thresholds.
+With three fresh-captcha retries, 86.7% per attempt is ~99.8% per login *if the
+attempts are independent*; measure longer before relying on that.
+
+Run the polite measurement runner (each submission is a login attempt):
+
+```bash
+uv run --extra click python -m clickcaptcha.measure_vone --count 30
+```
+
+The 5k–10k figure in the vpngui notes came from the PHIS profile and is **not**
+a VONE requirement — a few hundred verified samples are enough to be useful.
 
 ## Inference
 
