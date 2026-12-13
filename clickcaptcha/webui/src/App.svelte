@@ -6,7 +6,7 @@
   import LabelTab from "./components/LabelTab.svelte";
   import ReviewTab from "./components/ReviewTab.svelte";
 import TrainTab from "./components/TrainTab.svelte";
-  import { api } from "./lib/api.js";
+  import { api, setProvider } from "./lib/api.js";
 
   const TABS = ["label", "review", "train", "eval"];
 
@@ -46,6 +46,8 @@ import TrainTab from "./components/TrainTab.svelte";
 
   let tab = storedTab();
   let theme = storedTheme();
+  let providers = [];
+  let provider = "";
   let mode = "click";
   let showHelp = false;
   let sessionStart = Date.now();
@@ -134,6 +136,42 @@ import TrainTab from "./components/TrainTab.svelte";
     } catch (_) {
       /* server restarting */
     }
+  }
+
+  function storedProvider() {
+    try {
+      return localStorage.getItem("captcha.labeler.provider") || "";
+    } catch (_) {
+      return "";
+    }
+  }
+
+  async function applyProvider(name) {
+    provider = name;
+    setProvider(name);
+    try {
+      localStorage.setItem("captcha.labeler.provider", name);
+    } catch (_) {
+      /* storage unavailable */
+    }
+    try {
+      const state = await api("/api/state");
+      providers = state.providers || providers;
+      mode = state.mode;
+      verifyEnabled = Boolean(state.verify);
+    } catch (_) {
+      /* server restarting */
+    }
+    reviewEntries = [];
+    reviewIndex = 0;
+    prediction = null;
+    predictionLoading = false;
+    predictionError = "";
+    current = null;
+    points = [];
+    await refreshStats();
+    await loadNext();
+    if (tab === "review") await loadReview();
   }
 
   function setTab(next) {
@@ -376,10 +414,12 @@ import TrainTab from "./components/TrainTab.svelte";
   onMount(async () => {
     applyTheme(theme);
     const state = await api("/api/state");
-    mode = state.mode;
-    verifyEnabled = Boolean(state.verify);
-    await refreshStats();
-    await loadNext();
+    providers = state.providers || [];
+    const saved = storedProvider();
+    const chosen = providers.some((item) => item.provider === saved)
+      ? saved
+      : state.provider || (providers[0] && providers[0].provider) || "";
+    await applyProvider(chosen);
     statsTimer = setInterval(refreshStats, 2000);
   });
 
@@ -394,6 +434,8 @@ import TrainTab from "./components/TrainTab.svelte";
   {stats}
   {tab}
   {theme}
+  {providers}
+  {provider}
   paused={Boolean(stats.paused)}
   cooldown={stats.cooldown || 0}
   session={{ count: sessionCount, perMinute: sessionPerMinute }}
@@ -401,6 +443,9 @@ import TrainTab from "./components/TrainTab.svelte";
   on:theme={(event) => setTheme(event.detail)}
   on:toggleFetch={toggleFetch}
   on:help={() => (showHelp = true)}
+  on:provider={(event) => {
+    void applyProvider(event.detail);
+  }}
 />
 
 <main>

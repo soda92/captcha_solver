@@ -7,6 +7,7 @@ import json
 import math
 import shutil
 import threading
+from dataclasses import dataclass
 from pathlib import Path
 
 from flask import Flask, Response, jsonify, request, send_from_directory
@@ -37,6 +38,19 @@ from .store import (
 )
 
 
+@dataclass
+class LabelerContext:
+    """One provider's inbox, sample store and gateway fetcher."""
+
+    provider: str
+    mode: str
+    inbox: Path
+    sample_root: Path
+    fetcher: Fetcher | None = None
+    prefetch: int = 4
+    paused: bool = False
+
+
 def stats(samples_root: Path, provider: str, inbox: Path, fetcher, prefetch: int) -> dict:
     entries = load_index(samples_root, provider)
     default_kind = "text" if provider == "vone" else "click"
@@ -63,7 +77,6 @@ def stats(samples_root: Path, provider: str, inbox: Path, fetcher, prefetch: int
     }
 
 
-
 def create_app(
     *,
     inbox: Path,
@@ -74,12 +87,38 @@ def create_app(
     fetcher: Fetcher | None = None,
     prefetch: int = 4,
 ):
+    """Back-compatible single-provider app factory (used by tests)."""
+    return create_site(
+        [
+            LabelerContext(
+                provider=provider,
+                mode=mode,
+                inbox=inbox,
+                sample_root=sample_root,
+                fetcher=fetcher,
+                prefetch=prefetch,
+            )
+        ],
+        webui,
+    )
+
+
+def create_site(contexts: list[LabelerContext], webui: Path):
+    """Serve several providers from one app; select with ``?provider=``."""
+    if not contexts:
+        raise ValueError("at least one provider context is required")
+    by_name: dict[str, LabelerContext] = {}
+    for context in contexts:
+        if context.provider in by_name:
+            raise ValueError(f"duplicate provider {context.provider}")
+        by_name[context.provider] = context
+    default_context = contexts[0]
+
     app = Flask(__name__)
     app.json.ensure_ascii = False
     work_lock = threading.Lock()
     prediction_lock = threading.Lock()
-    predictions: dict[str, dict] = {}
-    fetch_state = {"paused": False}
+    predictions: dict[tuple[str, str], dict] = {}
     webui_root = webui.resolve()
 
     def fail(status: int, message: str):
@@ -87,7 +126,33 @@ def create_app(
         response.status_code = status
         return response
 
+    def current_context(payload: dict | None = None) -> LabelerContext:
+        name = request.args.get("provider", "")
+        if not name and payload:
+            name = str(payload.get("provider", ""))
+        return by_name.get(name) or default_context
+
+    def describe(context: LabelerContext) -> dict:
+        return {
+            "provider": context.provider,
+            "mode": context.mode,
+            "pattern": "click" if context.mode == "click" else "text",
+            "remaining": len(inbox_images(context.inbox)),
+            "verify": bool(
+                context.fetcher is not None
+                and hasattr(context.fetcher, "verify_code")
+            ),
+            "paused": context.paused,
+        }
+
+    def cooldown(context: LabelerContext) -> int:
+        if context.fetcher is None:
+            return 0
+        return max(0, math.ceil(context.fetcher.retry_after()))
+
     def label_action(kind: str, payload: dict):
+        context = current_context(payload)
+        inbox = context.inbox
         name = str(payload.get("name", ""))
         if not name or "/" in name or "\\" in name or name.startswith("."):
             return fail(400, "invalid file name")
@@ -107,8 +172,8 @@ def create_app(
                 if not isinstance(points, list) or not 1 <= len(points) <= 10:
                     return fail(400, "expected 1..10 points")
                 saved = save_sample(
-                    sample_root=sample_root,
-                    provider=provider,
+                    sample_root=context.sample_root,
+                    provider=context.provider,
                     image_path=image_path,
                     gateway=gateway,
                     kind="click",
@@ -118,14 +183,16 @@ def create_app(
             else:
                 code = str(payload.get("code", ""))
                 if payload.get("verify"):
+                    fetcher = context.fetcher
                     if fetcher is None or not hasattr(fetcher, "verify_code"):
                         return fail(400, "live verification is not enabled")
                     record = fetch_records(inbox).get(name, {})
                     cgid = record.get("cgid") or ""
-                    if not cgid and fetcher.last_image != name:
+                    if not cgid and getattr(fetcher, "last_image", "") != name:
                         return fail(
                             409,
-                            "this image predates verification support; fetch it again",
+                            "this image predates verification support; "
+                            "fetch it again",
                         )
                     result = fetcher.verify_code(code, cgid or None)
                     if not result["accepted"]:
@@ -136,8 +203,8 @@ def create_app(
                         )
                     verified = True
                 saved = save_sample(
-                    sample_root=sample_root,
-                    provider=provider,
+                    sample_root=context.sample_root,
+                    provider=context.provider,
                     image_path=image_path,
                     gateway=gateway,
                     kind="text",
@@ -156,8 +223,9 @@ def create_app(
         )
 
     def review_action(kind: str, payload: dict):
+        context = current_context(payload)
         sha = str(payload.get("sha", ""))
-        entries = load_index(sample_root, provider)
+        entries = load_index(context.sample_root, context.provider)
         entry = next((e for e in entries if str(e.get("image_sha256")) == sha), None)
         if not entry or not entry.get("_file"):
             return fail(404, "sample not found")
@@ -168,41 +236,44 @@ def create_app(
             else:
                 data = source.read_bytes()
                 suffix = image_suffix(data) or source.suffix.lstrip(".") or "png"
-                target = inbox / f"relabel-{sha[:12]}.{suffix}"
+                target = context.inbox / f"relabel-{sha[:12]}.{suffix}"
                 shutil.move(str(source), str(target))
-            rewrite_index(sample_root, provider, sha)
+            rewrite_index(context.sample_root, context.provider, sha)
         except OSError as exc:
             return fail(500, str(exc))
-        return jsonify({"ok": True, "remaining": len(inbox_images(inbox))})
+        return jsonify(
+            {"ok": True, "remaining": len(inbox_images(context.inbox))}
+        )
 
     @app.get("/api/state")
     def api_state():
-        return jsonify(
-            {
-                "mode": mode,
-                "pattern": "click" if mode == "click" else "text",
-                "remaining": len(inbox_images(inbox)),
-                "verify": bool(fetcher is not None and hasattr(fetcher, "verify_code")),
-                "provider": provider,
-                "paused": fetch_state["paused"],
-                "cooldown": max(0, math.ceil(fetcher.retry_after())) if fetcher else 0,
-            }
-        )
+        context = current_context()
+        data = describe(context)
+        data["cooldown"] = cooldown(context)
+        data["providers"] = [describe(item) for item in contexts]
+        return jsonify(data)
 
     @app.get("/api/stats")
     def api_stats():
-        payload = stats(sample_root, provider, inbox, fetcher, prefetch)
-        payload["paused"] = fetch_state["paused"]
-        payload["cooldown"] = (
-            max(0, math.ceil(fetcher.retry_after())) if fetcher else 0
+        context = current_context()
+        payload = stats(
+            context.sample_root,
+            context.provider,
+            context.inbox,
+            context.fetcher,
+            context.prefetch,
         )
+        payload["paused"] = context.paused
+        payload["cooldown"] = cooldown(context)
+        payload["provider"] = context.provider
         return jsonify(payload)
 
     @app.post("/api/fetch")
     def api_fetch():
         payload = request.get_json(silent=True) or {}
-        fetch_state["paused"] = bool(payload.get("paused"))
-        return jsonify({"paused": fetch_state["paused"]})
+        context = current_context(payload)
+        context.paused = bool(payload.get("paused"))
+        return jsonify({"paused": context.paused, "provider": context.provider})
 
     @app.post("/api/train")
     def api_train():
@@ -218,7 +289,9 @@ def create_app(
         if not 1 <= steps <= 40000 or not 1 <= batch <= 128:
             return fail(400, "steps must be 1..40000 and batch 1..128")
         if not training_job.start(mode, steps, batch):
-            return fail(409, "training already running, or the model to fine-tune is missing")
+            return fail(
+                409, "training already running, or the model to fine-tune is missing"
+            )
         return jsonify({"started": True, "mode": mode, "steps": steps, "batch": batch})
 
     @app.get("/api/train/status")
@@ -239,16 +312,18 @@ def create_app(
 
     @app.get("/api/labeled/list")
     def api_labeled_list():
+        context = current_context()
         entries = [
             {k: v for k, v in entry.items() if not k.startswith("_")}
-            for entry in load_index(sample_root, provider)
+            for entry in load_index(context.sample_root, context.provider)
         ]
         return jsonify({"entries": entries})
 
     @app.get("/api/labeled/image")
     def api_labeled_image():
+        context = current_context()
         sha = request.args.get("sha", "")
-        entries = load_index(sample_root, provider)
+        entries = load_index(context.sample_root, context.provider)
         entry = next((e for e in entries if str(e.get("image_sha256")) == sha), None)
         if not entry or not entry.get("_file"):
             return fail(404, "sample not found")
@@ -258,13 +333,12 @@ def create_app(
 
     @app.get("/api/next")
     def api_next():
+        context = current_context()
+        inbox = context.inbox
+        fetcher = context.fetcher
         images = inbox_images(inbox)
         retry_after = 0.0
-        if (
-            len(images) < prefetch
-            and fetcher is not None
-            and not fetch_state["paused"]
-        ):
+        if len(images) < context.prefetch and fetcher is not None and not context.paused:
             retry_after = fetcher.retry_after()
             if retry_after <= 0:
                 if fetcher.daily_allowed():
@@ -272,9 +346,7 @@ def create_app(
                         fetcher.fetch()
                     except Exception as exc:  # noqa: BLE001 - gateway/network
                         app.logger.warning("fetch failed: %s", exc)
-                        retry_after = 60
-                        if fetcher is not None:
-                            retry_after = max(60, math.ceil(fetcher.retry_after()))
+                        retry_after = max(60, math.ceil(fetcher.retry_after()))
                         return jsonify(
                             {
                                 "remaining": 0,
@@ -290,7 +362,7 @@ def create_app(
                 {
                     "remaining": 0,
                     "retry_after": math.ceil(retry_after),
-                    "paused": fetch_state["paused"],
+                    "paused": context.paused,
                 }
             )
         path = images[0]
@@ -301,7 +373,11 @@ def create_app(
         except Exception as exc:  # noqa: BLE001 - corrupt fetch
             path.rename(path.with_suffix(path.suffix + ".bad"))
             return fail(500, f"cannot read {path.name}: {exc}")
-        suffix = "jpeg" if path.suffix.lower() in (".jpg", ".jpeg") else path.suffix.lstrip(".")
+        suffix = (
+            "jpeg"
+            if path.suffix.lower() in (".jpg", ".jpeg")
+            else path.suffix.lstrip(".")
+        )
         record = fetch_records(inbox).get(path.name, {})
         verifiable = bool(
             fetcher is not None
@@ -334,55 +410,60 @@ def create_app(
     @app.post("/api/labeled/delete")
     def api_delete():
         payload = request.get_json(silent=True) or {}
-        predictions.pop(str(payload.get("sha", "")), None)
+        context = current_context(payload)
+        predictions.pop((context.provider, str(payload.get("sha", ""))), None)
         return review_action("delete", payload)
 
     @app.post("/api/labeled/relabel")
     def api_relabel():
         payload = request.get_json(silent=True) or {}
-        predictions.pop(str(payload.get("sha", "")), None)
+        context = current_context(payload)
+        predictions.pop((context.provider, str(payload.get("sha", ""))), None)
         return review_action("relabel", payload)
 
     @app.post("/api/labeled/correct")
     def api_correct():
         payload = request.get_json(silent=True) or {}
+        context = current_context(payload)
         sha = str(payload.get("sha", ""))
         label = sanitize_code(str(payload.get("label", "")))
         if not sha or not label:
             return fail(400, "sha and label are required")
-        entries = load_index(sample_root, provider)
-        entry = next(
-            (e for e in entries if str(e.get("image_sha256")) == sha), None
-        )
+        entries = load_index(context.sample_root, context.provider)
+        entry = next((e for e in entries if str(e.get("image_sha256")) == sha), None)
         if not entry:
             return fail(404, "sample not found")
         if entry.get("verified"):
             return fail(409, "verified samples keep their label")
         try:
-            updated = update_label(sample_root, provider, sha, label)
+            updated = update_label(context.sample_root, context.provider, sha, label)
         except OSError as exc:
             return fail(500, str(exc))
         if updated is None:
             return fail(404, "sample not found in index")
-        predictions.pop(sha, None)
+        predictions.pop((context.provider, sha), None)
         return jsonify({"ok": True, "label": label})
 
     @app.post("/api/labeled/predict")
     def api_predict():
         payload = request.get_json(silent=True) or {}
+        context = current_context(payload)
         sha = str(payload.get("sha", ""))
         if not sha:
             return fail(400, "sha is required")
+        key = (context.provider, sha)
         with prediction_lock:
-            if sha in predictions:
-                return jsonify(predictions[sha])
-            entries = load_index(sample_root, provider)
+            if key in predictions:
+                return jsonify(predictions[key])
+            entries = load_index(context.sample_root, context.provider)
             entry = next(
                 (e for e in entries if str(e.get("image_sha256")) == sha), None
             )
             if not entry or not entry.get("_file"):
                 return fail(404, "sample not found")
-            kind = entry.get("kind") or ("text" if provider == "vone" else "click")
+            kind = entry.get("kind") or (
+                "text" if context.provider == "vone" else "click"
+            )
             try:
                 if kind == "text":
                     prediction = predict_text_sample(
@@ -398,15 +479,22 @@ def create_app(
                 return fail(503, str(exc))
             except Exception as exc:  # noqa: BLE001 - solver boundary
                 return fail(500, str(exc))
-            predictions[sha] = prediction
+            predictions[key] = prediction
             return jsonify(prediction)
 
     @app.post("/api/eval")
     def api_eval():
+        context = current_context()
         if not work_lock.acquire(blocking=False):
             return fail(409, "another evaluation/calibration is running")
         try:
-            return jsonify({"output": run_evaluation(sample_root, provider)})
+            return jsonify(
+                {
+                    "output": run_evaluation(
+                        context.sample_root, context.provider
+                    )
+                }
+            )
         except Exception as exc:  # noqa: BLE001 - CLI boundary
             return fail(500, str(exc))
         finally:
@@ -414,10 +502,11 @@ def create_app(
 
     @app.post("/api/calibrate")
     def api_calibrate():
+        context = current_context()
         if not work_lock.acquire(blocking=False):
             return fail(409, "another evaluation/calibration is running")
         try:
-            return jsonify(calibrate(sample_root, provider))
+            return jsonify(calibrate(context.sample_root, context.provider))
         except Exception as exc:  # noqa: BLE001 - CLI boundary
             return fail(500, str(exc))
         finally:
@@ -441,5 +530,3 @@ def create_app(
         return send_from_directory(webui, "index.html")
 
     return app
-
-

@@ -229,7 +229,9 @@ with the PHIS/EasyConnect captures in `raw_captchas/`/`test_images/` — differe
 font, alphabet and colour scheme.
 
 Collect more through the labeler in text mode (anonymous VONE `/vone/login/gid`,
-legacy TLS, 10 s interval + 0–2 s jitter, three-image buffer, daily cap):
+legacy TLS, 10 s interval + 0–2 s jitter, three-image buffer, daily cap). One
+process can serve both stores with a provider selector in the header
+(`--account atrust=... --account vone=...`):
 
 ```bash
 uv run --extra click python -m clickcaptcha.labeler \

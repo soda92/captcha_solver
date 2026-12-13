@@ -1,5 +1,13 @@
+let activeProvider = "";
+
+export function setProvider(name) {
+  activeProvider = name || "";
+}
+
 export async function api(path, body) {
-  const response = await fetch(path, body === undefined ? {} : {
+  const url = new URL(path, window.location.origin);
+  if (activeProvider) url.searchParams.set("provider", activeProvider);
+  const response = await fetch(url.toString(), body === undefined ? {} : {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),

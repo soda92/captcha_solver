@@ -5,13 +5,19 @@ images anonymously, lets you label them (click points or text), verifies text
 answers against the gateway, and runs training/evaluation in the browser.
 
 ```bash
+# one provider
 uv run --extra click python -m clickcaptcha.labeler --profile <name> --open
+
+# several providers in one site (recommended)
 uv run --extra click python -m clickcaptcha.labeler \
-  --provider vone --profile <vone-profile> --mode text --open
+  --account atrust=玉桥VPN-1 --account vone=大红门Vone-AI6 --port 8765 --open
 ```
 
 `--provider vone` selects text mode automatically; `--provider atrust`
-(click) is the default. See `docs/vone-captcha.md` for the VONE profile.
+(click) is the default. With `--account PROVIDER=PROFILE` (repeatable) one
+process serves every provider, and the header gets a provider selector. APIs
+take `?provider=<name>` and fetching/pausing is per provider. See
+`docs/vone-captcha.md` for the VONE profile.
 
 ## Modules
 

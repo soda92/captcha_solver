@@ -16,7 +16,23 @@ from .config import (
     load_profile,
 )
 from .fetch import make_fetcher
-from .web import create_app
+from .web import LabelerContext, create_site
+
+
+def _accounts(args, parser) -> list[tuple[str, str | None]]:
+    accounts: list[tuple[str, str | None]] = []
+    for item in args.account:
+        if "=" not in item:
+            parser.error("--account must be PROVIDER=PROFILE (or PROVIDER=)")
+        provider, profile = item.split("=", 1)
+        provider = provider.strip().lower()
+        if not provider:
+            parser.error("--account provider is empty")
+        accounts.append((provider, profile.strip() or None))
+    if accounts:
+        return accounts
+    provider = args.provider.strip().lower() or "atrust"
+    return [(provider, args.profile)]
 
 
 def main(argv=None) -> int:
@@ -24,6 +40,14 @@ def main(argv=None) -> int:
     parser.add_argument("--inbox", type=Path)
     parser.add_argument("--samples", type=Path, default=default_samples())
     parser.add_argument("--provider", default="atrust")
+    parser.add_argument(
+        "--account",
+        action="append",
+        default=[],
+        metavar="PROVIDER=PROFILE",
+        help="serve another provider/profile (repeatable); e.g. "
+        "--account atrust=玉桥VPN-1 --account vone=大红门Vone-AI6",
+    )
     parser.add_argument(
         "--mode",
         choices=["auto", "click", "text"],
@@ -41,7 +65,7 @@ def main(argv=None) -> int:
         "--fetch-interval",
         type=float,
         default=None,
-        help="minimum seconds between fetches (default: 10 aTrust, 10 vone)",
+        help="minimum seconds between fetches (default: 10)",
     )
     parser.add_argument(
         "--fetch-jitter",
@@ -77,62 +101,86 @@ def main(argv=None) -> int:
             file=sys.stderr,
         )
         return 1
-    provider = args.provider.strip().lower() or "atrust"
-    mode = args.mode
-    if mode == "auto":
-        mode = "text" if provider == "vone" else "click"
-    inbox = args.inbox or default_inbox(provider)
-    args.inbox = inbox
-    if not inbox.is_dir():
+
+    accounts = _accounts(args, parser)
+    multi = len(accounts) > 1
+    if multi and args.inbox:
+        print("labeler: --inbox only applies to a single account", file=sys.stderr)
+        return 1
+    if multi and args.gateway:
+        print(
+            "labeler: with several accounts, use --account PROVIDER=PROFILE "
+            "(not --gateway)",
+            file=sys.stderr,
+        )
+        return 1
+
+    contexts: list[LabelerContext] = []
+    for provider, profile in accounts:
+        mode = args.mode
+        if mode == "auto":
+            mode = "text" if provider == "vone" else "click"
+        inbox = args.inbox or default_inbox(provider)
         inbox.mkdir(parents=True, exist_ok=True)
-
-    fetch_interval = (
-        args.fetch_interval
-        if args.fetch_interval is not None
-        else (10.0 if provider == "vone" else 10.0)
-    )
-    fetch_jitter = (
-        args.fetch_jitter
-        if args.fetch_jitter is not None
-        else (2.0 if provider == "vone" else 3.0)
-    )
-    fetcher = None
-    if not args.no_fetch:
-        gateway = args.gateway
-        verify: object = False if args.insecure else (args.ca_file or True)
-        if not gateway and args.profile:
-            gateway, profile_verify = load_profile(args.profile, app_config_dir())
-            if not args.insecure and not args.ca_file:
-                verify = profile_verify
-        if gateway:
-            fetcher = make_fetcher(
-                provider,
-                gateway=gateway,
-                verify=verify,
+        interval = (
+            args.fetch_interval
+            if args.fetch_interval is not None
+            else 10.0
+        )
+        jitter = (
+            args.fetch_jitter
+            if args.fetch_jitter is not None
+            else (2.0 if provider == "vone" else 3.0)
+        )
+        prefetch = (
+            args.prefetch
+            if args.prefetch is not None
+            else (3 if provider == "vone" else 4)
+        )
+        fetcher = None
+        if not args.no_fetch:
+            gateway = args.gateway
+            verify: object = False if args.insecure else (args.ca_file or True)
+            if not gateway and profile:
+                gateway, profile_verify = load_profile(profile, app_config_dir())
+                if not args.insecure and not args.ca_file:
+                    verify = profile_verify
+            if gateway:
+                fetcher = make_fetcher(
+                    provider,
+                    gateway=gateway,
+                    verify=verify,
+                    inbox=inbox,
+                    interval=interval,
+                    jitter=jitter,
+                    max_per_day=args.max_per_day,
+                    logf=lambda message, name=provider: print(
+                        f"labeler[{name}]: {message}", file=sys.stderr
+                    ),
+                )
+            else:
+                print(
+                    f"labeler[{provider}]: no profile/gateway, existing images only",
+                    file=sys.stderr,
+                )
+        contexts.append(
+            LabelerContext(
+                provider=provider,
+                mode=mode,
                 inbox=inbox,
-                interval=fetch_interval,
-                jitter=fetch_jitter,
-                max_per_day=args.max_per_day,
-                logf=lambda message: print(f"labeler: {message}", file=sys.stderr),
+                sample_root=args.samples,
+                fetcher=fetcher,
+                prefetch=max(1, prefetch),
             )
-        else:
-            print(
-                "labeler: no --profile/--gateway, existing images only",
-                file=sys.stderr,
-            )
+        )
 
-    prefetch = args.prefetch if args.prefetch is not None else (3 if provider == "vone" else 4)
-    app = create_app(
-        inbox=args.inbox,
-        sample_root=args.samples,
-        provider=provider,
-        mode=mode,
-        webui=args.webui_dir,
-        fetcher=fetcher,
-        prefetch=max(1, prefetch),
-    )
+    app = create_site(contexts, args.webui_dir)
     url = f"http://127.0.0.1:{args.port}/"
-    print(f"labeler: {len(inbox_images(args.inbox))} image(s) in {args.inbox}")
+    for context in contexts:
+        print(
+            f"labeler: {context.provider}: {len(inbox_images(context.inbox))} "
+            f"image(s) in {context.inbox} ({context.mode})"
+        )
     print(f"labeler: {url} (Ctrl+C to stop)")
     if args.open:
         webbrowser.open(url)

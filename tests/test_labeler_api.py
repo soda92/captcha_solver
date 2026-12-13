@@ -277,6 +277,61 @@ class LabelerAPITest(unittest.TestCase):
         self.assertEqual(data["text"], "ABAA")
         self.assertEqual(data["distance"], 1)
 
+    def test_multi_provider_site_scopes_requests(self):
+        from clickcaptcha.labeler import LabelerContext, create_site
+
+        vone_inbox = self.root / "vone-inbox"
+        vone_inbox.mkdir()
+        Image.new("RGB", (200, 60), "white").save(vone_inbox / "v.png")
+        app = create_site(
+            [
+                LabelerContext(
+                    provider="atrust",
+                    mode="click",
+                    inbox=self.inbox,
+                    sample_root=self.samples,
+                ),
+                LabelerContext(
+                    provider="vone",
+                    mode="text",
+                    inbox=vone_inbox,
+                    sample_root=self.samples,
+                ),
+            ],
+            self.webui,
+        )
+        client = app.test_client()
+
+        state = client.get("/api/state").get_json()
+        self.assertEqual(
+            [item["provider"] for item in state["providers"]], ["atrust", "vone"]
+        )
+        self.assertEqual(state["provider"], "atrust")
+        self.assertEqual(client.get("/api/state?provider=vone").get_json()["mode"], "text")
+
+        self.assertEqual(
+            client.get("/api/next?provider=vone").get_json()["name"], "v.png"
+        )
+        self.assertEqual(
+            client.get("/api/next?provider=atrust").get_json()["name"], "one.jpg"
+        )
+
+        saved = client.post(
+            "/api/text?provider=vone", json={"name": "v.png", "code": "ABCD"}
+        )
+        self.assertEqual(saved.status_code, 200)
+        self.assertEqual(
+            len(client.get("/api/labeled/list?provider=vone").get_json()["entries"]), 1
+        )
+        self.assertEqual(
+            len(client.get("/api/labeled/list?provider=atrust").get_json()["entries"]),
+            0,
+        )
+
+        client.post("/api/fetch?provider=vone", json={"paused": True})
+        self.assertTrue(client.get("/api/state?provider=vone").get_json()["paused"])
+        self.assertFalse(client.get("/api/state?provider=atrust").get_json()["paused"])
+
     def test_unknown_api_is_json_404_and_spa_falls_back(self):
         response = self.client.get("/api/nope")
         self.assertEqual(response.status_code, 404)

@@ -4,6 +4,8 @@
   export let stats = {};
   export let tab = "label";
   export let theme = "dark";
+  export let providers = [];
+  export let provider = "";
   export let paused = false;
   export let cooldown = 0;
   export let session = { count: 0, perMinute: 0 };
@@ -24,6 +26,20 @@
 
 <header>
   <h1>CAPTCHA labeler</h1>
+  {#if providers.length > 1}
+    <select
+      id="provider"
+      name="provider"
+      class="theme"
+      value={provider}
+      title="Provider"
+      on:change={(event) => dispatch("provider", event.target.value)}
+    >
+      {#each providers as item}
+        <option value={item.provider}>{item.provider} · {item.mode}</option>
+      {/each}
+    </select>
+  {/if}
   <span class="stats">
     queue {stats.queue} · labeled {stats.labeled_click} click/{stats.labeled_text} text ·
     {fetchText} · {stats.interval}s · prefetch {stats.prefetch}{calibrationText}

@@ -35,8 +35,13 @@ The CAPTCHA image is anonymous: `GET https://<gateway>:1443/vone/login/gid`
 (legacy TLS 1.0, proxy bypass, `DEFAULT@SECLEVEL=0`). The labeler drives it:
 
 ```bash
+# VONE alone
 uv run --extra click python -m clickcaptcha.labeler \
   --provider vone --profile 大红门Vone-AI6 --mode text --open
+
+# VONE + aTrust in one site (provider selector in the header)
+uv run --extra click python -m clickcaptcha.labeler \
+  --account atrust=玉桥VPN-1 --account vone=大红门Vone-AI6 --port 8765 --open
 ```
 
 - 10 s interval + 0–2 s jitter, a three-image buffer and a persisted daily cap.
