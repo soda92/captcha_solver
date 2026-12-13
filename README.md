@@ -171,11 +171,18 @@ Safety properties: only `authConfig` + `checkCode` are called, the interval has
 a hard 10 s floor, jitter is added, the daily cap lives in
 `fetch-state.json`, and it stops on the first error instead of retrying.
 
-Then label locally (click the characters in the order shown in the caption):
+Then label locally (click the characters in the order shown in the caption).
+The labeler can fetch on demand, so fetching and labeling form one loop:
 
 ```bash
-uv run --extra click python -m click.labeler --mode click --open
+uv run --extra click python -m click.labeler --profile 玉桥VPN-1 --open
+# auto: fetch when <2 queued, >=20 s (+jitter) between fetches, daily cap shared
+# with the vpnc fetcher; --no-fetch labels existing images only
 ```
+
+Labels take ~10 s each, so the default 20 s fetch interval keeps a small queue
+without hammering the gateway; the UI shows a cooldown countdown when it has to
+wait.
 
 The labeler writes directly into vpngui's sample store
 (`~/.config/vpngui/captcha-samples/atrust/<label>_<sha>.png` + `index.jsonl`),

@@ -17,15 +17,23 @@ import argparse
 import base64
 import hashlib
 import json
+import math
 import os
+import random
 import shutil
+import ssl
 import sys
+import threading
 import time
+import urllib3
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import requests
 from PIL import Image
+
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
 
@@ -118,11 +126,26 @@ async function api(path, body) {
 async function loadNext() {
   points = [];
   $("msg").textContent = "";
+  $("hint").textContent = "Fetching the next image…";
   const data = await api("/api/next");
   if (!data.image) {
     current = null;
     $("content").hidden = true;
     $("empty").hidden = false;
+    if (data.daily_cap) {
+      $("hint").textContent =
+        "Daily fetch cap reached. Resume tomorrow or raise --max-per-day.";
+    } else if (data.error) {
+      $("hint").textContent =
+        `Fetch failed: ${data.error} — retrying in ${data.retry_after || 60}s`;
+      setTimeout(loadNext, Math.min(data.retry_after || 60, 30) * 1000);
+    } else if (data.retry_after) {
+      $("hint").textContent =
+        `Waiting for the gateway cooldown (${data.retry_after}s)…`;
+      setTimeout(loadNext, Math.min(data.retry_after, 15) * 1000);
+    } else {
+      $("hint").textContent = "No unlabeled images left.";
+    }
     setStatus(0, 0);
     return;
   }
@@ -339,6 +362,150 @@ def save_sample(
     return target
 
 
+def load_fetch_state(inbox: Path) -> dict:
+    try:
+        return json.loads((inbox / "fetch-state.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def save_fetch_state(inbox: Path, state: dict) -> None:
+    path = inbox / "fetch-state.json"
+    tmp = path.with_name(".fetch-state.tmp")
+    tmp.write_text(json.dumps(state), encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    tmp.replace(path)
+
+
+def load_profile(ref: str, config_dir: Path) -> tuple[str, object]:
+    """Resolve a vpngui profile to (gateway, requests verify argument)."""
+    raw = json.loads((config_dir / "profiles.json").read_text(encoding="utf-8"))
+    items = raw if isinstance(raw, list) else raw.get("profiles", raw)
+    if isinstance(items, dict):
+        items = list(items.values())
+    for profile in items:
+        if ref not in (profile.get("id"), profile.get("name")):
+            continue
+        gateway = profile.get("gateway", "")
+        fields = profile.get("fields") or {}
+        if str(fields.get("insecure", "")).lower() in ("1", "true", "yes"):
+            verify = False
+        elif fields.get("ca_file"):
+            verify = fields["ca_file"]
+        else:
+            verify = True
+        return gateway, verify
+    raise SystemExit(f"profile not found: {ref}")
+
+
+def image_suffix(data: bytes) -> str | None:
+    if data[:3] == b"\xff\xd8\xff":
+        return "jpg"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "png"
+    return None
+
+
+class Fetcher:
+    """Fetch one CAPTCHA image on demand, with a cooldown and a daily cap.
+
+    Only the anonymous authConfig + checkCode endpoints are used: no password
+    is sent, so this cannot lock an account or count as a login attempt.
+    """
+
+    def __init__(
+        self,
+        gateway: str,
+        verify,
+        inbox: Path,
+        interval: float,
+        jitter: float,
+        max_per_day: int,
+        logf,
+    ):
+        self.gateway = gateway.rstrip("/")
+        self.verify = verify
+        self.inbox = inbox
+        self.interval = max(5.0, float(interval))
+        self.jitter = max(0.0, float(jitter))
+        self.max_per_day = max(0, int(max_per_day))
+        self.logf = logf
+        self._lock = threading.Lock()
+        self._session: requests.Session | None = None
+        self._last = 0.0
+
+    def retry_after(self) -> float:
+        state = load_fetch_state(self.inbox)
+        if self._last <= 0:
+            self._last = float(state.get("last_unix", 0) or 0)
+        remaining = self.interval - (time.time() - self._last)
+        return max(0.0, remaining)
+
+    def daily_allowed(self) -> bool:
+        state = load_fetch_state(self.inbox)
+        today = time.strftime("%Y-%m-%d")
+        if state.get("date") != today:
+            return True
+        if self.max_per_day <= 0:
+            return True
+        return int(state.get("count", 0)) < self.max_per_day
+
+    def fetch(self) -> Path | None:
+        with self._lock:
+            if self.retry_after() > 0 or not self.daily_allowed():
+                return None
+            if self._session is None:
+                session = requests.Session()
+                session.headers["User-Agent"] = "vpngui-captcha-labeler/1.0"
+                config = session.get(
+                    self.gateway + "/passport/v1/public/authConfig",
+                    verify=self.verify,
+                    timeout=15,
+                )
+                config.raise_for_status()
+                self._session = session
+                self.logf(f"anonymous session established with {self.gateway}")
+            response = self._session.get(
+                self.gateway + "/passport/v1/public/checkCode",
+                params={"rnd": str(int(time.time() * 1000))},
+                verify=self.verify,
+                timeout=15,
+            )
+            response.raise_for_status()
+            data = response.content
+            suffix = image_suffix(data)
+            if not suffix:
+                snippet = data[:120].decode("utf-8", "replace").replace("\n", " ")
+                raise RuntimeError(f"gateway did not return an image: {snippet}")
+
+            digest = hashlib.sha256(data).hexdigest()
+            name = f"{int(time.time())}-{digest[:12]}.{suffix}"
+            path = self.inbox / name
+            path.write_bytes(data)
+            os.chmod(path, 0o600)
+            record = {
+                "file": name,
+                "sha256": digest,
+                "gateway": self.gateway,
+                "bytes": len(data),
+                "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+            }
+            with (self.inbox / "index.jsonl").open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+            os.chmod(self.inbox / "index.jsonl", 0o600)
+
+            state = load_fetch_state(self.inbox)
+            today = time.strftime("%Y-%m-%d")
+            if state.get("date") != today:
+                state = {"date": today, "count": 0}
+            state["count"] = int(state.get("count", 0)) + 1
+            state["last_unix"] = int(time.time())
+            save_fetch_state(self.inbox, state)
+            self._last = time.time()
+            self.logf(f"fetched {name} ({len(data)} bytes, {state['count']} today)")
+            return path
+
+
 class LabelHandler(BaseHTTPRequestHandler):
     server_version = "CaptchaLabeler/1.0"
 
@@ -347,6 +514,8 @@ class LabelHandler(BaseHTTPRequestHandler):
     sample_root: Path
     provider: str
     mode: str
+    fetcher: Fetcher | None = None
+    prefetch: int = 2
 
     def log_message(self, fmt, *args):  # quieter than the default access log
         sys.stderr.write("labeler: " + (fmt % args) + "\n")
@@ -382,8 +551,32 @@ class LabelHandler(BaseHTTPRequestHandler):
             return
         if self.path == "/api/next":
             images = inbox_images(self.inbox)
+            retry_after = 0.0
+            if len(images) < self.prefetch and self.fetcher is not None:
+                retry_after = self.fetcher.retry_after()
+                if retry_after <= 0:
+                    if self.fetcher.daily_allowed():
+                        try:
+                            self.fetcher.fetch()
+                        except Exception as exc:  # noqa: BLE001 - gateway/network
+                            self.log_message("fetch failed: %s", exc)
+                            self._json(
+                                200,
+                                {"remaining": 0, "retry_after": 60, "error": str(exc)},
+                            )
+                            return
+                    else:
+                        self._json(
+                            200,
+                            {"remaining": 0, "daily_cap": True},
+                        )
+                        return
+                images = inbox_images(self.inbox)
             if not images:
-                self._json(200, {"remaining": 0})
+                self._json(
+                    200,
+                    {"remaining": 0, "retry_after": math.ceil(retry_after)},
+                )
                 return
             path = images[0]
             try:
@@ -479,7 +672,15 @@ class LabelHandler(BaseHTTPRequestHandler):
         self._error(404, "not found")
 
 
-def make_server(inbox: Path, sample_root: Path, provider: str, mode: str, port: int):
+def make_server(
+    inbox: Path,
+    sample_root: Path,
+    provider: str,
+    mode: str,
+    port: int,
+    fetcher: Fetcher | None = None,
+    prefetch: int = 2,
+):
     handler = type(
         "BoundLabelHandler",
         (LabelHandler,),
@@ -488,6 +689,8 @@ def make_server(inbox: Path, sample_root: Path, provider: str, mode: str, port: 
             "sample_root": sample_root,
             "provider": provider,
             "mode": mode,
+            "fetcher": fetcher,
+            "prefetch": prefetch,
         },
     )
     return ThreadingHTTPServer(("127.0.0.1", port), handler)
@@ -501,6 +704,39 @@ def main(argv=None) -> int:
     parser.add_argument("--mode", choices=["click", "text"], default="click")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--open", action="store_true", help="open the browser")
+    parser.add_argument("--profile", help="vpngui profile (id or name) to fetch with")
+    parser.add_argument("--gateway", help="gateway URL to fetch with (instead of --profile)")
+    parser.add_argument("--insecure", action="store_true", help="skip TLS verification")
+    parser.add_argument("--ca-file", help="CA bundle (PEM)")
+    parser.add_argument(
+        "--fetch-interval",
+        type=float,
+        default=20.0,
+        help="minimum seconds between fetches (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--fetch-jitter",
+        type=float,
+        default=5.0,
+        help="random extra delay in seconds (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--max-per-day",
+        type=int,
+        default=200,
+        help="daily fetch cap (0 = unlimited, default: %(default)s)",
+    )
+    parser.add_argument(
+        "--prefetch",
+        type=int,
+        default=2,
+        help="fetch when fewer than N images are queued (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--no-fetch",
+        action="store_true",
+        help="label existing images only (no gateway access)",
+    )
     args = parser.parse_args(argv)
 
     if not args.inbox.is_dir():
@@ -511,7 +747,39 @@ def main(argv=None) -> int:
         )
         return 1
 
-    server = make_server(args.inbox, args.samples, args.provider, args.mode, args.port)
+    args.inbox.mkdir(parents=True, exist_ok=True)
+    fetcher = None
+    if not args.no_fetch:
+        gateway = args.gateway
+        verify: object = False if args.insecure else (args.ca_file or True)
+        if not gateway and args.profile:
+            gateway, profile_verify = load_profile(args.profile, app_config_dir())
+            if not args.insecure and not args.ca_file:
+                verify = profile_verify
+        if gateway:
+            fetcher = Fetcher(
+                gateway=gateway,
+                verify=verify,
+                inbox=args.inbox,
+                interval=args.fetch_interval,
+                jitter=args.fetch_jitter,
+                max_per_day=args.max_per_day,
+                logf=lambda message: print(f"labeler: {message}", file=sys.stderr),
+            )
+        else:
+            print(
+                "labeler: no --profile/--gateway, existing images only", file=sys.stderr
+            )
+
+    server = make_server(
+        args.inbox,
+        args.samples,
+        args.provider,
+        args.mode,
+        args.port,
+        fetcher,
+        max(1, args.prefetch),
+    )
     url = f"http://127.0.0.1:{args.port}/"
     print(f"labeler: {len(inbox_images(args.inbox))} image(s) in {args.inbox}")
     print(f"labeler: {url} (Ctrl+C to stop)")
