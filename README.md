@@ -251,8 +251,10 @@ uv run --no-dev python -m clickcaptcha.trainer.train_vone --epochs 60
 ```
 
 It writes `clickcaptcha/models/vone.pth` plus metrics JSON, and warns until the
-store has a few hundred samples. The current store only has the seven VONE
-samples collected earlier, so this is a pipeline check, not a usable model yet.
+store has a few hundred samples. With ~19 samples both the case-sensitive and
+`--case-insensitive` runs collapse (validation exact 0%, the decoder emits long
+garbage sequences), so this remains a pipeline check: label a few hundred VONE
+captchas before expecting a usable model.
 
 ## Training the click embedder and detector
 

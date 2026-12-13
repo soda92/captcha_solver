@@ -50,7 +50,8 @@ def decode(indices, idx_to_char) -> str:
 
 
 class VoneDataset(Dataset):
-    def __init__(self, entries: list[dict], charset: str):
+    def __init__(self, entries: list[dict], charset: str, case_insensitive: bool = False):
+        self.case_insensitive = case_insensitive
         self.util = ImgUtil()
         self.classes = ["-"] + list(charset)
         self.char_to_idx = {c: i for i, c in enumerate(self.classes)}
@@ -59,6 +60,8 @@ class VoneDataset(Dataset):
         skipped = 0
         for entry in entries:
             label = str(entry.get("label") or "")
+            if getattr(self, "case_insensitive", False):
+                label = label.upper()
             path = entry.get("_file")
             if not label or not path:
                 skipped += 1
@@ -138,6 +141,11 @@ def main(argv=None) -> int:
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--charset", default="", help="override alphabet (default: digits + letters)")
+    parser.add_argument(
+        "--case-insensitive",
+        action="store_true",
+        help="uppercase labels and use digits+A-Z (VONE is likely case-insensitive)",
+    )
     parser.add_argument("--val-fraction", type=float, default=0.2)
     parser.add_argument("--out", type=Path, default=DEFAULT_MODEL)
     parser.add_argument("--export", action="store_true", help="also export ONNX next to the checkpoint")
@@ -149,7 +157,10 @@ def main(argv=None) -> int:
     torch.manual_seed(args.seed)
     device = torch.device("cpu" if args.cpu or not torch.cuda.is_available() else "cuda")
 
-    charset = args.charset or default_charset()
+    if args.case_insensitive:
+        charset = args.charset or (string.digits + string.ascii_uppercase)
+    else:
+        charset = args.charset or default_charset()
     entries = load_vone_entries(args.samples, args.provider)
     if not entries:
         print(
@@ -167,8 +178,8 @@ def main(argv=None) -> int:
 
     random.Random(args.seed).shuffle(entries)
     val_count = max(1, int(len(entries) * args.val_fraction))
-    validation = VoneDataset(entries[:val_count], charset)
-    training = VoneDataset(entries[val_count:], charset)
+    validation = VoneDataset(entries[:val_count], charset, args.case_insensitive)
+    training = VoneDataset(entries[val_count:], charset, args.case_insensitive)
     print(
         f"training {len(training)} / validating {len(validation)} "
         f"(charset {len(training.classes)} classes, skipped {training.skipped + validation.skipped})",

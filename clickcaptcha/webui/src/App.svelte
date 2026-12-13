@@ -104,7 +104,7 @@ import TrainTab from "./components/TrainTab.svelte";
   }
 
   async function saveText(code, verify = false) {
-    if (!current) return;
+    if (!current) return false;
     try {
       const data = await api("/api/text", {
         name: current.name,
@@ -113,8 +113,10 @@ import TrainTab from "./components/TrainTab.svelte";
       });
       await loadNext();
       if (data.verified) message = "Verified against the gateway.";
+      return true;
     } catch (error) {
       message = String(error.message || error);
+      return false;
     }
   }
 

@@ -31,10 +31,10 @@
     onAddPoint([x, y]);
   }
 
-  function submitText() {
+  async function submitText() {
     if (!textCode.trim()) return;
-    onTextSave(textCode.trim(), canVerify && verifyChecked);
-    textCode = "";
+    const saved = await onTextSave(textCode.trim(), canVerify && verifyChecked);
+    if (saved !== false) textCode = "";
   }
 </script>
 
@@ -65,7 +65,18 @@
     </div>
   {:else}
     <div class="toolbar">
-      <input type="text" bind:value={textCode} placeholder="captcha code" autocomplete="off" />
+      <input
+        type="text"
+        bind:value={textCode}
+        placeholder="captcha code"
+        autocomplete="off"
+        on:keydown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            void submitText();
+          }
+        }}
+      />
       <button class="primary" on:click={submitText} disabled={!textCode.trim()}>Save</button>
       <button class="secondary" on:click={onSkip}>Skip</button>
       {#if canVerify}
