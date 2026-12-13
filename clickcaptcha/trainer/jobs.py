@@ -59,6 +59,7 @@ class TrainingJob:
                     str(batch),
                     "--arch",
                     "bilstm",
+                    "--case-insensitive",
                     "--img-width",
                     "200",
                     "--img-height",

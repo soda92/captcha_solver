@@ -206,7 +206,7 @@ def main(argv=None) -> int:
     parser.add_argument(
         "--case-insensitive",
         action="store_true",
-        help="uppercase labels and use digits+A-Z (VONE is likely case-insensitive)",
+        help="uppercase labels and use digits+A-Z (VONE accepts case-insensitive answers)",
     )
     parser.add_argument(
         "--init",

@@ -251,14 +251,17 @@ Train the CRNN with:
 uv run --no-dev python -m clickcaptcha.trainer.train_vone --epochs 60
 ```
 
-The gateway treats `0/O` and `1/l/I` as **distinct**, so training is
-case-sensitive over the 62-character alphabet (`0-9A-Za-z`); do not fold cases
-or ambiguous glyphs. The model is a conv stack + **BiLSTM** head on the native
-**200×60** image (no 32px squash). It writes `clickcaptcha/models/vone.pth` plus
-metrics JSON, reporting validation **character accuracy** and exact match.
-Validation exact stays near zero until the store has a few hundred samples;
-with ~180 case-insensitive samples the BiLSTM reached 74% val exact, so the
-case-sensitive target needs the 5k–10k samples in the design doc.
+VONE accepts CAPTCHA answers **case-insensitively**, so training uppercases
+labels and uses the 36-character alphabet `0-9A-Z` (`--case-insensitive`).
+It still treats `0/O` and `1/l/I` as **distinct**, so those remain separate
+classes (`l` folds to `L`, but `1` does not). The model is a conv stack +
+**BiLSTM** head on the native **200×60** image (no 32px squash). It writes
+`clickcaptcha/models/vone.pth` plus metrics JSON, reporting validation
+**character accuracy** and exact match.
+
+The 5k–10k figure in the design notes comes from the PHIS profile; VONE looks
+far easier. With ~180 case-insensitive samples the BiLSTM reached 74% val exact
+after 50 epochs, so a few hundred well-labeled samples may already be useful.
 
 ## Training the click embedder and detector
 
