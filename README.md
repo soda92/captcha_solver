@@ -220,6 +220,9 @@ VPNGUI_CAPTCHA_CLICK_SOLVER='exec:python3 /opt/captcha_solver/clickcaptcha/solve
 
 ## VONE text CAPTCHA solver
 
+See [docs/vone-captcha.md](docs/vone-captcha.md) for the full workflow
+(collection, live verification, training, inference and pilot results).
+
 VONE portals use a 200×60 serif text CAPTCHA (mixed case). Its samples live in
 `~/.config/vpngui/captcha-samples/vone/` (kind `text`) and are **never mixed**
 with the PHIS/EasyConnect captures in `raw_captchas/`/`test_images/` — different
@@ -339,7 +342,7 @@ release/build.py   embeds model.onnx into a single-file script
 raw_captchas/      unlabeled captures
 num_captchas/      labeled alphanumeric dataset
 test_images/       evaluation images (label = filename)
-docs/              design notes (click CAPTCHA)
+docs/              design notes (click + VONE CAPTCHA)
 ```
 
 ## Development

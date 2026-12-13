@@ -1,6 +1,8 @@
 # Click (graph) CAPTCHA design
 
 > Status: experimental template-matching baseline implemented in `clickcaptcha/`.
+> For the VONE text CAPTCHA see [vone-captcha.md](vone-captcha.md); the two
+> sample stores and models are separate and must not be mixed.
 
 aTrust gateways present a photo with several scattered Chinese characters and a
 caption at the bottom listing the characters to click, in order:
@@ -76,8 +78,9 @@ account. It enforces a 10 s floor, jitter and a persisted daily cap, and both
 fetchers refresh the sid every 60 s (re-authenticating once if the gateway
 still answers "会话无效") with a short backoff on failures. Then
 `python -m clickcaptcha.labeler --profile <name>` (captcha_solver, `--extra click`)
-presents the queue, fetches more on demand (20 s cooldown, shared daily cap) and
-writes the same store layout.
+presents the queue, fetches more on demand (10 s interval + jitter, shared daily
+cap) and writes the same store layout. The labeler can pause/resume fetching,
+keeps label drafts across a refresh, and offers Auto/Dark/Light themes.
 
 vpngui writes confirmed answers to
 `~/.config/vpngui/captcha-samples/atrust/` (rejected attempts are kept under

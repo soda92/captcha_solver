@@ -1,0 +1,135 @@
+# VONE text CAPTCHA
+
+> Status: labeler, live verification and a BiLSTM trainer are implemented
+> (`clickcaptcha/`); the model is a **pilot** until the sample store grows.
+> Last updated: 2026-12-13.
+
+VONE portals (金万维/TopSec) show a 200×60 PNG text CAPTCHA: four characters on
+a white background, one random foreground colour (red/blue/pink/magenta),
+thin strike-through lines, slight rotation/overlap.
+
+- **Charset**: digits + ASCII letters.
+- **Case**: the gateway accepts answers **case-insensitively** (`CLpy` = `clpy`).
+- **Ambiguous glyphs are distinct**: `0≠O`, `1≠l≠I`. Do not fold them; the
+  gateway does not. `l` still folds to `L` because of the case rule.
+- **Length**: 4 characters.
+
+Never mix VONE samples with the PHIS/EasyConnect captures
+(`raw_captchas/`, `test_images/`): different font, alphabet, colour and size.
+
+## Sample store
+
+```
+~/.config/vpngui/captcha-samples/vone/
+  <label>_<sha12>.png
+  index.jsonl
+```
+
+Each `index.jsonl` line records `provider`, `gateway`, `kind:"text"`, `label`,
+`image_sha256`, `width`/`height`, `captured_at`, `source`, and optionally
+`verified: true`. Legacy entries without `kind` count as text.
+
+## Collecting
+
+The CAPTCHA image is anonymous: `GET https://<gateway>:1443/vone/login/gid`
+(legacy TLS 1.0, proxy bypass, `DEFAULT@SECLEVEL=0`). The labeler drives it:
+
+```bash
+uv run --extra click python -m clickcaptcha.labeler \
+  --provider vone --profile 大红门Vone-AI6 --mode text --open
+```
+
+- 10 s interval + 0–2 s jitter, a three-image buffer and a persisted daily cap.
+- On fetch failures it backs off 30 → 60 → 120 → … up to 300 s and drops the
+  stale TLS session (`RemoteDisconnected` is usually IP throttling).
+- The header can pause/resume fetching and shows the next-fetch countdown.
+
+Text mode keys: `Enter` saves, `S` skips, `?` shows help. Typed codes and
+clicked points are drafted per image in `localStorage`, so a refresh keeps them.
+
+## Live verification
+
+The gateway validates the CAPTCHA **before** the credentials, so no real
+account is needed:
+
+1. `POST /vone/login/auth_param` (same session as the image's `cgid`).
+2. `POST /vone/login/user_pswd` with `U=captcha-verify`, a dummy password and
+   `Gid=<answer>`.
+
+- `Ret=-40018` / `验证码输入错误` → the CAPTCHA is wrong.
+- Any other authentication error → the CAPTCHA was **accepted** (the account
+  does not exist).
+
+Each fetch stores its `cgid` in the inbox index, so any buffered image can be
+verified later in a fresh legacy-TLS session. With the labeler's
+"Verify with gateway" checkbox, rejected answers stay on screen for correction;
+accepted ones are saved with `verified: true`. Verified labels are locked in
+Review.
+
+**Caution**: every check is a login attempt. A burst of wrong answers can get
+the IP throttled (the gateway closes connections), so verify only samples you
+care about. The dummy account never creates a session or tunnel.
+
+## Training
+
+```bash
+uv run --no-dev python -m clickcaptcha.trainer.train_vone \
+  --epochs 400 --batch 16 --case-insensitive \
+  --img-width 200 --img-height 60 --arch bilstm \
+  --init model_phis.pth        # optional: conv/BN warm start
+```
+
+- **Native 200×60** input. The old 100×32 / 32px-high squash lost thin lines
+  and rotation detail.
+- **BiLSTM head** (`CRNNBiLSTM`). The linear-only `CRNN` frequently collapsed
+  to blank/fixed output under CTC at this data size.
+- **Case-insensitive**: labels are uppercased; 37 output classes
+  (blank + `0-9A-Z`). `0≠O`, `1≠l` still hold.
+- `--augment` adds rotation/scale/contrast. It is optional; the successful
+  pilot ran without it.
+- The best checkpoint is chosen by **validation character accuracy**, not exact
+  match — exact stays at 0 early, which previously caused the epoch-1/all-blank
+  model to be saved.
+- The checkpoint records `state_dict`, `charset`, `classes`, `arch`,
+  `img_width`, `img_height` and `metrics`. `--export` writes ONNX with the same
+  input shape.
+
+### Pilot results (2026-12-13)
+
+The store had ~180 samples at the time (186 later, 172 verified):
+
+| run | val char | val exact |
+| :--- | :--- | :--- |
+| BiLSTM, 200×60, case-insensitive, 50 epochs | 93% | 74% |
+| BiLSTM, 200×60, 36 classes, 400 epochs, no init | ~80% | 43–49% |
+| same + `--init model_phis.pth`, stopped at epoch 65 | 91% | 69% |
+
+These are pilot numbers on a 20 % validation split; the model is not yet good
+enough for unattended login. More labels are the main lever. The 5k–10k figure
+in the vpngui design notes was inherited from the PHIS profile and is **not** a
+VONE requirement — a few hundred well-labeled, verified samples may be enough.
+
+## Inference
+
+`clickcaptcha/labeler/evaluation.py:predict_text_sample` loads the checkpoint
+(cached by file mtime), preprocesses with the recorded image size, runs the
+model, CTC-decodes, and compares case-insensitively with the stored label. The
+labeler's Review tab shows the model's reading and can replace an **unverified**
+label with it.
+
+## Gotchas / decisions
+
+- Use the **native 200×60** image, not 100×32.
+- Keep `0/O` and `1/l/I` as separate classes even though humans mix them up.
+- Case-insensitive answers, but the *training* labels are uppercased.
+- Don't reuse PHIS samples, thresholds or dataset-size targets blindly.
+- Live verification is polite but each check is a login attempt.
+
+## Next steps
+
+1. Keep collecting and verifying (the labeler is the bottleneck).
+2. Retrain with `--init`, then measure val exact again.
+3. Wire the checkpoint (with charset/image-size sidecar) into the vpngui/vpnc
+   solver hooks and add a retry budget.
+4. Measure live acceptance with the dummy-account verification trick.
+5. Package for the Windows PAS worker (ONNX + onnxruntime or a Python sidecar).
