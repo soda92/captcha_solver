@@ -43,15 +43,18 @@ def _components(mask: np.ndarray, min_px: int = 3) -> list[list[int]]:
     return boxes
 
 
+#: aTrust captions use a bottom strip of roughly 17% of the image height.
+CAPTION_BAND_RATIO = 0.17
+CAPTION_BAND_MIN_PX = 32
+#: Observed gateways always ask for three characters, left to right.
+REQUESTED_GLYPHS = 3
+
+
 def caption_start(gray: np.ndarray) -> int:
-    """First row of the bottom bright caption strip."""
-    bright = (gray > 200).mean(axis=1)
-    start = len(bright)
-    for y in range(len(bright) - 1, -1, -1):
-        if bright[y] < 0.5:
-            break
-        start = y
-    return start
+    """First row of the bottom caption strip."""
+    height = len(gray)
+    band = max(CAPTION_BAND_MIN_PX, int(round(height * CAPTION_BAND_RATIO)))
+    return max(0, height - band)
 
 
 def _is_quote(box: list[int]) -> bool:
@@ -88,24 +91,23 @@ def _group(parts: list[list[int]]) -> list[list[int]]:
 
 
 def caption_templates(gray: np.ndarray, start: int) -> tuple[np.ndarray, list[list[int]]]:
-    """Return the caption area and the quoted glyph boxes, left to right."""
+    """Return the caption area and the requested glyph boxes, left to right.
+
+    The caption reads "Click in order \"A\" \"B\" \"C\"" (or the Chinese
+    equivalent). Instruction words are either narrower than a CJK glyph or merge
+    into wide groups, so glyph-sized components in the caption are, from the
+    right, exactly the requested characters in click order.
+    """
     caption = gray[start:]
     mask = caption < 140
-    boxes = _components(mask)
-    quotes = [b for b in boxes if _is_quote(b)]
-    body = [b for b in boxes if not _is_quote(b) and b[4] >= 8]
-    glyphs = []
-    for box in _group(body):
+    groups = []
+    for box in _group(_components(mask)):
         width = box[2] - box[0] + 1
         height = box[3] - box[1] + 1
-        if not (11 <= width <= 26 and 11 <= height <= 24 and box[4] >= 35):
-            continue
-        middle = (box[0] + box[2]) / 2
-        left = any(2 <= middle - q[2] <= 14 for q in quotes)
-        right = any(2 <= q[0] - middle <= 14 for q in quotes)
-        if left and right:
-            glyphs.append(box)
-    glyphs.sort(key=lambda b: b[0])
+        if 11 <= width <= 26 and 11 <= height <= 24 and box[4] >= 35:
+            groups.append(box)
+    groups.sort(key=lambda b: b[0])
+    glyphs = groups[-REQUESTED_GLYPHS:]
     return caption, glyphs
 
 

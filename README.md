@@ -150,7 +150,7 @@ uv run --extra click python -m clickcaptcha.solver captcha.jpeg
 uv run --extra click python -m clickcaptcha.solver --min-confidence 0.45 captcha.jpeg
 ```
 
-It parses the caption (quoted glyphs between quote marks), then matches each
+It parses the caption (the three trailing quoted glyphs), then matches each
 caption glyph against the photo with rotation/scale search. On the two captured
 samples it is 3/3 and 2/3 points within 15 px; the miss is a glyph clipped by the
 image border. Treat it as a starting point, not production quality.
@@ -224,6 +224,9 @@ VPNGUI_CAPTCHA_CLICK_SOLVER='exec:python3 /opt/captcha_solver/clickcaptcha/solve
 solver/            CRNN, ONNX runtime, preprocessing, standalone entry point
 trainer/           train / export / evaluate (+ math variants), CLI in __main__
 labeling_tool/     PySide labeling GUI (__main__ entry point)
+clickcaptcha/      click-CAPTCHA tools: solver, evaluator, labeler package
+  labeler/         config / store / fetch / evaluation / web / cli modules
+  webui/           Vite + Svelte labeling UI (build with pnpm)
 release/build.py   embeds model.onnx into a single-file script
 raw_captchas/      unlabeled captures
 num_captchas/      labeled alphanumeric dataset

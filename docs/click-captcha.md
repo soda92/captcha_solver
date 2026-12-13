@@ -28,10 +28,12 @@ of points, not a string.
 
 ## Baseline pipeline
 
-1. **Caption parsing.** The caption is high-contrast black text on white. Find
-   the strip (bottom rows), crop it, and OCR it with Tesseract (`eng+chi_sim`)
-   or a dedicated small recogniser. Extract the quoted glyphs (regex on the
-   quotes works even if the Chinese OCR is imperfect) and their bounding boxes.
+1. **Caption parsing.** The caption is high-contrast black text on white. The
+   observed gateways ask for exactly three characters, rendered as the three
+   trailing glyph-sized components in the bottom strip (instruction text is
+   either narrower or merges into a wide group). A future version can OCR the
+   instruction with Tesseract (`eng+chi_sim`) to lift the three-glyph
+   assumption.
 2. **Scene glyph detection.** Threshold on brightness/saturation (glyphs are
    light and outlined) and/or run edge detection; connected components with
    size/aspect filtering gives candidate glyph boxes. Merge stroke fragments
