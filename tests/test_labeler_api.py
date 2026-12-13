@@ -277,6 +277,93 @@ class LabelerAPITest(unittest.TestCase):
         self.assertEqual(data["text"], "ABAA")
         self.assertEqual(data["distance"], 1)
 
+    def test_text_save_records_model_suggestion(self):
+        app = create_app(
+            inbox=self.inbox,
+            sample_root=self.samples,
+            provider="vone",
+            mode="text",
+            webui=self.webui,
+            fetcher=None,
+            prefetch=4,
+        )
+        client = app.test_client()
+        prediction = {
+            "text": "AB12",
+            "exact": True,
+            "distance": 0,
+            "confidence": -0.1,
+            "margin": 1.0,
+        }
+        with patch(
+            "clickcaptcha.labeler.web.predict_text_sample",
+            return_value=prediction,
+        ):
+            response = client.post(
+                "/api/text",
+                json={"name": "one.jpg", "code": "AB12", "used_suggestion": True},
+            )
+        self.assertEqual(response.status_code, 200)
+        entry = load_index(self.samples, "vone")[0]
+        self.assertEqual(entry["suggestion"], "AB12")
+        self.assertTrue(entry["suggestion_exact"])
+        self.assertTrue(entry["assisted"])
+
+    def test_history_reports_predictions(self):
+        save_sample(
+            sample_root=self.samples,
+            provider="vone",
+            image_path=self.image,
+            gateway="g",
+            kind="text",
+            code="ABCD",
+            extra={
+                "suggestion": "ABCD",
+                "suggestion_exact": True,
+                "suggestion_distance": 0,
+                "suggestion_confidence": -0.1,
+                "suggestion_margin": 1.0,
+                "assisted": True,
+            },
+        )
+        second = self.inbox / "two.jpg"
+        Image.new("RGB", (200, 60), "white").save(second, format="JPEG")
+        save_sample(
+            sample_root=self.samples,
+            provider="vone",
+            image_path=second,
+            gateway="g",
+            kind="text",
+            code="AB12",
+        )
+        app = create_app(
+            inbox=self.inbox,
+            sample_root=self.samples,
+            provider="vone",
+            mode="text",
+            webui=self.webui,
+            fetcher=None,
+            prefetch=4,
+        )
+        client = app.test_client()
+        prediction = {
+            "text": "AB12",
+            "exact": True,
+            "distance": 0,
+            "confidence": -0.2,
+            "margin": 0.5,
+        }
+        with patch(
+            "clickcaptcha.labeler.web.predict_text_sample",
+            return_value=prediction,
+        ):
+            data = client.get("/api/history").get_json()
+        self.assertEqual(data["total_text"], 2)
+        self.assertEqual(data["scored"], 2)
+        self.assertEqual(data["metrics"]["exact"], 1.0)
+        self.assertEqual(data["metrics"]["unassisted_rows"], 1)
+        self.assertEqual(data["metrics"]["unassisted_exact"], 1.0)
+
     def test_next_text_includes_model_suggestion(self):
         app = create_app(
             inbox=self.inbox,

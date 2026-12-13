@@ -22,6 +22,7 @@
   let textCode = "";
   let verifyChecked = false;
   let currentName = "";
+  let usedSuggestion = false;
   $: canVerify = verifyEnabled && Boolean(current && current.verifiable);
   $: suggestion =
     current && current.suggestion && current.suggestion.text
@@ -63,6 +64,7 @@
 
   $: if (current && current.name !== currentName) {
     currentName = current.name;
+    usedSuggestion = false;
     textCode = loadTextDraft(current.name);
     if (mode === "text") {
       tick().then(() => inputEl?.focus());
@@ -87,6 +89,7 @@
 
   async function useSuggestion() {
     if (!suggestion) return;
+    usedSuggestion = true;
     textCode = suggestion.text;
     await tick();
     if (inputEl) {
@@ -97,7 +100,11 @@
 
   async function submitText() {
     if (!textCode.trim()) return;
-    const saved = await onTextSave(textCode.trim(), canVerify && verifyChecked);
+    const saved = await onTextSave(
+      textCode.trim(),
+      canVerify && verifyChecked,
+      usedSuggestion,
+    );
     if (saved !== false) textCode = "";
   }
 </script>

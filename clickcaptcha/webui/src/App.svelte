@@ -3,12 +3,13 @@
 
   import EvaluateTab from "./components/EvaluateTab.svelte";
   import Header from "./components/Header.svelte";
+  import HistoryTab from "./components/HistoryTab.svelte";
   import LabelTab from "./components/LabelTab.svelte";
   import ReviewTab from "./components/ReviewTab.svelte";
 import TrainTab from "./components/TrainTab.svelte";
   import { api, setProvider } from "./lib/api.js";
 
-  const TABS = ["label", "review", "train", "eval"];
+  const TABS = ["label", "review", "history", "train", "eval"];
 
   function storedTab() {
     try {
@@ -250,13 +251,14 @@ import TrainTab from "./components/TrainTab.svelte";
     }
   }
 
-  async function saveText(code, verify = false) {
+  async function saveText(code, verify = false, usedSuggestion = false) {
     if (!current) return false;
     try {
       const data = await api("/api/text", {
         name: current.name,
         code,
         verify,
+        used_suggestion: usedSuggestion,
       });
       bumpSession();
       await loadNext();
@@ -481,6 +483,8 @@ import TrainTab from "./components/TrainTab.svelte";
       onRelabel={() => reviewAction("relabel")}
       onCorrect={correctLabel}
     />
+  {:else if tab === "history"}
+    <HistoryTab {provider} />
   {:else if tab === "train"}
     <TrainTab />
   {:else if tab === "eval"}

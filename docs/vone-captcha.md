@@ -135,9 +135,15 @@ VONE requirement — a few hundred well-labeled, verified samples may be enough.
 
 `clickcaptcha/labeler/evaluation.py:predict_text_sample` loads the checkpoint
 (cached by file mtime), preprocesses with the recorded image size, runs the
-model, CTC-decodes, and compares case-insensitively with the stored label. The
+model, beam-decodes, and compares case-insensitively with the stored label. The
 labeler's Review tab shows the model's reading and can replace an **unverified**
 label with it.
+
+The labeler also records the model's suggestion when you save a text label and
+serves a **History** tab: the latest N samples, exact / character accuracy,
+confidence buckets, and an `assisted` flag for labels that started from the
+suggestion. Older samples are scored on demand (cached), so the measured
+precision reflects the current model.
 
 ## Gotchas / decisions
 

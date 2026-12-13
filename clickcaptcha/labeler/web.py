@@ -119,7 +119,18 @@ def create_site(contexts: list[LabelerContext], webui: Path):
     work_lock = threading.Lock()
     prediction_lock = threading.Lock()
     predictions: dict[tuple[str, str], dict] = {}
+    history_cache: dict[tuple[str, str, str], dict] = {}
+    history_model_key: list[object] = [None]
+    history_lock = threading.Lock()
     webui_root = webui.resolve()
+
+    def text_model_key():
+        path = Path(__file__).resolve().parents[1] / "models" / "vone.pth"
+        try:
+            stat = path.stat()
+            return (stat.st_mtime, stat.st_size)
+        except OSError:
+            return None
 
     def fail(status: int, message: str):
         response = jsonify({"error": message})
@@ -202,6 +213,22 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                             + (result["message"] or f"Ret={result['ret']}"),
                         )
                     verified = True
+                extra: dict = {}
+                try:
+                    predicted = predict_text_sample(image_path, code)
+                    if predicted.get("text"):
+                        extra = {
+                            "suggestion": predicted["text"],
+                            "suggestion_exact": bool(predicted.get("exact")),
+                            "suggestion_distance": int(
+                                predicted.get("distance") or 0
+                            ),
+                            "suggestion_confidence": predicted.get("confidence"),
+                            "suggestion_margin": predicted.get("margin"),
+                            "assisted": bool(payload.get("used_suggestion")),
+                        }
+                except Exception:  # noqa: BLE001 - the model is optional
+                    extra = {}
                 saved = save_sample(
                     sample_root=context.sample_root,
                     provider=context.provider,
@@ -211,6 +238,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                     code=code,
                     mode="text",
                     verified=verified,
+                    extra=extra,
                 )
         except Exception as exc:  # noqa: BLE001 - storage boundary
             return fail(500, str(exc))
@@ -305,6 +333,134 @@ def create_site(contexts: list[LabelerContext], webui: Path):
             return jsonify(json.loads(path.read_text(encoding="utf-8")))
         except (OSError, ValueError):
             return jsonify({})
+
+    @app.get("/api/history")
+    def api_history():
+        context = current_context()
+        try:
+            limit = int(request.args.get("limit", 50))
+        except (TypeError, ValueError):
+            limit = 50
+        limit = max(1, min(limit, 500))
+        entries = load_index(context.sample_root, context.provider)
+        default_kind = "text" if context.provider == "vone" else "click"
+        text = [
+            entry
+            for entry in entries
+            if (entry.get("kind") or default_kind) == "text"
+            and entry.get("label")
+            and entry.get("_file")
+        ]
+        text.reverse()  # newest first
+        model_key = text_model_key()
+        with history_lock:
+            if history_model_key[0] != model_key:
+                history_cache.clear()
+                history_model_key[0] = model_key
+            rows = []
+            for entry in text:
+                if len(rows) >= limit:
+                    break
+                label = str(entry.get("label"))
+                sha = str(entry.get("image_sha256"))
+                if entry.get("suggestion") is not None:
+                    prediction = {
+                        "text": entry.get("suggestion"),
+                        "exact": bool(entry.get("suggestion_exact")),
+                        "distance": int(entry.get("suggestion_distance") or 0),
+                        "confidence": entry.get("suggestion_confidence"),
+                        "margin": entry.get("suggestion_margin"),
+                    }
+                else:
+                    key = (context.provider, sha, label)
+                    prediction = history_cache.get(key)
+                    if prediction is None:
+                        try:
+                            prediction = predict_text_sample(
+                                Path(entry["_file"]), label
+                            )
+                        except Exception:  # noqa: BLE001 - model optional
+                            prediction = None
+                        else:
+                            history_cache[key] = prediction
+                if prediction is None:
+                    continue
+                rows.append(
+                    {
+                        "sha256": sha,
+                        "label": label,
+                        "suggestion": prediction.get("text"),
+                        "exact": bool(prediction.get("exact")),
+                        "distance": int(prediction.get("distance") or 0),
+                        "confidence": prediction.get("confidence"),
+                        "margin": prediction.get("margin"),
+                        "captured_at": entry.get("captured_at"),
+                        "verified": bool(entry.get("verified")),
+                        "assisted": bool(entry.get("assisted")),
+                    }
+                )
+        total = len(rows)
+        exact_count = sum(1 for row in rows if row["exact"])
+        char_total = sum(len(row["label"]) for row in rows)
+        char_ok = sum(
+            max(0, len(row["label"]) - row["distance"]) for row in rows
+        )
+        unassisted = [row for row in rows if not row["assisted"]]
+        buckets = {
+            "high": {"rows": 0, "exact": 0},
+            "medium": {"rows": 0, "exact": 0},
+            "low": {"rows": 0, "exact": 0},
+        }
+        for row in rows:
+            confidence = row["confidence"]
+            bucket = (
+                "high"
+                if confidence is not None and confidence >= -0.45
+                else "medium"
+                if confidence is not None and confidence >= -0.7
+                else "low"
+            )
+            buckets[bucket]["rows"] += 1
+            buckets[bucket]["exact"] += int(row["exact"])
+        for bucket in buckets.values():
+            bucket["rate"] = (
+                round(bucket["exact"] / bucket["rows"], 4)
+                if bucket["rows"]
+                else None
+            )
+        metrics = {
+            "rows": total,
+            "exact": round(exact_count / total, 4) if total else None,
+            "char_accuracy": (
+                round(char_ok / char_total, 4) if char_total else None
+            ),
+            "mean_distance": (
+                round(sum(row["distance"] for row in rows) / total, 3)
+                if total
+                else None
+            ),
+            "unassisted_rows": len(unassisted),
+            "unassisted_exact": (
+                round(
+                    sum(1 for row in unassisted if row["exact"])
+                    / len(unassisted),
+                    4,
+                )
+                if unassisted
+                else None
+            ),
+            "buckets": buckets,
+        }
+        return jsonify(
+            {
+                "provider": context.provider,
+                "total_text": len(text),
+                "scored": total,
+                "limit": limit,
+                "metrics": metrics,
+                "entries": rows,
+            }
+        )
 
     @app.get("/api/calibration")
     def api_calibration():

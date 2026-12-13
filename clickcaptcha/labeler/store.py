@@ -134,6 +134,7 @@ def save_sample(
     code: str | None = None,
     mode: str = "click",
     verified: bool = False,
+    extra: dict | None = None,
 ) -> Path | None:
     """Store one labeled sample in the vpngui captchasamples layout."""
     image_path = Path(image_path)
@@ -170,6 +171,8 @@ def save_sample(
     }
     if verified:
         record["verified"] = True
+    if extra:
+        record.update(extra)
     if kind == "click":
         record["points"] = [[int(x), int(y)] for x, y in points or []]
     if target.exists():
