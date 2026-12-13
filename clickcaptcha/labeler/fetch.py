@@ -77,6 +77,10 @@ class BaseFetcher:
     def _on_fetch_failure(self) -> None:
         """Hook for subclasses; called before the error is re-raised."""
 
+    def _metadata(self) -> dict:
+        """Extra index fields for the fetched image (e.g. a bound cgid)."""
+        return {}
+
     def fetch(self) -> Path | None:
         with self._lock:
             if self.retry_after() > 0 or not self.daily_allowed():
@@ -115,6 +119,7 @@ class BaseFetcher:
                 "bytes": len(data),
                 "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
             }
+            record.update(self._metadata())
             with (self.inbox / "index.jsonl").open("a", encoding="utf-8") as handle:
                 handle.write(json.dumps(record, ensure_ascii=False) + "\n")
             os.chmod(self.inbox / "index.jsonl", 0o600)
@@ -240,6 +245,12 @@ class VoneFetcher(BaseFetcher):
             raise RuntimeError(f"gateway did not return an image: {snippet}")
         return data
 
+    def _metadata(self) -> dict:
+        cookie = ""
+        if self._session is not None:
+            cookie = self._session.cookies.get("cgid") or ""
+        return {"cgid": cookie} if cookie else {}
+
     @staticmethod
     def _parse_login_response(body: bytes) -> tuple[int, str]:
         text = body.decode("utf-8", "replace")
@@ -253,7 +264,16 @@ class VoneFetcher(BaseFetcher):
             return ret, message.group(1) if message else ""
         # (unreachable)
 
-    def verify_code(self, code: str) -> dict:
+    def _session_with_cgid(self, cgid: str):
+        session = self._session_factory()
+        session.trust_env = False
+        session.mount("https://", LegacyTLSAdapter())
+        session.headers["User-Agent"] = "vpngui-captcha-labeler/1.0"
+        host = self.gateway.split("://")[-1].split("/")[0].split(":")[0]
+        session.cookies.set("cgid", cgid, domain=host, path="/")
+        return session
+
+    def verify_code(self, code: str, cgid: str | None = None) -> dict:
         """Check a CAPTCHA answer against the live gateway.
 
         Uses a throwaway account: the gateway validates the CAPTCHA before the
@@ -262,11 +282,12 @@ class VoneFetcher(BaseFetcher):
         was accepted. Only valid for the most recently fetched image, because
         the session's cgid is bound to it.
         """
-        if self._session is None:
+        session = self._session_with_cgid(cgid) if cgid else self._session
+        if session is None:
             raise RuntimeError("no active VONE session; fetch an image first")
         gateway = self.gateway if "://" in self.gateway else "https://" + self.gateway
-        self._session.post(gateway + "/vone/login/auth_param", timeout=15, verify=False)
-        response = self._session.post(
+        session.post(gateway + "/vone/login/auth_param", timeout=15, verify=False)
+        response = session.post(
             gateway + "/vone/login/user_pswd",
             data={
                 "U": "captcha-verify",

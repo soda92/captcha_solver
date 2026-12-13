@@ -41,13 +41,13 @@ def main(argv=None) -> int:
         "--fetch-interval",
         type=float,
         default=None,
-        help="minimum seconds between fetches (default: 10 aTrust, 20 vone)",
+        help="minimum seconds between fetches (default: 10 aTrust, 10 vone)",
     )
     parser.add_argument(
         "--fetch-jitter",
         type=float,
         default=None,
-        help="random extra delay in seconds (default: 3 aTrust, 5 vone)",
+        help="random extra delay in seconds (default: 3 aTrust, 2 vone)",
     )
     parser.add_argument(
         "--max-per-day",
@@ -60,7 +60,7 @@ def main(argv=None) -> int:
         type=int,
         default=None,
         help="fetch when fewer than N images are queued "
-        "(default: 1 for vone so the displayed image matches the session, else 4)",
+        "(default: 3 vone (cgid-bound verification), else 4)",
     )
     parser.add_argument(
         "--no-fetch",
@@ -89,12 +89,12 @@ def main(argv=None) -> int:
     fetch_interval = (
         args.fetch_interval
         if args.fetch_interval is not None
-        else (20.0 if provider == "vone" else 10.0)
+        else (10.0 if provider == "vone" else 10.0)
     )
     fetch_jitter = (
         args.fetch_jitter
         if args.fetch_jitter is not None
-        else (5.0 if provider == "vone" else 3.0)
+        else (2.0 if provider == "vone" else 3.0)
     )
     fetcher = None
     if not args.no_fetch:
@@ -121,7 +121,7 @@ def main(argv=None) -> int:
                 file=sys.stderr,
             )
 
-    prefetch = args.prefetch if args.prefetch is not None else (1 if provider == "vone" else 4)
+    prefetch = args.prefetch if args.prefetch is not None else (3 if provider == "vone" else 4)
     app = create_app(
         inbox=args.inbox,
         sample_root=args.samples,

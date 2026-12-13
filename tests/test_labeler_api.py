@@ -130,7 +130,7 @@ class LabelerAPITest(unittest.TestCase):
             def daily_allowed(self):
                 return True
 
-            def verify_code(self, code):
+            def verify_code(self, code, cgid=None):
                 accepted = code == "CLpy"
                 return {
                     "accepted": accepted,

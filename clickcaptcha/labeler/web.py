@@ -11,7 +11,13 @@ from pathlib import Path
 from flask import Flask, Response, jsonify, request, send_from_directory
 from PIL import Image
 
-from .config import gateway_index, image_suffix, inbox_images, load_fetch_state
+from .config import (
+    fetch_records,
+    gateway_index,
+    image_suffix,
+    inbox_images,
+    load_fetch_state,
+)
 from .evaluation import (
     calibrate,
     load_calibration,
@@ -105,12 +111,14 @@ def create_app(
                 if payload.get("verify"):
                     if fetcher is None or not hasattr(fetcher, "verify_code"):
                         return fail(400, "live verification is not enabled")
-                    if fetcher.last_image != name:
+                    record = fetch_records(inbox).get(name, {})
+                    cgid = record.get("cgid") or ""
+                    if not cgid and fetcher.last_image != name:
                         return fail(
                             409,
-                            "this image is no longer the active challenge; verify while it is displayed",
+                            "this image predates verification support; fetch it again",
                         )
-                    result = fetcher.verify_code(code)
+                    result = fetcher.verify_code(code, cgid or None)
                     if not result["accepted"]:
                         return fail(
                             400,
@@ -254,10 +262,11 @@ def create_app(
             path.rename(path.with_suffix(path.suffix + ".bad"))
             return fail(500, f"cannot read {path.name}: {exc}")
         suffix = "jpeg" if path.suffix.lower() in (".jpg", ".jpeg") else path.suffix.lstrip(".")
+        record = fetch_records(inbox).get(path.name, {})
         verifiable = bool(
             fetcher is not None
             and hasattr(fetcher, "verify_code")
-            and getattr(fetcher, "last_image", "") == path.name
+            and (record.get("cgid") or getattr(fetcher, "last_image", "") == path.name)
         )
         return jsonify(
             {

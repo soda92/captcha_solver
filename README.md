@@ -226,7 +226,7 @@ with the PHIS/EasyConnect captures in `raw_captchas/`/`test_images/` — differe
 font, alphabet and colour scheme.
 
 Collect more through the labeler in text mode (anonymous VONE `/vone/login/gid`,
-legacy TLS, same 10 s floor/jitter/daily cap as the click fetcher):
+legacy TLS, 10 s interval + 0–2 s jitter, three-image buffer, daily cap):
 
 ```bash
 uv run --extra click python -m clickcaptcha.labeler \
@@ -237,9 +237,10 @@ Labels can be **verified live** with the "Verify with gateway" checkbox. The
 gateway validates the CAPTCHA before the credentials and returns
 `Ret=-40018 / 验证码输入错误` for a wrong answer, so verification uses a
 throwaway account: any other authentication error means the CAPTCHA was
-accepted. Verified samples get `verified: true` in `index.jsonl`. This only
-works while the image is the active challenge (the labeler fetches one at a
-time in VONE mode), and each check counts as a login attempt — use it sparingly.
+accepted. Verified samples get `verified: true` in `index.jsonl`. Each fetch
+stores its `cgid` cookie in the inbox index, so any buffered image can be
+verified (not just the newest one). Each check counts as a login attempt — use
+it sparingly.
 
 Verified live against `大红门Vone-AI6`: `CLpy` was accepted and stored,
 `AAAA` was rejected with `验证码输入错误`.

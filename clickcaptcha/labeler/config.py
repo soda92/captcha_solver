@@ -43,8 +43,8 @@ def inbox_images(inbox: Path) -> list[Path]:
     return sorted(images)
 
 
-def gateway_index(inbox: Path) -> dict[str, str]:
-    mapping: dict[str, str] = {}
+def fetch_records(inbox: Path) -> dict[str, dict]:
+    records: dict[str, dict] = {}
     try:
         with (inbox / "index.jsonl").open("r", encoding="utf-8") as handle:
             for line in handle:
@@ -53,10 +53,17 @@ def gateway_index(inbox: Path) -> dict[str, str]:
                 except json.JSONDecodeError:
                     continue
                 if record.get("file"):
-                    mapping[record["file"]] = record.get("gateway", "")
+                    records[record["file"]] = record
     except OSError:
         pass
-    return mapping
+    return records
+
+
+def gateway_index(inbox: Path) -> dict[str, str]:
+    return {
+        name: record.get("gateway", "")
+        for name, record in fetch_records(inbox).items()
+    }
 
 
 def load_fetch_state(inbox: Path) -> dict:

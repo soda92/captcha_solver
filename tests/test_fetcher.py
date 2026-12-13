@@ -104,6 +104,8 @@ class FakeVoneSession:
         self.login_response = login_response or b'{"Ret":-40010,"ErrMsg":"bad user"}'
         self.headers = {}
         self.trust_env = True
+        self.cookies = requests.cookies.RequestsCookieJar()
+        self.cookies.set("cgid", "TESTCGID", domain="114.242.85.194", path="/")
 
     def mount(self, *_args, **_kwargs):
         return None
@@ -141,6 +143,8 @@ class VoneFetcherTest(unittest.TestCase):
             self.assertTrue(path.is_file())
             self.assertFalse(session.trust_env)
             self.assertEqual(len(list(inbox.glob("*.png"))), 1)
+            record = json.loads((inbox / "index.jsonl").read_text().splitlines()[-1])
+            self.assertEqual(record["cgid"], "TESTCGID")
 
 
 class VoneVerificationTest(unittest.TestCase):
