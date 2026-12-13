@@ -5,11 +5,13 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import ssl
 import threading
 import time
 from pathlib import Path
 
 import requests
+import requests.adapters
 import urllib3
 
 from .config import image_suffix, load_fetch_state, save_fetch_state
@@ -22,12 +24,8 @@ SESSION_TTL = 60.0
 FAILURE_BACKOFF = 30.0
 
 
-class Fetcher:
-    """Fetch one CAPTCHA image on demand, with a cooldown and a daily cap.
-
-    Only the anonymous authConfig + checkCode endpoints are used: no password
-    is sent, so this cannot lock an account or count as a login attempt.
-    """
+class BaseFetcher:
+    """Shared pacing, daily cap and persistence; subclasses fetch bytes."""
 
     def __init__(
         self,
@@ -60,6 +58,64 @@ class Fetcher:
             self._last = float(state.get("last_unix", 0) or 0)
         remaining = self.interval - (time.time() - self._last)
         return max(0.0, remaining, self._backoff_until - time.time())
+
+    def daily_allowed(self) -> bool:
+        state = load_fetch_state(self.inbox)
+        today = time.strftime("%Y-%m-%d")
+        if state.get("date") != today:
+            return True
+        if self.max_per_day <= 0:
+            return True
+        return int(state.get("count", 0)) < self.max_per_day
+
+    def _fetch_image(self) -> bytes:
+        raise NotImplementedError
+
+    def fetch(self) -> Path | None:
+        with self._lock:
+            if self.retry_after() > 0 or not self.daily_allowed():
+                return None
+            try:
+                data = self._fetch_image()
+            except Exception:
+                self._backoff_until = time.time() + FAILURE_BACKOFF
+                raise
+            suffix = image_suffix(data)
+            if not suffix:
+                self._backoff_until = time.time() + FAILURE_BACKOFF
+                snippet = data[:120].decode("utf-8", "replace").replace("\n", " ")
+                raise RuntimeError(f"gateway did not return an image: {snippet}")
+
+            digest = hashlib.sha256(data).hexdigest()
+            name = f"{int(time.time())}-{digest[:12]}.{suffix}"
+            path = self.inbox / name
+            path.write_bytes(data)
+            os.chmod(path, 0o600)
+            record = {
+                "file": name,
+                "sha256": digest,
+                "gateway": self.gateway,
+                "bytes": len(data),
+                "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+            }
+            with (self.inbox / "index.jsonl").open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+            os.chmod(self.inbox / "index.jsonl", 0o600)
+
+            state = load_fetch_state(self.inbox)
+            today = time.strftime("%Y-%m-%d")
+            if state.get("date") != today:
+                state = {"date": today, "count": 0}
+            state["count"] = int(state.get("count", 0)) + 1
+            state["last_unix"] = int(time.time())
+            save_fetch_state(self.inbox, state)
+            self._last = time.time()
+            self.logf(f"fetched {name} ({len(data)} bytes, {state['count']} today)")
+            return path
+
+
+class AtrustFetcher(BaseFetcher):
+    """aTrust graph/check CAPTCHA via the anonymous authConfig + checkCode."""
 
     def _open_session(self) -> None:
         session = self._session_factory()
@@ -98,62 +154,74 @@ class Fetcher:
             return f"{payload.get('message', 'error')} (code {payload.get('code')})"
         return ""
 
-    def daily_allowed(self) -> bool:
-        state = load_fetch_state(self.inbox)
-        today = time.strftime("%Y-%m-%d")
-        if state.get("date") != today:
-            return True
-        if self.max_per_day <= 0:
-            return True
-        return int(state.get("count", 0)) < self.max_per_day
-
-    def fetch(self) -> Path | None:
-        with self._lock:
-            if self.retry_after() > 0 or not self.daily_allowed():
-                return None
-            self._ensure_session()
-            data = self._check_code()
-            suffix = image_suffix(data)
-            if not suffix:
-                # The sid can expire between the TTL check and this request.
-                self.logf("gateway rejected the session; re-authenticating")
-                self._ensure_session(force=True)
-                data = self._check_code()
-                suffix = image_suffix(data)
-            if not suffix:
-                self._backoff_until = time.time() + FAILURE_BACKOFF
-                reason = self._session_error(data)
-                snippet = data[:120].decode("utf-8", "replace").replace("\n", " ")
-                raise RuntimeError(
-                    f"gateway did not return an image: {reason or snippet}"
-                )
-            self._backoff_until = 0.0
-
-            digest = hashlib.sha256(data).hexdigest()
-            name = f"{int(time.time())}-{digest[:12]}.{suffix}"
-            path = self.inbox / name
-            path.write_bytes(data)
-            os.chmod(path, 0o600)
-            record = {
-                "file": name,
-                "sha256": digest,
-                "gateway": self.gateway,
-                "bytes": len(data),
-                "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-            }
-            with (self.inbox / "index.jsonl").open("a", encoding="utf-8") as handle:
-                handle.write(json.dumps(record, ensure_ascii=False) + "\n")
-            os.chmod(self.inbox / "index.jsonl", 0o600)
-
-            state = load_fetch_state(self.inbox)
-            today = time.strftime("%Y-%m-%d")
-            if state.get("date") != today:
-                state = {"date": today, "count": 0}
-            state["count"] = int(state.get("count", 0)) + 1
-            state["last_unix"] = int(time.time())
-            save_fetch_state(self.inbox, state)
-            self._last = time.time()
-            self.logf(f"fetched {name} ({len(data)} bytes, {state['count']} today)")
-            return path
+    def _fetch_image(self) -> bytes:
+        self._ensure_session()
+        data = self._check_code()
+        if image_suffix(data):
+            return data
+        self.logf("gateway rejected the session; re-authenticating")
+        self._ensure_session(force=True)
+        data = self._check_code()
+        if not image_suffix(data):
+            reason = self._session_error(data)
+            snippet = data[:120].decode("utf-8", "replace").replace("\n", " ")
+            raise RuntimeError(f"gateway did not return an image: {reason or snippet}")
+        return data
 
 
+class LegacyTLSAdapter(requests.adapters.HTTPAdapter):
+    """VONE gateways still negotiate TLS 1.0 with weak ciphers."""
+
+    def init_poolmanager(self, connections, maxsize, block=False, **kwargs):
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+        context.minimum_version = ssl.TLSVersion.TLSv1
+        context.set_ciphers("DEFAULT@SECLEVEL=0")
+        self.poolmanager = urllib3.PoolManager(
+            num_pools=connections,
+            maxsize=maxsize,
+            block=block,
+            ssl_context=context,
+            cert_reqs="CERT_NONE",
+            assert_hostname=False,
+            **kwargs,
+        )
+
+
+class VoneFetcher(BaseFetcher):
+    """TopSec VONE text CAPTCHA: anonymous /vone/login/gid, 200x60 PNG."""
+
+    def _open_session(self) -> None:
+        session = self._session_factory()
+        session.trust_env = False  # the legacy gateway is reachable directly
+        session.mount("https://", LegacyTLSAdapter())
+        session.headers["User-Agent"] = "vpngui-captcha-labeler/1.0"
+        self._session = session
+        self._session_at = time.time()
+
+    def _fetch_image(self) -> bytes:
+        if self._session is None:
+            self._open_session()
+        gateway = self.gateway
+        if "://" not in gateway:
+            gateway = "https://" + gateway
+        response = self._session.get(
+            gateway + "/vone/login/gid", timeout=15, verify=False
+        )
+        response.raise_for_status()
+        data = response.content
+        if not image_suffix(data):
+            snippet = data[:120].decode("utf-8", "replace").replace("\n", " ")
+            raise RuntimeError(f"gateway did not return an image: {snippet}")
+        return data
+
+
+#: Backwards-compatible name used by the aTrust tests/embedders.
+Fetcher = AtrustFetcher
+
+
+def make_fetcher(provider: str, *args, **kwargs) -> BaseFetcher:
+    if provider.strip().lower() == "vone":
+        return VoneFetcher(*args, **kwargs)
+    return AtrustFetcher(*args, **kwargs)

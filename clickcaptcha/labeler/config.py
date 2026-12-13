@@ -16,8 +16,8 @@ def app_config_dir() -> Path:
     return Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "vpngui"
 
 
-def default_inbox() -> Path:
-    return app_config_dir() / "captcha-inbox" / "atrust"
+def default_inbox(provider: str = "atrust") -> Path:
+    return app_config_dir() / "captcha-inbox" / (provider or "atrust")
 
 
 def default_samples() -> Path:

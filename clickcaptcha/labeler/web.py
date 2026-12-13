@@ -26,7 +26,7 @@ from .store import load_index, rewrite_index, save_sample
 def stats(samples_root: Path, provider: str, inbox: Path, fetcher, prefetch: int) -> dict:
     entries = load_index(samples_root, provider)
     click = sum(1 for e in entries if (e.get("kind") or "click") == "click")
-    text = sum(1 for e in entries if e.get("kind") == "text")
+    text = sum(1 for e in entries if (e.get("kind") or "text") == "text")
     state = load_fetch_state(inbox)
     calibration = load_calibration()
     return {
@@ -145,7 +145,7 @@ def create_app(
     def api_train():
         payload = request.get_json(silent=True) or {}
         mode = str(payload.get("mode", "synthetic"))
-        if mode not in ("synthetic", "finetune", "detector"):
+        if mode not in ("synthetic", "finetune", "detector", "vone"):
             return fail(400, "mode must be synthetic, finetune or detector")
         try:
             steps = int(payload.get("steps", 800) or 800)

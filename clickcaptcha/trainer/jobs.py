@@ -48,6 +48,18 @@ class TrainingJob:
                     "--out",
                     str(models / "embedder_ft.pt"),
                 ]
+            elif mode == "vone":
+                command = [
+                    sys.executable,
+                    "-m",
+                    "clickcaptcha.trainer.train_vone",
+                    "--epochs",
+                    str(steps),
+                    "--batch",
+                    str(batch),
+                    "--out",
+                    str(models / "vone.pth"),
+                ]
             elif mode == "detector":
                 command = [
                     sys.executable,

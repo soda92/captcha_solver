@@ -218,6 +218,31 @@ JSON already carries the `confidence` field their thresholds use:
 VPNGUI_CAPTCHA_CLICK_SOLVER='exec:python3 /opt/captcha_solver/clickcaptcha/solver.py'
 ```
 
+## VONE text CAPTCHA solver
+
+VONE portals use a 200×60 serif text CAPTCHA (mixed case). Its samples live in
+`~/.config/vpngui/captcha-samples/vone/` (kind `text`) and are **never mixed**
+with the PHIS/EasyConnect captures in `raw_captchas/`/`test_images/` — different
+font, alphabet and colour scheme.
+
+Collect more through the labeler in text mode (anonymous VONE `/vone/login/gid`,
+legacy TLS, same 10 s floor/jitter/daily cap as the click fetcher):
+
+```bash
+uv run --extra click python -m clickcaptcha.labeler \
+  --provider vone --profile 大红门Vone-AI6 --mode text --open
+```
+
+Train the CRNN (digits + ASCII letters; case-sensitive) with:
+
+```bash
+uv run --no-dev python -m clickcaptcha.trainer.train_vone --epochs 60
+```
+
+It writes `clickcaptcha/models/vone.pth` plus metrics JSON, and warns until the
+store has a few hundred samples. The current store only has the seven VONE
+samples collected earlier, so this is a pipeline check, not a usable model yet.
+
 ## Training the click embedder and detector
 
 The trainer learns glyph matching from synthetic caption/scene triplets (CJK
@@ -280,7 +305,7 @@ trainer/           train / export / evaluate (+ math variants), CLI in __main__
 labeling_tool/     PySide labeling GUI (__main__ entry point)
 clickcaptcha/      click-CAPTCHA tools: solver, evaluator, trainer, labeler
   labeler/         config / store / fetch / evaluation / web / cli modules
-  trainer/         synthetic triplets, embedder + detector CNNs, training/evaluation
+  trainer/         click embedder/detector + VONE text CRNN, training/evaluation
   embed_solver.py  end-to-end detector + embedding matching (experimental)
   webui/           Vite + Svelte labeling UI (build with pnpm)
 release/build.py   embeds model.onnx into a single-file script

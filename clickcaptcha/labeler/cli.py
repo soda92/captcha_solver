@@ -15,16 +15,21 @@ from .config import (
     inbox_images,
     load_profile,
 )
-from .fetch import Fetcher
+from .fetch import make_fetcher
 from .web import create_app
 
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--inbox", type=Path, default=default_inbox())
+    parser.add_argument("--inbox", type=Path)
     parser.add_argument("--samples", type=Path, default=default_samples())
     parser.add_argument("--provider", default="atrust")
-    parser.add_argument("--mode", choices=["click", "text"], default="click")
+    parser.add_argument(
+        "--mode",
+        choices=["auto", "click", "text"],
+        default="auto",
+        help="labeling mode; auto = text for vone, click otherwise",
+    )
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--open", action="store_true", help="open the browser")
     parser.add_argument("--webui-dir", type=Path, default=default_webui())
@@ -71,8 +76,14 @@ def main(argv=None) -> int:
             file=sys.stderr,
         )
         return 1
-    if not args.inbox.is_dir():
-        args.inbox.mkdir(parents=True, exist_ok=True)
+    provider = args.provider.strip().lower() or "atrust"
+    mode = args.mode
+    if mode == "auto":
+        mode = "text" if provider == "vone" else "click"
+    inbox = args.inbox or default_inbox(provider)
+    args.inbox = inbox
+    if not inbox.is_dir():
+        inbox.mkdir(parents=True, exist_ok=True)
 
     fetcher = None
     if not args.no_fetch:
@@ -83,10 +94,11 @@ def main(argv=None) -> int:
             if not args.insecure and not args.ca_file:
                 verify = profile_verify
         if gateway:
-            fetcher = Fetcher(
+            fetcher = make_fetcher(
+                provider,
                 gateway=gateway,
                 verify=verify,
-                inbox=args.inbox,
+                inbox=inbox,
                 interval=args.fetch_interval,
                 jitter=args.fetch_jitter,
                 max_per_day=args.max_per_day,
@@ -101,8 +113,8 @@ def main(argv=None) -> int:
     app = create_app(
         inbox=args.inbox,
         sample_root=args.samples,
-        provider=args.provider,
-        mode=args.mode,
+        provider=provider,
+        mode=mode,
         webui=args.webui_dir,
         fetcher=fetcher,
         prefetch=max(1, args.prefetch),

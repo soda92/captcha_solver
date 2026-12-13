@@ -94,3 +94,42 @@ class FetcherSessionTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FakeVoneSession:
+    def __init__(self, images):
+        self.images = list(images)
+        self.headers = {}
+        self.trust_env = True
+
+    def mount(self, *_args, **_kwargs):
+        return None
+
+    def get(self, url, **_kwargs):
+        if not self.images:
+            return FakeResponse(b'{"error":"no image"}')
+        return FakeResponse(self.images.pop(0))
+
+
+class VoneFetcherTest(unittest.TestCase):
+    def test_fetches_png_without_credentials(self):
+        from clickcaptcha.labeler.fetch import VoneFetcher
+
+        with tempfile.TemporaryDirectory() as tmp:
+            inbox = Path(tmp)
+            session = FakeVoneSession([PNG])
+            fetcher = VoneFetcher(
+                gateway="114.242.85.194:1443",
+                verify=False,
+                inbox=inbox,
+                interval=5,
+                jitter=0,
+                max_per_day=10,
+                logf=lambda _message: None,
+                session_factory=lambda: session,
+            )
+            path = fetcher.fetch()
+            self.assertIsNotNone(path)
+            self.assertTrue(path.is_file())
+            self.assertFalse(session.trust_env)
+            self.assertEqual(len(list(inbox.glob("*.png"))), 1)

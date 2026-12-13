@@ -45,8 +45,10 @@
   <code>clickcaptcha/models/embedder.pt</code> from a pretrain run and trains on
   your caption↔clicked-patch pairs (writes <code>embedder_ft.pt</code>).
   <strong>Train detector</strong> trains the synthetic heatmap localizer
-  (<code>detector.pt</code>). With under a few hundred labels this is an
-  experiment console, not production training.
+  (<code>detector.pt</code>). <strong>Train VONE</strong> trains the text CRNN on
+  the VONE sample store (<code>vone.pth</code>); its "steps" field is epochs.
+  With under a few hundred labels this is an experiment console, not production
+  training.
 </p>
 <div class="toolbar">
   <label class="hint">
@@ -61,6 +63,9 @@
   </button>
   <button class="secondary" on:click={() => start("detector")} disabled={status.running}>
     Train detector
+  </button>
+  <button class="secondary" on:click={() => start("vone")} disabled={status.running}>
+    Train VONE (text)
   </button>
   {#if status.running}
     <span class="status">running ({status.seconds}s)…</span>
