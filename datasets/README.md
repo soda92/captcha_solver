@@ -30,6 +30,15 @@ Or copy a provider directory into the default store:
 cp -r datasets/vone ~/.config/vpngui/captcha-samples/
 ```
 
+## Refresh
+
+```bash
+PYTHONPATH=. ./.venv/bin/python -m scripts.bundle_samples
+```
+
+Reads `~/.config/vpngui/captcha-samples/` and rewrites `datasets/` (strips
+gateway/profile/cgid). Commit the result as a new snapshot.
+
 ## Provenance
 
 Snapshot: 2026-12-13. The images are gateway-generated CAPTCHA challenges
