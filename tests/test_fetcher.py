@@ -1,5 +1,7 @@
 import json
 import tempfile
+
+import requests
 import time
 import unittest
 from pathlib import Path
@@ -175,3 +177,47 @@ class VoneVerificationTest(unittest.TestCase):
         result = fetcher.verify_code("1aV4")
         self.assertTrue(result["accepted"])
         self.assertFalse(result["captcha_error"])
+
+
+class FailingVoneSession:
+    def __init__(self):
+        self.headers = {}
+        self.trust_env = True
+        self.calls = 0
+
+    def mount(self, *_args, **_kwargs):
+        return None
+
+    def get(self, *_args, **_kwargs):
+        self.calls += 1
+        raise requests.exceptions.ConnectionError("remote closed")
+
+
+class VoneBackoffTest(unittest.TestCase):
+    def test_failures_back_off_exponentially_and_reset_session(self):
+        import requests
+
+        from clickcaptcha.labeler.fetch import VoneFetcher
+
+        with tempfile.TemporaryDirectory() as tmp:
+            session = FailingVoneSession()
+            fetcher = VoneFetcher(
+                gateway="114.242.85.194:1443",
+                verify=False,
+                inbox=Path(tmp),
+                interval=5,
+                jitter=0,
+                max_per_day=10,
+                logf=lambda _message: None,
+                session_factory=lambda: session,
+            )
+            with self.assertRaises(requests.exceptions.ConnectionError):
+                fetcher.fetch()
+            self.assertEqual(fetcher._failures, 1)
+            first = fetcher.retry_after()
+            self.assertIsNone(fetcher._session)
+            fetcher._backoff_until = 0  # simulate waiting past the backoff
+            with self.assertRaises(requests.exceptions.ConnectionError):
+                fetcher.fetch()
+            self.assertEqual(fetcher._failures, 2)
+            self.assertGreater(fetcher.retry_after(), first)

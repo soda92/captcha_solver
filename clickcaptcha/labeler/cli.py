@@ -40,14 +40,14 @@ def main(argv=None) -> int:
     parser.add_argument(
         "--fetch-interval",
         type=float,
-        default=10.0,
-        help="minimum seconds between fetches (default: %(default)s)",
+        default=None,
+        help="minimum seconds between fetches (default: 10 aTrust, 20 vone)",
     )
     parser.add_argument(
         "--fetch-jitter",
         type=float,
-        default=3.0,
-        help="random extra delay in seconds (default: %(default)s)",
+        default=None,
+        help="random extra delay in seconds (default: 3 aTrust, 5 vone)",
     )
     parser.add_argument(
         "--max-per-day",
@@ -86,6 +86,16 @@ def main(argv=None) -> int:
     if not inbox.is_dir():
         inbox.mkdir(parents=True, exist_ok=True)
 
+    fetch_interval = (
+        args.fetch_interval
+        if args.fetch_interval is not None
+        else (20.0 if provider == "vone" else 10.0)
+    )
+    fetch_jitter = (
+        args.fetch_jitter
+        if args.fetch_jitter is not None
+        else (5.0 if provider == "vone" else 3.0)
+    )
     fetcher = None
     if not args.no_fetch:
         gateway = args.gateway
@@ -100,8 +110,8 @@ def main(argv=None) -> int:
                 gateway=gateway,
                 verify=verify,
                 inbox=inbox,
-                interval=args.fetch_interval,
-                jitter=args.fetch_jitter,
+                interval=fetch_interval,
+                jitter=fetch_jitter,
                 max_per_day=args.max_per_day,
                 logf=lambda message: print(f"labeler: {message}", file=sys.stderr),
             )

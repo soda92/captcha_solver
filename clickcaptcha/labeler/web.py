@@ -230,8 +230,15 @@ def create_app(
                         fetcher.fetch()
                     except Exception as exc:  # noqa: BLE001 - gateway/network
                         app.logger.warning("fetch failed: %s", exc)
+                        retry_after = 60
+                        if fetcher is not None:
+                            retry_after = max(60, math.ceil(fetcher.retry_after()))
                         return jsonify(
-                            {"remaining": 0, "retry_after": 60, "error": str(exc)}
+                            {
+                                "remaining": 0,
+                                "retry_after": retry_after,
+                                "error": str(exc),
+                            }
                         )
                 else:
                     return jsonify({"remaining": 0, "daily_cap": True})

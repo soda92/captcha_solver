@@ -51,6 +51,7 @@ class BaseFetcher:
         self._session = None
         self._session_at = 0.0
         self._backoff_until = 0.0
+        self._failures = 0
         self._last = 0.0
         self.last_image = ""
 
@@ -73,6 +74,9 @@ class BaseFetcher:
     def _fetch_image(self) -> bytes:
         raise NotImplementedError
 
+    def _on_fetch_failure(self) -> None:
+        """Hook for subclasses; called before the error is re-raised."""
+
     def fetch(self) -> Path | None:
         with self._lock:
             if self.retry_after() > 0 or not self.daily_allowed():
@@ -80,11 +84,22 @@ class BaseFetcher:
             try:
                 data = self._fetch_image()
             except Exception:
-                self._backoff_until = time.time() + FAILURE_BACKOFF
+                self._failures += 1
+                delay = min(
+                    FAILURE_BACKOFF * (2 ** (self._failures - 1)), 300.0
+                )
+                self._backoff_until = time.time() + delay
+                self.logf(
+                    f"fetch failed ({self._failures}x); backing off {delay:.0f}s"
+                )
+                self._on_fetch_failure()
                 raise
             suffix = image_suffix(data)
             if not suffix:
-                self._backoff_until = time.time() + FAILURE_BACKOFF
+                self._failures += 1
+                delay = min(FAILURE_BACKOFF * (2 ** (self._failures - 1)), 300.0)
+                self._backoff_until = time.time() + delay
+                self._on_fetch_failure()
                 snippet = data[:120].decode("utf-8", "replace").replace("\n", " ")
                 raise RuntimeError(f"gateway did not return an image: {snippet}")
 
@@ -112,6 +127,7 @@ class BaseFetcher:
             state["last_unix"] = int(time.time())
             save_fetch_state(self.inbox, state)
             self._last = time.time()
+            self._failures = 0
             self.last_image = name
             self.logf(f"fetched {name} ({len(data)} bytes, {state['count']} today)")
             return path
@@ -202,6 +218,11 @@ class VoneFetcher(BaseFetcher):
         session.headers["User-Agent"] = "vpngui-captcha-labeler/1.0"
         self._session = session
         self._session_at = time.time()
+
+    def _on_fetch_failure(self) -> None:
+        # A dropped connection usually means the gateway is throttling or the
+        # TLS session went stale; start fresh next time.
+        self._session = None
 
     def _fetch_image(self) -> bytes:
         if self._session is None:
