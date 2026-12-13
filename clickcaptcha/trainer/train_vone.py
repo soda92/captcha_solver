@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import random
 import shutil
 import string
@@ -253,6 +254,12 @@ def main(argv=None) -> int:
         default=True,
         help="report length-constrained (4-char) beam metrics at the end",
     )
+    parser.add_argument(
+        "--keep-best",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="do not overwrite the current model when the new one scores worse",
+    )
     parser.add_argument("--val-fraction", type=float, default=0.2)
     parser.add_argument("--out", type=Path, default=DEFAULT_MODEL)
     parser.add_argument("--export", action="store_true", help="also export ONNX next to the checkpoint")
@@ -387,11 +394,28 @@ def main(argv=None) -> int:
         }
     )
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    if args.out.exists():
-        shutil.copy2(args.out, args.out.with_suffix(".prev.pth"))
-        previous_json = args.out.with_suffix(".json")
-        if previous_json.exists():
-            shutil.copy2(previous_json, args.out.with_suffix(".prev.json"))
+    target = args.out
+    previous_json = args.out.with_suffix(".json")
+    if args.keep_best and previous_json.exists():
+        try:
+            previous = json.loads(previous_json.read_text(encoding="utf-8"))
+            old_score = float(previous.get("beam_exact", previous.get("exact", -1)))
+            new_score = float(metrics.get("beam_exact", metrics.get("exact", -1)))
+            if old_score > new_score:
+                target = args.out.with_suffix(".candidate.pth")
+                print(
+                    f"new model {new_score:.3f} < current {old_score:.3f}; "
+                    f"keeping the current model and writing {target}",
+                    flush=True,
+                )
+        except (OSError, ValueError, TypeError):
+            pass
+    if target.exists():
+        shutil.copy2(target, target.with_suffix(".prev.pth"))
+        target_json = target.with_suffix(".json")
+        if target_json.exists():
+            shutil.copy2(target_json, target.with_suffix(".prev.json"))
+    tmp = target.with_suffix(".tmp")
     torch.save(
         {
             "state_dict": model.state_dict(),
@@ -402,11 +426,14 @@ def main(argv=None) -> int:
             "img_height": args.img_height,
             "metrics": metrics,
         },
-        args.out,
+        tmp,
     )
-    args.out.with_suffix(".json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+    os.replace(tmp, target)
+    target.with_suffix(".json").write_text(
+        json.dumps(metrics, indent=2), encoding="utf-8"
+    )
     print(json.dumps(metrics, indent=2), flush=True)
-    print(f"saved {args.out}", flush=True)
+    print(f"saved {target}", flush=True)
 
     if args.export:
         onnx_path = args.out.with_suffix(".onnx")

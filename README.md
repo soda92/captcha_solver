@@ -270,8 +270,11 @@ classes (`l` folds to `L`, but `1` does not). The model is a conv stack +
 **character accuracy** and exact match.
 
 The 5k–10k figure in the design notes comes from the PHIS profile; VONE looks
-far easier. With ~180 case-insensitive samples the BiLSTM reached 74% val exact
-after 50 epochs, so a few hundred well-labeled samples may already be useful.
+far easier. Greedy CTC drops characters, so inference uses a 4-character
+constrained beam search (`ctc_prefix_beam_decode`); on a checkpoint with 48.6%
+greedy exact it reaches **71.4% exact / 90% char**. The beam also returns a
+confidence score (top 50% of the pilot val answers were 100% exact), which the
+client can use to abstain. See [docs/vone-captcha.md](docs/vone-captcha.md).
 
 ## Bundled sample datasets
 
