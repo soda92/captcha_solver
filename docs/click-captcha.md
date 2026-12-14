@@ -211,9 +211,9 @@ Current first smoke model (`atrust_yolo_smoke2.pt`, YOLO11n, conf 0.15,
 imgsz 416) on the 38-image val split:
 
 - detector target recall: **99.1%** (113/114 targets within 15 px; avg 7.0 candidates)
-- matching point accuracy: **60.5%** (69/114)
-- exact click accuracy: **36.8%** (14/38; template baseline 23.7%)
-- median point error: **3.2 px** (mean 36.3 px from mismatched assignments)
+- matching point accuracy: **67.5%** (77/114)
+- exact click accuracy: **44.7%** (17/38; template baseline 23.7%)
+- median point error: **2.9 px** (mean 29.4 px from mismatched assignments)
 
 The detector finds candidates well; assignment/matching and more reviewed
 training data are the remaining bottlenecks before live auto-solving.

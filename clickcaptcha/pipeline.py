@@ -28,7 +28,8 @@ from clickcaptcha.labeler.store import load_index
 from clickcaptcha.solver import _match_template, caption_start, caption_templates
 
 MODELS_DIR = Path(__file__).resolve().parent / "models"
-LOCAL_PATCH = 72
+LOCAL_PATCH = 56
+LOCAL_PAD = 12
 
 
 def default_model_path() -> Path:
@@ -100,10 +101,10 @@ def _local_match_score(
 ) -> tuple[float, int, int]:
     x1, y1, x2, y2 = box
     height, width = blurred_scene.shape
-    xa = max(0, int(x1) - 8)
-    ya = max(0, int(y1) - 8)
-    xb = min(width, int(x2) + 9)
-    yb = min(height, int(y2) + 9)
+    xa = max(0, int(x1) - LOCAL_PAD)
+    ya = max(0, int(y1) - LOCAL_PAD)
+    xb = min(width, int(x2) + LOCAL_PAD + 1)
+    yb = min(height, int(y2) + LOCAL_PAD + 1)
     if xb - xa < LOCAL_PATCH:
         extra = LOCAL_PATCH - (xb - xa)
         xa = max(0, xa - extra // 2)
