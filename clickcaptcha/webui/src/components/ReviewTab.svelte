@@ -1,4 +1,6 @@
 <script>
+  import PairPreviews from "./PairPreviews.svelte";
+
   export let entries = [];
   export let index = 0;
   export let mode = "click";
@@ -85,7 +87,6 @@
   $: shownBoxes = hideReviewed
     ? boxes.filter((item) => !item.reviewed)
     : boxes;
-  $: pairPreviews = buildPairPreviews(boxes, editing, entry, kind);
   $: canSaveBoxes =
     boxes.length > 0 &&
     targetBoxCount >= pointCount &&
@@ -97,18 +98,6 @@
       : promptBoxCount < pointCount
         ? `Prompt boxes ${promptBoxCount}/${pointCount}`
         : "";
-
-  $: promptCharList = Array.from((promptChars || "").replace(/\s+/g, ""));
-  $: matchRows = points.map((point, index) => {
-    const target = boxes.find((item) => item.target_order === index + 1);
-    return {
-      order: index + 1,
-      char: promptCharList[index] || "",
-      point,
-      target,
-      targetBox: target ? target.box : null,
-    };
-  });
 
   $: meta = entry
     ? [
@@ -540,43 +529,6 @@
     }
   }
 
-  function buildPairPreviews(items, isEditing, image, currentKind) {
-    if (!isEditing || !image || currentKind !== "click") return [];
-    const prompts = new Map();
-    const targets = new Map();
-    for (const item of items) {
-      if (item.role === "prompt" && item.order != null) {
-        prompts.set(Number(item.order), item);
-      } else if (item.target_order != null) {
-        targets.set(Number(item.target_order), item);
-      }
-    }
-    const orders = [...new Set([...prompts.keys(), ...targets.keys()])].sort(
-      (a, b) => a - b,
-    );
-    return orders.map((order) => ({
-      order,
-      prompt: prompts.get(order) || null,
-      target: targets.get(order) || null,
-    }));
-  }
-
-  function cropStyle(box) {
-    if (!entry || !natural.w || !natural.h || !box) return "";
-    const width = Math.max(1, box[2] - box[0] + 1);
-    const height = Math.max(1, box[3] - box[1] + 1);
-    const scale = Math.min(44 / height, 120 / width);
-    const bgW = natural.w * scale;
-    const bgH = natural.h * scale;
-    return [
-      `width:${Math.max(8, Math.round(width * scale))}px`,
-      `height:${Math.max(8, Math.round(height * scale))}px`,
-      `background-image:url('${imageUrl(entry)}')`,
-      `background-size:${bgW}px ${bgH}px`,
-      `background-position:${-box[0] * scale}px ${-box[1] * scale}px`,
-    ].join(";");
-  }
-
   async function copyLink() {
     try {
       await navigator.clipboard.writeText(window.location.href);
@@ -792,52 +744,15 @@
       {/each}
     {/if}
   </div>
-  {#if kind === "click" && points.length}
-    <div class="match-line" aria-label="prompt-to-click matching">
-      {#each matchRows as row (row.order)}
-        <span
-          class="match-chip"
-          title={row.targetBox
-            ? `target box x1,y1,x2,y2 = ${row.targetBox.join(", ")}`
-            : "no target box"}
-        >
-          <strong>P{row.order}{row.char ? ` ${row.char}` : ""}</strong>
-          <span class="pair-arrow">→</span>
-          <span>T{row.order}</span>
-          <code>x{row.point[0]} y{row.point[1]}</code>
-        </span>
-      {/each}
-    </div>
+  {#if kind === "click" && boxes.length}
+    <PairPreviews
+      {boxes}
+      image={imageUrl(entry)}
+      {natural}
+      chars={promptChars}
+    />
   {/if}
   {#if editing}
-    {#if pairPreviews.length}
-      <div class="pair-previews compact">
-        {#each pairPreviews as pair (pair.order)}
-          <div class="pair-card">
-            <span class="pair-title">#{pair.order}</span>
-            {#if pair.prompt}
-              <div
-                class="crop"
-                style={cropStyle(pair.prompt.box)}
-                title={`prompt ${pair.order}${pair.prompt.reviewed ? " ✓" : ""}`}
-              ></div>
-            {:else}
-              <div class="crop missing"></div>
-            {/if}
-            <span class="pair-arrow">→</span>
-            {#if pair.target}
-              <div
-                class="crop"
-                style={cropStyle(pair.target.box)}
-                title={`target ${pair.order}${pair.target.reviewed ? " ✓" : ""}`}
-              ></div>
-            {:else}
-              <div class="crop missing"></div>
-            {/if}
-          </div>
-        {/each}
-      </div>
-    {/if}
     <div class="action-dock">
       {#if boxWarning}
         <p class="hint warn dock-line">{boxWarning}</p>

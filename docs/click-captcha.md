@@ -98,8 +98,9 @@ edit mode, and solver prediction markers are faint dashed rings so they do not
 obscure ground truth.
 The accuracy panel can export mismatches as CSV. Review URLs keep
 `?provider=...&tab=review&sha=<image_sha256>` in sync (with a **Copy link**
-button) so problematic samples can be shared/reopened directly; a compact
-match line under the image shows `P1 char → T1 x.. y..` prompts/clicks.
+button) so problematic samples can be shared/reopened directly; a reusable
+`PairPreviews` component shows source prompt crops → target glyph crops on both
+the Label and Review pages (and updates live while editing).
 
 vpngui writes confirmed answers to
 `~/.config/vpngui/captcha-samples/atrust/` (rejected attempts are kept under

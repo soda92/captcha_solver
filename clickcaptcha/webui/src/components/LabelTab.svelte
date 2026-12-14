@@ -2,6 +2,7 @@
   import { tick } from "svelte";
 
   import HistoryPanel from "./HistoryPanel.svelte";
+  import PairPreviews from "./PairPreviews.svelte";
   import { api } from "../lib/api.js";
 
   export let mode = "click";
@@ -64,7 +65,6 @@
       .filter((item) => item.target_order != null)
       .map((item) => Number(item.target_order) || 0),
   );
-  $: pairPreviews = buildPairPreviews(boxes, editBoxes, current, mode);
   $: boxWarning =
     editBoxes && current
       ? targetBoxCount < points.length
@@ -325,43 +325,6 @@
   function updateBoxObject(next) {
     boxes = boxes.map((item) => (item.id === next.id ? next : item));
     syncBoxes();
-  }
-
-  function buildPairPreviews(items, editing, image, currentMode) {
-    if (!editing || !image || currentMode !== "click") return [];
-    const prompts = new Map();
-    const targets = new Map();
-    for (const item of items) {
-      if (item.role === "prompt" && item.order != null) {
-        prompts.set(Number(item.order), item);
-      } else if (item.target_order != null) {
-        targets.set(Number(item.target_order), item);
-      }
-    }
-    const orders = [...new Set([...prompts.keys(), ...targets.keys()])].sort(
-      (a, b) => a - b,
-    );
-    return orders.map((order) => ({
-      order,
-      prompt: prompts.get(order) || null,
-      target: targets.get(order) || null,
-    }));
-  }
-
-  function cropStyle(box) {
-    if (!current || !natural.w || !natural.h || !box) return "";
-    const width = Math.max(1, box[2] - box[0] + 1);
-    const height = Math.max(1, box[3] - box[1] + 1);
-    const scale = Math.min(44 / height, 120 / width);
-    const bgW = natural.w * scale;
-    const bgH = natural.h * scale;
-    return [
-      `width:${Math.max(8, Math.round(width * scale))}px`,
-      `height:${Math.max(8, Math.round(height * scale))}px`,
-      `background-image:url('${current.image}')`,
-      `background-size:${bgW}px ${bgH}px`,
-      `background-position:${-box[0] * scale}px ${-box[1] * scale}px`,
-    ].join(";");
   }
 
   function setPromptOrder(event) {
@@ -699,33 +662,8 @@
     </p>
   {/if}
   {#if mode === "click"}
-    {#if editBoxes && pairPreviews.length}
-      <div class="pair-previews compact">
-        {#each pairPreviews as pair (pair.order)}
-          <div class="pair-card">
-            <span class="pair-title">#{pair.order}</span>
-            {#if pair.prompt}
-              <div
-                class="crop"
-                style={cropStyle(pair.prompt.box)}
-                title={`prompt ${pair.order}`}
-              ></div>
-            {:else}
-              <div class="crop missing"></div>
-            {/if}
-            <span class="pair-arrow">→</span>
-            {#if pair.target}
-              <div
-                class="crop"
-                style={cropStyle(pair.target.box)}
-                title={`target ${pair.order}`}
-              ></div>
-            {:else}
-              <div class="crop missing"></div>
-            {/if}
-          </div>
-        {/each}
-      </div>
+    {#if points.length}
+      <PairPreviews {boxes} image={current.image} {natural} chars={promptChars} />
     {/if}
     <div class="action-dock">
       {#if editBoxes}
