@@ -759,7 +759,7 @@
     class:box-drawing={editing && drawBox}
   >
     <img bind:this={imgEl} src={imageUrl(entry)} alt="labeled captcha" draggable="false"
-         style={`width:${Math.min(natural.w * 2, 860)}px`} />
+         style={`width:min(${Math.min(natural.w * 2, 860)}px, max(260px, calc((100vh - 265px) * ${(natural.w / Math.max(1, natural.h)).toFixed(4)})))`} />
     <svg
       bind:this={svgEl}
       class="box-layer"

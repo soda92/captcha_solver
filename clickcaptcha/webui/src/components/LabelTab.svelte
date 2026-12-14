@@ -685,7 +685,7 @@
     role="presentation"
   >
     <img bind:this={imgEl} src={current.image} alt="captcha" draggable="false"
-         style={`width:${Math.min(natural.w * 2, 860)}px`}
+         style={`width:min(${Math.min(natural.w * 2, 860)}px, max(260px, calc((100vh - 265px) * ${(natural.w / Math.max(1, natural.h)).toFixed(4)})))`}
          on:mousemove={handleMove} on:mouseleave={handleLeave} />
     {#if mode === "click"}
       <svg
