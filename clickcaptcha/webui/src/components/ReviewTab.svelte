@@ -751,6 +751,8 @@
       </span>
     </div>
   {/if}
+  <div class="editor-layout">
+    <div class="editor-main">
   <div
     class="stage review"
     class:box-editing={editing}
@@ -837,6 +839,8 @@
       chars={promptChars}
     />
   {/if}
+    </div>
+    <aside class="editor-side">
   {#if editing}
     <div class="action-dock">
       {#if boxWarning}
@@ -1038,4 +1042,6 @@
       </div>
     </div>
   {/if}
+    </aside>
+  </div>
 {/if}

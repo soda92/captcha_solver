@@ -675,6 +675,8 @@
       </span>
     </div>
   {/if}
+  <div class="editor-layout">
+    <div class="editor-main">
   <div
     class="stage"
     class:box-editing={mode === "click" && editBoxes}
@@ -768,10 +770,12 @@
       {/if}
     </p>
   {/if}
-  {#if mode === "click"}
-    {#if points.length}
+    {#if mode === "click" && points.length}
       <PairPreviews {boxes} image={current.image} {natural} chars={promptChars} />
     {/if}
+    </div>
+    <aside class="editor-side">
+    {#if mode === "click"}
     <div class="action-dock">
       {#if editBoxes}
         {#if boxWarning}
@@ -947,6 +951,8 @@
       </p>
     {/if}
   {/if}
+    </aside>
+  </div>
 {/if}
 {#if mode !== "click"}
   <HistoryPanel {provider} version={historyVersion} />
