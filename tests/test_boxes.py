@@ -37,6 +37,7 @@ class BoxHelpersTest(unittest.TestCase):
                     "box": [-5, 10, 20, 999],
                     "char": "A",
                     "source": "caption",
+                    "reviewed": True,
                 },
                 {
                     "role": "glyph",
@@ -57,6 +58,7 @@ class BoxHelpersTest(unittest.TestCase):
         self.assertEqual(boxes[0]["box"], [0, 10, 20, 79])
         self.assertEqual(boxes[0]["order"], 2)
         self.assertEqual(boxes[0]["char"], "A")
+        self.assertTrue(boxes[0]["reviewed"])
         self.assertEqual(boxes[1]["target_order"], 1)
         self.assertEqual(boxes[1]["angle"], 12.3)
         self.assertEqual(boxes[2]["role"], "glyph")
@@ -324,6 +326,7 @@ class BoxAPITest(unittest.TestCase):
         sha = entry["image_sha256"]
         boxes = sample_boxes()
         boxes[2]["box"] = [7, 8, 29, 33]
+        boxes[2]["reviewed"] = True
         response = self.client.post(
             "/api/labeled/boxes",
             json={
@@ -339,6 +342,7 @@ class BoxAPITest(unittest.TestCase):
         self.assertEqual(updated["points"], [[20, 20], [50, 20]])
         self.assertEqual(updated["prompt_chars"], ["甲", "乙"])
         self.assertEqual(updated["boxes"][2]["box"], [7, 8, 29, 33])
+        self.assertTrue(updated["boxes"][2]["reviewed"])
         self.assertEqual(response.get_json()["entry"]["boxes_source"], "review")
         missing = self.client.post("/api/labeled/boxes", json={"sha": "nope", "boxes": boxes})
         self.assertEqual(missing.status_code, 404)

@@ -87,8 +87,11 @@ review mode (drag/resize/draw, role/order assignment, source→target crop
 previews, keyboard shortcuts), Review filters all/verified/unverified/missing
 boxes/auto boxes/reviewed boxes and an Edit boxes mode that repairs saved boxes
 in place (drag numbered markers to move click points and edit boxes; saves as
-`boxes_source: "review"` without redoing the sample), and the accuracy panel
-can export mismatches as CSV.
+`boxes_source: "review"` without redoing the sample). Edit boxes shows a
+clear EDIT/DRAW mode banner and cursor, toggles draw mode, removes any selected
+box with “− Remove box”/Delete, and tracks per-box `reviewed` flags (R key or
+“Mark reviewed”) shown with ✓; Review has an “unreviewed glyphs” filter. The
+accuracy panel can export mismatches as CSV.
 
 vpngui writes confirmed answers to
 `~/.config/vpngui/captcha-samples/atrust/` (rejected attempts are kept under
@@ -134,8 +137,10 @@ Each click record can also carry box annotations alongside `points`:
  "prompt_chars": ["中", "文", "字"]}
 ```
 
-Boxes are full-image pixel coordinates `[x1, y1, x2, y2]`. A `prompt` box is a
-glyph in the bottom caption strip (ordered 1..3); a `glyph` box with
+Boxes are full-image pixel coordinates `[x1, y1, x2, y2]`; a box may carry
+`"reviewed": true` once a human has confirmed/edited it. A `prompt` box is a
+glyph in the bottom caption strip (ordered 1..3; tiny quote ticks around the
+prompt glyphs are ignored); a `glyph` box with
 `target_order` is the scene glyph clicked for that prompt order (plus the
 template-match `angle`); a plain `glyph` box is a distractor. `photo_start` is
 the top of the caption strip (scene detector crop), `boxes_source` is `auto`

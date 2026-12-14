@@ -54,6 +54,7 @@
   $: distractorCount = boxes.filter(
     (item) => item.role !== "prompt" && item.target_order == null,
   ).length;
+  $: reviewedBoxCount = boxes.filter((item) => item.reviewed).length;
   $: promptOrderMax = Math.max(
     0,
     ...boxes
@@ -66,11 +67,7 @@
       .filter((item) => item.target_order != null)
       .map((item) => Number(item.target_order) || 0),
   );
-  $: canDeleteSelected = Boolean(
-    selectedItem &&
-      selectedItem.role === "glyph" &&
-      selectedItem.target_order == null,
-  );
+  $: canDeleteSelected = Boolean(selectedItem);
   $: pairPreviews = buildPairPreviews(boxes, editing, entry, kind);
   $: canSaveBoxes =
     boxes.length > 0 &&
@@ -91,6 +88,7 @@
         `verified: ${entry.verified ? "yes" : "no"}`,
         `points: ${JSON.stringify(entry.points || [])}`,
         `boxes: ${(entry.boxes || []).length} (${entry.boxes_source || "none"})`,
+        `reviewed boxes: ${(entry.boxes || []).filter((b) => b.reviewed).length}/${(entry.boxes || []).length}`,
         `photo_start: ${entry.photo_start ?? ""}`,
         `prompt_chars: ${(entry.prompt_chars || []).join("")}`,
         `gateway: ${entry.gateway || ""}`,
@@ -108,6 +106,9 @@
     boxes = (item?.boxes || []).map((box) =>
       makeBox({
         ...box,
+        reviewed: Boolean(
+          box.reviewed ?? (item?.boxes_source === "review"),
+        ),
         box: Array.isArray(box.box) ? [...box.box] : [0, 0, 1, 1],
       }),
     );
@@ -160,7 +161,9 @@
 
   function updateBox(id, nextBox) {
     boxes = boxes.map((item) =>
-      item.id === id ? { ...item, box: clampBox(nextBox) } : item,
+      item.id === id
+        ? { ...item, box: clampBox(nextBox), reviewed: true }
+        : item,
     );
   }
 
@@ -169,7 +172,7 @@
   }
 
   function startDrag(event, item) {
-    if (!editing) return;
+    if (!editing || drawBox) return;
     event.stopPropagation();
     event.preventDefault();
     selectedBox = item.id;
@@ -185,7 +188,7 @@
   }
 
   function startResize(event, item) {
-    if (!editing) return;
+    if (!editing || drawBox) return;
     event.stopPropagation();
     event.preventDefault();
     selectedBox = item.id;
@@ -241,7 +244,12 @@
         Math.max(drawing.y1, drawing.y2),
       ]);
       if (box[2] - box[0] >= 4 && box[3] - box[1] >= 4) {
-        const item = makeBox({ role: "glyph", box, source: "manual" });
+        const item = makeBox({
+          role: "glyph",
+          box,
+          source: "manual",
+          reviewed: true,
+        });
         boxes = [...boxes, item];
         selectedBox = item.id;
       }
@@ -262,17 +270,27 @@
     selectedBox = null;
   }
 
+  function toggleReviewed() {
+    if (!selectedItem) return;
+    updateBoxObject({ ...selectedItem, reviewed: !selectedItem.reviewed });
+  }
+
   function toggleRole() {
     if (!selectedItem) return;
     if (selectedItem.role === "prompt") {
-      const next = { ...selectedItem, role: "glyph" };
+      const next = { ...selectedItem, role: "glyph", reviewed: true };
       delete next.order;
       delete next.target_order;
       delete next.angle;
       next.source = "manual";
       updateBoxObject(next);
     } else {
-      const next = { ...selectedItem, role: "prompt", order: promptOrderMax + 1 };
+      const next = {
+        ...selectedItem,
+        role: "prompt",
+        order: promptOrderMax + 1,
+        reviewed: true,
+      };
       delete next.target_order;
       delete next.angle;
       updateBoxObject(next);
@@ -282,7 +300,12 @@
   function setPromptOrder(event) {
     if (!selectedItem || selectedItem.role !== "prompt") return;
     const order = Math.max(1, Number(event.target.value) || 1);
-    updateBoxObject({ ...selectedItem, role: "prompt", order });
+    updateBoxObject({
+      ...selectedItem,
+      role: "prompt",
+      order,
+      reviewed: true,
+    });
   }
 
   function setTargetOrder(event) {
@@ -295,6 +318,7 @@
     } else {
       next.target_order = Math.max(1, Number(value) || 1);
     }
+    next.reviewed = true;
     updateBoxObject(next);
   }
 
@@ -303,7 +327,7 @@
   }
 
   function startPointDrag(event, index) {
-    if (!editing) return;
+    if (!editing || drawBox) return;
     event.stopPropagation();
     event.preventDefault();
     const point = naturalPoint(event);
@@ -431,10 +455,13 @@
       drawing = null;
       drawBox = false;
     } else if (key === "n") {
-      drawBox = true;
-      selectedBox = null;
+      drawBox = !drawBox;
+      drawing = null;
+      if (drawBox) selectedBox = null;
     } else if (key === "p") {
       toggleRole();
+    } else if (key === "r") {
+      toggleReviewed();
     }
   }
 </script>
@@ -449,6 +476,7 @@
   Confirmed samples. Green = your clicks, orange = the solver's prediction.
   {#if entry?.verified}✓ This sample was verified against the gateway.{/if}
 </p>
+<p class="msg">{message}</p>
 <div class="toolbar">
   <select
     id="review-filter"
@@ -464,6 +492,7 @@
       <option value="missing-boxes">missing boxes</option>
       <option value="auto-boxes">auto boxes</option>
       <option value="reviewed-boxes">reviewed boxes</option>
+      <option value="unreviewed-boxes">unreviewed glyphs</option>
     {/if}
   </select>
   <span class="status">{entries.length} shown</span>
@@ -476,13 +505,28 @@
     {filter === "all" ? "No labeled samples yet." : `No ${filter} samples.`}
   </p>
 {:else if entry}
-  <div class="stage review">
+  {#if editing}
+    <div class="mode-banner" class:draw={drawBox}>
+      <strong>{drawBox ? "DRAW BOX" : "EDIT POINTS & BOXES"}</strong>
+      <span>
+        {drawBox
+          ? "Drag on the image to draw one glyph box · Esc or N cancels"
+          : "Drag numbered markers to move points · drag boxes to move · corner handle resizes · select + Delete removes"}
+      </span>
+    </div>
+  {/if}
+  <div
+    class="stage review"
+    class:box-editing={editing}
+    class:box-drawing={editing && drawBox}
+  >
     <img bind:this={imgEl} src={imageUrl(entry)} alt="labeled captcha" draggable="false"
          style={`width:${Math.min(natural.w * 2, 860)}px`} />
     <svg
       bind:this={svgEl}
       class="box-layer"
       class:edit={editing}
+      class:draw={editing && drawBox}
       viewBox={`0 0 ${natural.w} ${natural.h}`}
       preserveAspectRatio="none"
       on:pointerdown={onSvgDown}
@@ -495,6 +539,7 @@
           class:prompt={box.role === "prompt"}
           class:target={box.target_order != null}
           class:glyph={box.role === "glyph" && box.target_order == null}
+          class:reviewed={box.reviewed}
           class:selected={editing && selectedBox === box.id}
           x={box.box[0]}
           y={box.box[1]}
@@ -503,7 +548,7 @@
           on:pointerdown={(event) => startDrag(event, box)}
         />
         <text class="box-label" x={box.box[0] + 2} y={box.box[1] + 9}>
-          {boxLabel(box)}
+          {boxLabel(box)}{box.reviewed ? " ✓" : ""}
         </text>
         {#if editing && selectedBox === box.id}
           <rect
@@ -529,7 +574,7 @@
     {#each points as point, i}
       <span
         class="marker review"
-        class:editable={editing}
+        class:editable={editing && !drawBox}
         class:dragging={pointDrag && pointDrag.index === i}
         title={editing ? `Drag point ${i + 1}` : undefined}
         on:pointerdown={(event) => startPointDrag(event, i)}
@@ -549,94 +594,8 @@
     {/if}
   </div>
   {#if editing}
-    <div class="toolbar">
-      <button
-        class="secondary"
-        title="Draw a new distractor glyph box (N)"
-        on:click={() => {
-          drawBox = true;
-          selectedBox = null;
-        }}
-      >
-        + Glyph box
-      </button>
-      <button
-        class="secondary"
-        title="Delete the selected distractor glyph (Delete)"
-        on:click={deleteSelected}
-        disabled={!canDeleteSelected}
-      >
-        Delete glyph
-      </button>
-      <button
-        class="secondary"
-        title="Switch prompt / glyph role (P)"
-        on:click={toggleRole}
-        disabled={!selectedItem}
-      >
-        Prompt ⇄ Glyph
-      </button>
-      {#if selectedItem}
-        {#if selectedItem.role === "prompt"}
-          <label class="hint">
-            prompt #
-            <select value={selectedItem.order ?? 1} on:change={setPromptOrder}>
-              {#each Array(Math.max(promptOrderMax, 3)).fill(0) as _, i}
-                <option value={i + 1}>{i + 1}</option>
-              {/each}
-            </select>
-          </label>
-        {:else}
-          <label class="hint">
-            role
-            <select
-              value={selectedItem.target_order ?? "glyph"}
-              on:change={setTargetOrder}
-            >
-              <option value="glyph">glyph (distractor)</option>
-              {#each Array(Math.max(targetOrderMax, 3)).fill(0) as _, i}
-                <option value={i + 1}>target {i + 1}</option>
-              {/each}
-            </select>
-          </label>
-        {/if}
-      {/if}
-      <label class="hint">
-        prompt chars
-        <input
-          type="text"
-          value={promptChars}
-          on:input={onPromptChars}
-          placeholder="optional"
-          style="width:120px"
-        />
-      </label>
-      <button
-        class="primary"
-        on:click={saveBoxes}
-        disabled={!canSaveBoxes || saving}
-      >
-        {saving ? "Saving…" : "Save boxes"}
-      </button>
-      <button class="secondary" on:click={cancelEdit} disabled={saving}>
-        Cancel
-      </button>
-      <span class="status">
-        {promptBoxCount} prompt · {targetBoxCount}/{pointCount} target ·
-        {distractorCount} glyph
-      </span>
-    </div>
-    <p class="hint">
-      Blue = prompt (source), green = target, gray = glyph. Drag numbered
-      markers to move click points, drag boxes to move, use the corner handle
-      to resize, draw a new glyph box (N), Delete removes a selected gray box,
-      P switches prompt/glyph role.
-    </p>
-    {#if boxWarning}
-      <p class="hint warn">{boxWarning}</p>
-    {/if}
     {#if pairPreviews.length}
-      <div class="pair-previews">
+      <div class="pair-previews compact">
         {#each pairPreviews as pair (pair.order)}
           <div class="pair-card">
             <span class="pair-title">#{pair.order}</span>
@@ -644,7 +603,7 @@
               <div
                 class="crop"
                 style={cropStyle(pair.prompt.box)}
-                title={`prompt ${pair.order}`}
+                title={`prompt ${pair.order}${pair.prompt.reviewed ? " ✓" : ""}`}
               ></div>
             {:else}
               <div class="crop missing"></div>
@@ -654,7 +613,7 @@
               <div
                 class="crop"
                 style={cropStyle(pair.target.box)}
-                title={`target ${pair.order}`}
+                title={`target ${pair.order}${pair.target.reviewed ? " ✓" : ""}`}
               ></div>
             {:else}
               <div class="crop missing"></div>
@@ -663,6 +622,108 @@
         {/each}
       </div>
     {/if}
+    <div class="action-dock">
+      {#if boxWarning}
+        <p class="hint warn dock-line">{boxWarning}</p>
+      {/if}
+      <p class="dock-hint">
+        Blue = prompt · green = target · gray = glyph. Drag markers/boxes,
+        corner handle resizes. Select any box then Delete or “− Remove box”;
+        N toggles draw mode; P switches role; R toggles reviewed (✓).
+      </p>
+      <div class="toolbar">
+        <button
+          class="secondary mode-toggle"
+          class:active={drawBox}
+          title={drawBox ? "Cancel drawing (Esc)" : "Draw a new glyph box (N)"}
+          on:click={() => {
+            drawBox = !drawBox;
+            drawing = null;
+            if (drawBox) selectedBox = null;
+          }}
+        >
+          {drawBox ? "Drawing… (cancel)" : "+ Glyph box"}
+        </button>
+        <button
+          class="secondary danger-outline"
+          title="Remove the selected box (Delete / Backspace)"
+          on:click={deleteSelected}
+          disabled={!canDeleteSelected}
+        >
+          − Remove box
+        </button>
+        <button
+          class="secondary reviewed-toggle"
+          class:active={selectedItem?.reviewed}
+          title="Toggle reviewed mark on the selected box (R)"
+          on:click={toggleReviewed}
+          disabled={!selectedItem}
+        >
+          {selectedItem?.reviewed ? "✓ Reviewed" : "Mark reviewed"}
+        </button>
+        <button
+          class="secondary"
+          title="Switch prompt / glyph role (P)"
+          on:click={toggleRole}
+          disabled={!selectedItem}
+        >
+          Prompt ⇄ Glyph
+        </button>
+        {#if selectedItem}
+          <span class="tag selected-tag">
+            selected {boxLabel(selectedItem)}
+            {selectedItem.reviewed ? " · reviewed" : " · unreviewed"}
+          </span>
+          {#if selectedItem.role === "prompt"}
+            <label class="hint">
+              prompt #
+              <select value={selectedItem.order ?? 1} on:change={setPromptOrder}>
+                {#each Array(Math.max(promptOrderMax, 3)).fill(0) as _, i}
+                  <option value={i + 1}>{i + 1}</option>
+                {/each}
+              </select>
+            </label>
+          {:else}
+            <label class="hint">
+              role
+              <select
+                value={selectedItem.target_order ?? "glyph"}
+                on:change={setTargetOrder}
+              >
+                <option value="glyph">glyph (distractor)</option>
+                {#each Array(Math.max(targetOrderMax, 3)).fill(0) as _, i}
+                  <option value={i + 1}>target {i + 1}</option>
+                {/each}
+              </select>
+            </label>
+          {/if}
+        {/if}
+        <label class="hint">
+          prompt chars
+          <input
+            type="text"
+            value={promptChars}
+            on:input={onPromptChars}
+            placeholder="optional"
+            style="width:100px"
+          />
+        </label>
+        <button
+          class="primary"
+          on:click={saveBoxes}
+          disabled={!canSaveBoxes || saving}
+        >
+          {saving ? "Saving…" : "Save boxes"}
+        </button>
+        <button class="secondary" on:click={cancelEdit} disabled={saving}>
+          Cancel
+        </button>
+        <span class="status">
+          {promptBoxCount} prompt · {targetBoxCount}/{pointCount} target ·
+          {distractorCount} glyph · {reviewedBoxCount}/{boxes.length} reviewed
+        </span>
+      </div>
+    </div>
   {:else}
     <pre class="meta">{meta}</pre>
     {#if predictionLoading}
@@ -688,38 +749,30 @@
         ).join(", ")}] px
       </p>
     {/if}
+    <div class="action-dock">
+      <div class="toolbar">
+        <button class="secondary" on:click={onPrev} disabled={index === 0}>← Previous</button>
+        <button class="secondary" on:click={onNext} disabled={index >= entries.length - 1}>Next →</button>
+        <span class="status">{index + 1} / {entries.length}</span>
+        {#if kind === "text" && prediction?.text && !prediction.exact}
+          <button
+            class="secondary"
+            on:click={() => onCorrect(prediction.text)}
+            disabled={entry.verified}
+            title={entry.verified
+              ? "verified labels are locked"
+              : "replace the stored label with the model output"}
+          >
+            Use model answer
+          </button>
+        {/if}
+        <button
+          class="secondary"
+          on:click={onRelabel}
+          title="Edit points and boxes in the Label tab"
+        >Move back to queue</button>
+        <button class="danger" on:click={onDelete}>Delete</button>
+      </div>
+    </div>
   {/if}
-  <div class="toolbar">
-    <button
-      class="secondary"
-      on:click={onPrev}
-      disabled={editing || index === 0}
-    >← Previous</button>
-    <button
-      class="secondary"
-      on:click={onNext}
-      disabled={editing || index >= entries.length - 1}
-    >Next →</button>
-    <span class="status">{index + 1} / {entries.length}</span>
-    {#if kind === "text" && prediction?.text && !prediction.exact}
-      <button
-        class="secondary"
-        on:click={() => onCorrect(prediction.text)}
-        disabled={editing || entry.verified}
-        title={entry.verified
-          ? "verified labels are locked"
-          : "replace the stored label with the model output"}
-      >
-        Use model answer
-      </button>
-    {/if}
-    <button
-      class="secondary"
-      on:click={onRelabel}
-      disabled={editing}
-      title="Edit points and boxes in the Label tab"
-    >Move back to queue</button>
-    <button class="danger" on:click={onDelete} disabled={editing}>Delete</button>
-  </div>
 {/if}
-<p class="msg">{message}</p>

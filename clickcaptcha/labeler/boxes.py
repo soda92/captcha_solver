@@ -55,6 +55,8 @@ def normalize_boxes(boxes, width: int, height: int) -> list[dict]:
             continue
         role = item.get("role") if item.get("role") in BOX_ROLES else "glyph"
         record: dict = {"role": role, "box": box}
+        if item.get("reviewed"):
+            record["reviewed"] = True
         if role == "prompt":
             try:
                 order = int(item.get("order") or 0)

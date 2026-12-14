@@ -324,6 +324,9 @@ import TrainTab from "./components/TrainTab.svelte";
       }
       if (filter === "auto-boxes") return entry.boxes_source === "auto";
       if (filter === "reviewed-boxes") return entry.boxes_source === "review";
+      if (filter === "unreviewed-boxes") {
+        return boxes.some((box) => !box.reviewed);
+      }
       return true;
     });
   }
@@ -621,6 +624,11 @@ import TrainTab from "./components/TrainTab.svelte";
       <p><kbd>Enter</kbd> save (click mode / text code)</p>
       <p><kbd>S</kbd> skip · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo clicks</p>
       <p><kbd>←↑↓→</kbd> nudge the last click (Shift = 5 px)</p>
+      <p>
+        <strong>Box edit:</strong> <kbd>N</kbd> draw box ·
+        <kbd>P</kbd> prompt/glyph · <kbd>R</kbd> reviewed ·
+        <kbd>Delete</kbd> remove box · <kbd>Esc</kbd> cancel
+      </p>
       <p><kbd>?</kbd> this help · <kbd>Esc</kbd> close</p>
       <p>
         <strong>Train tab:</strong> only “Train VONE” trains the VONE model; the
