@@ -40,6 +40,7 @@ from .store import (
     rewrite_index,
     sanitize_code,
     save_sample,
+    update_boxes,
     update_label,
 )
 
@@ -702,6 +703,50 @@ def create_site(contexts: list[LabelerContext], webui: Path):
         context = current_context(payload)
         predictions.pop((context.provider, str(payload.get("sha", ""))), None)
         return review_action("relabel", payload)
+
+    @app.post("/api/labeled/boxes")
+    def api_labeled_boxes():
+        payload = request.get_json(silent=True) or {}
+        context = current_context(payload)
+        if context.mode != "click":
+            return fail(400, "box editing is only available in click mode")
+        sha = str(payload.get("sha", ""))
+        if not sha:
+            return fail(400, "sha is required")
+        entries = load_index(context.sample_root, context.provider)
+        entry = next((e for e in entries if str(e.get("image_sha256")) == sha), None)
+        if not entry or not entry.get("_file"):
+            return fail(404, "sample not found")
+        image_path = Path(entry["_file"])
+        try:
+            with Image.open(image_path) as image:
+                width, height = image.size
+        except Exception as exc:  # noqa: BLE001 - corrupt/missing image
+            return fail(404, f"cannot read sample image: {exc}")
+        boxes = normalize_boxes(payload.get("boxes") or [], width, height)
+        if not boxes:
+            return fail(400, "expected at least one box")
+        prompt_chars = normalize_prompt_chars(payload.get("prompt_chars") or [])
+        try:
+            photo_start = int(payload.get("photo_start") or 0)
+        except (TypeError, ValueError):
+            photo_start = int(entry.get("photo_start") or 0)
+        if photo_start <= 0:
+            photo_start = int(entry.get("photo_start") or 0)
+        try:
+            updated = update_boxes(
+                context.sample_root,
+                context.provider,
+                sha,
+                boxes=boxes,
+                prompt_chars=prompt_chars,
+                photo_start=photo_start,
+            )
+        except OSError as exc:
+            return fail(500, str(exc))
+        if updated is None:
+            return fail(404, "sample not found in index")
+        return jsonify({"ok": True, "entry": updated})
 
     @app.post("/api/labeled/correct")
     def api_correct():

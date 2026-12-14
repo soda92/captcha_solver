@@ -186,4 +186,50 @@ def save_sample(
     image_path.unlink()
     return target
 
-
+def update_boxes(
+    samples_root: Path,
+    provider: str,
+    sha: str,
+    *,
+    boxes: list[dict],
+    prompt_chars: list[str] | None = None,
+    photo_start: int | None = None,
+) -> dict | None:
+    """Update a saved click sample's box annotations in place."""
+    directory = provider_dir(samples_root, provider)
+    path = directory / "index.jsonl"
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    updated_lines: list[str] = []
+    updated_entry: dict | None = None
+    for line in lines:
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError:
+            updated_lines.append(line)
+            continue
+        if str(entry.get("image_sha256", "")) == sha:
+            entry["boxes"] = boxes
+            entry["boxes_source"] = "review"
+            if prompt_chars:
+                entry["prompt_chars"] = prompt_chars
+            else:
+                entry.pop("prompt_chars", None)
+            if photo_start and photo_start > 0:
+                entry["photo_start"] = int(photo_start)
+            updated_entry = entry
+            updated_lines.append(json.dumps(entry, ensure_ascii=False))
+        else:
+            updated_lines.append(line)
+    if updated_entry is None:
+        return None
+    tmp = path.with_name(".index.jsonl.tmp")
+    tmp.write_text(
+        "\n".join(updated_lines) + ("\n" if updated_lines else ""),
+        encoding="utf-8",
+    )
+    os.chmod(tmp, 0o600)
+    tmp.replace(path)
+    return updated_entry

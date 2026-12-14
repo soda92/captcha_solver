@@ -403,6 +403,24 @@ import TrainTab from "./components/TrainTab.svelte";
     }
   }
 
+  async function saveReviewBoxes(sha, boxes, promptChars, photoStart) {
+    try {
+      const data = await api("/api/labeled/boxes", {
+        sha,
+        boxes,
+        prompt_chars: promptChars,
+        photo_start: photoStart,
+      });
+      await loadReview();
+      await refreshStats();
+      reviewMessage = "Boxes saved and marked reviewed.";
+      return data.entry || true;
+    } catch (error) {
+      reviewMessage = String(error.message || error);
+      return false;
+    }
+  }
+
   async function correctLabel(label) {
     const entry = filteredReview()[reviewIndex];
     if (!entry) return;
@@ -580,6 +598,7 @@ import TrainTab from "./components/TrainTab.svelte";
       onDelete={() => reviewAction("delete")}
       onRelabel={() => reviewAction("relabel")}
       onCorrect={correctLabel}
+      onSaveBoxes={saveReviewBoxes}
     />
   {:else if tab === "train"}
     <TrainTab />

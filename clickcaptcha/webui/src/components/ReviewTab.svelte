@@ -15,10 +15,73 @@
   export let onDelete = () => {};
   export let onRelabel = () => {};
   export let onCorrect = () => {};
+  export let onSaveBoxes = async () => false;
+
+  let imgEl = null;
+  let svgEl = null;
+  let boxes = [];
+  let boxSeq = 0;
+  let loadedSha = "";
+  let selectedBox = null;
+  let editing = false;
+  let drawBox = false;
+  let drawing = null;
+  let dragging = null;
+  let promptChars = "";
+  let photoStart = 0;
+  let saving = false;
 
   $: entry = entries[index];
   $: kind = entry ? entry.kind || mode : "click";
   $: natural = { w: (entry && entry.width) || 272, h: (entry && entry.height) || 192 };
+  $: pointCount = (entry && entry.points ? entry.points.length : 0);
+  $: entrySha = entry ? entry.image_sha256 || "" : "";
+  $: if (entrySha !== loadedSha) {
+    loadedSha = entrySha;
+    editing = false;
+    saving = false;
+    drawBox = false;
+    drawing = null;
+    dragging = null;
+    selectedBox = null;
+    loadBoxesFromEntry(entry);
+  }
+  $: selectedItem = boxes.find((item) => item.id === selectedBox) || null;
+  $: promptBoxCount = boxes.filter((item) => item.role === "prompt").length;
+  $: targetBoxCount = boxes.filter((item) => item.target_order != null).length;
+  $: distractorCount = boxes.filter(
+    (item) => item.role !== "prompt" && item.target_order == null,
+  ).length;
+  $: promptOrderMax = Math.max(
+    0,
+    ...boxes
+      .filter((item) => item.role === "prompt")
+      .map((item) => Number(item.order) || 0),
+  );
+  $: targetOrderMax = Math.max(
+    pointCount,
+    ...boxes
+      .filter((item) => item.target_order != null)
+      .map((item) => Number(item.target_order) || 0),
+  );
+  $: canDeleteSelected = Boolean(
+    selectedItem &&
+      selectedItem.role === "glyph" &&
+      selectedItem.target_order == null,
+  );
+  $: pairPreviews = buildPairPreviews(boxes, editing, entry, kind);
+  $: canSaveBoxes =
+    boxes.length > 0 &&
+    targetBoxCount >= pointCount &&
+    promptBoxCount >= pointCount;
+  $: boxWarning = !editing
+    ? ""
+    : targetBoxCount < pointCount
+      ? `Target boxes ${targetBoxCount}/${pointCount}`
+      : promptBoxCount < pointCount
+        ? `Prompt boxes ${promptBoxCount}/${pointCount}`
+        : "";
+
   $: meta = entry
     ? [
         `label: ${entry.label || ""}`,
@@ -35,6 +98,22 @@
       ].join("\n")
     : "";
 
+  function makeBox(raw) {
+    return { id: ++boxSeq, role: "glyph", ...raw };
+  }
+
+  function loadBoxesFromEntry(item) {
+    boxes = (item?.boxes || []).map((box) =>
+      makeBox({
+        ...box,
+        box: Array.isArray(box.box) ? [...box.box] : [0, 0, 1, 1],
+      }),
+    );
+    promptChars = (item?.prompt_chars || []).join("");
+    photoStart = Number(item?.photo_start || 0);
+    selectedBox = null;
+  }
+
   function boxLabel(box) {
     if (box.role === "prompt") return `P${box.order ?? ""}`;
     if (box.target_order != null) return `T${box.target_order}`;
@@ -49,7 +128,279 @@
       encodeURIComponent(provider)
     );
   }
+
+  function naturalPoint(event) {
+    if (!imgEl || !natural.w || !natural.h) return null;
+    const rect = imgEl.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    const localX = event.clientX - rect.left;
+    const localY = event.clientY - rect.top;
+    return {
+      x: Math.max(0, Math.min(natural.w - 1,
+        Math.round((localX * natural.w) / rect.width))),
+      y: Math.max(0, Math.min(natural.h - 1,
+        Math.round((localY * natural.h) / rect.height))),
+    };
+  }
+
+  function clampBox(box) {
+    const x1 = Math.max(0, Math.min(natural.w - 2, Math.round(box[0])));
+    const y1 = Math.max(0, Math.min(natural.h - 2, Math.round(box[1])));
+    const x2 = Math.max(x1 + 1, Math.min(natural.w - 1, Math.round(box[2])));
+    const y2 = Math.max(y1 + 1, Math.min(natural.h - 1, Math.round(box[3])));
+    return [x1, y1, x2, y2];
+  }
+
+  function updateBox(id, nextBox) {
+    boxes = boxes.map((item) =>
+      item.id === id ? { ...item, box: clampBox(nextBox) } : item,
+    );
+  }
+
+  function updateBoxObject(next) {
+    boxes = boxes.map((item) => (item.id === next.id ? next : item));
+  }
+
+  function startDrag(event, item) {
+    if (!editing) return;
+    event.stopPropagation();
+    event.preventDefault();
+    selectedBox = item.id;
+    const point = naturalPoint(event);
+    if (!point) return;
+    dragging = {
+      id: item.id,
+      mode: "move",
+      start: point,
+      orig: [...item.box],
+    };
+    svgEl?.setPointerCapture?.(event.pointerId);
+  }
+
+  function startResize(event, item) {
+    if (!editing) return;
+    event.stopPropagation();
+    event.preventDefault();
+    selectedBox = item.id;
+    const point = naturalPoint(event);
+    if (!point) return;
+    dragging = {
+      id: item.id,
+      mode: "resize",
+      start: point,
+      orig: [...item.box],
+    };
+    svgEl?.setPointerCapture?.(event.pointerId);
+  }
+
+  function onSvgDown(event) {
+    if (!editing) return;
+    if (drawBox) {
+      const point = naturalPoint(event);
+      if (!point) return;
+      event.preventDefault();
+      drawing = { x1: point.x, y1: point.y, x2: point.x, y2: point.y };
+      svgEl?.setPointerCapture?.(event.pointerId);
+    } else {
+      selectedBox = null;
+    }
+  }
+
+  function onSvgMove(event) {
+    if (!editing) return;
+    const point = naturalPoint(event);
+    if (!point) return;
+    if (drawing) {
+      drawing = { ...drawing, x2: point.x, y2: point.y };
+      return;
+    }
+    if (!dragging) return;
+    const dx = point.x - dragging.start.x;
+    const dy = point.y - dragging.start.y;
+    const [x1, y1, x2, y2] = dragging.orig;
+    if (dragging.mode === "move") {
+      updateBox(dragging.id, [x1 + dx, y1 + dy, x2 + dx, y2 + dy]);
+    } else {
+      updateBox(dragging.id, [x1, y1, x2 + dx, y2 + dy]);
+    }
+  }
+
+  function onSvgUp(event) {
+    if (drawing) {
+      const box = clampBox([
+        Math.min(drawing.x1, drawing.x2),
+        Math.min(drawing.y1, drawing.y2),
+        Math.max(drawing.x1, drawing.x2),
+        Math.max(drawing.y1, drawing.y2),
+      ]);
+      if (box[2] - box[0] >= 4 && box[3] - box[1] >= 4) {
+        const item = makeBox({ role: "glyph", box, source: "manual" });
+        boxes = [...boxes, item];
+        selectedBox = item.id;
+      }
+      drawing = null;
+      drawBox = false;
+    }
+    if (dragging) {
+      dragging = null;
+    }
+    if (svgEl?.hasPointerCapture?.(event.pointerId)) {
+      svgEl.releasePointerCapture(event.pointerId);
+    }
+  }
+
+  function deleteSelected() {
+    if (!canDeleteSelected) return;
+    boxes = boxes.filter((item) => item.id !== selectedBox);
+    selectedBox = null;
+  }
+
+  function toggleRole() {
+    if (!selectedItem) return;
+    if (selectedItem.role === "prompt") {
+      const next = { ...selectedItem, role: "glyph" };
+      delete next.order;
+      delete next.target_order;
+      delete next.angle;
+      next.source = "manual";
+      updateBoxObject(next);
+    } else {
+      const next = { ...selectedItem, role: "prompt", order: promptOrderMax + 1 };
+      delete next.target_order;
+      delete next.angle;
+      updateBoxObject(next);
+    }
+  }
+
+  function setPromptOrder(event) {
+    if (!selectedItem || selectedItem.role !== "prompt") return;
+    const order = Math.max(1, Number(event.target.value) || 1);
+    updateBoxObject({ ...selectedItem, role: "prompt", order });
+  }
+
+  function setTargetOrder(event) {
+    if (!selectedItem || selectedItem.role === "prompt") return;
+    const value = event.target.value;
+    const next = { ...selectedItem };
+    if (value === "glyph") {
+      delete next.target_order;
+      delete next.angle;
+    } else {
+      next.target_order = Math.max(1, Number(value) || 1);
+    }
+    updateBoxObject(next);
+  }
+
+  function onPromptChars(event) {
+    promptChars = event.target.value;
+  }
+
+  function startEdit() {
+    loadBoxesFromEntry(entry);
+    editing = true;
+    drawBox = false;
+    drawing = null;
+    dragging = null;
+  }
+
+  function cancelEdit() {
+    editing = false;
+    saving = false;
+    drawBox = false;
+    drawing = null;
+    dragging = null;
+    selectedBox = null;
+    loadBoxesFromEntry(entry);
+  }
+
+  async function saveBoxes() {
+    if (!entry || !canSaveBoxes || saving) return;
+    saving = true;
+    const payload = boxes.map((item) => {
+      const { id, ...rest } = item;
+      return rest;
+    });
+    const result = await onSaveBoxes(
+      entry.image_sha256,
+      payload,
+      promptChars,
+      photoStart,
+    );
+    saving = false;
+    if (result) {
+      editing = false;
+      drawBox = false;
+      drawing = null;
+      dragging = null;
+      selectedBox = null;
+      if (typeof result === "object") {
+        loadBoxesFromEntry(result);
+      }
+    }
+  }
+
+  function buildPairPreviews(items, isEditing, image, currentKind) {
+    if (!isEditing || !image || currentKind !== "click") return [];
+    const prompts = new Map();
+    const targets = new Map();
+    for (const item of items) {
+      if (item.role === "prompt" && item.order != null) {
+        prompts.set(Number(item.order), item);
+      } else if (item.target_order != null) {
+        targets.set(Number(item.target_order), item);
+      }
+    }
+    const orders = [...new Set([...prompts.keys(), ...targets.keys()])].sort(
+      (a, b) => a - b,
+    );
+    return orders.map((order) => ({
+      order,
+      prompt: prompts.get(order) || null,
+      target: targets.get(order) || null,
+    }));
+  }
+
+  function cropStyle(box) {
+    if (!entry || !natural.w || !natural.h || !box) return "";
+    const width = Math.max(1, box[2] - box[0] + 1);
+    const height = Math.max(1, box[3] - box[1] + 1);
+    const scale = Math.min(44 / height, 120 / width);
+    const bgW = natural.w * scale;
+    const bgH = natural.h * scale;
+    return [
+      `width:${Math.max(8, Math.round(width * scale))}px`,
+      `height:${Math.max(8, Math.round(height * scale))}px`,
+      `background-image:url('${imageUrl(entry)}')`,
+      `background-size:${bgW}px ${bgH}px`,
+      `background-position:${-box[0] * scale}px ${-box[1] * scale}px`,
+    ].join(";");
+  }
+
+  function handleBoxKey(event) {
+    if (!editing || !entry) return;
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName)) return;
+    const key = event.key.toLowerCase();
+    if (
+      (event.key === "Delete" || event.key === "Backspace") &&
+      canDeleteSelected
+    ) {
+      event.preventDefault();
+      deleteSelected();
+    } else if (event.key === "Escape") {
+      selectedBox = null;
+      drawing = null;
+      drawBox = false;
+    } else if (key === "n") {
+      drawBox = true;
+      selectedBox = null;
+    } else if (key === "p") {
+      toggleRole();
+    }
+  }
 </script>
+
+<svelte:window on:keydown={handleBoxKey} />
 
 <p class="hint">
   Confirmed samples. Green = your clicks, orange = the solver's prediction.
@@ -60,6 +411,7 @@
     id="review-filter"
     name="review-filter"
     value={filter}
+    disabled={editing}
     on:change={(event) => onFilter(event.target.value)}
   >
     <option value="all">all</option>
@@ -72,6 +424,9 @@
     {/if}
   </select>
   <span class="status">{entries.length} shown</span>
+  {#if kind === "click" && entry && !editing}
+    <button class="secondary" on:click={startEdit}>Edit boxes</button>
+  {/if}
 </div>
 {#if !entries.length}
   <p class="empty">
@@ -79,38 +434,62 @@
   </p>
 {:else if entry}
   <div class="stage review">
-    <img src={imageUrl(entry)} alt="labeled captcha" draggable="false"
+    <img bind:this={imgEl} src={imageUrl(entry)} alt="labeled captcha" draggable="false"
          style={`width:${Math.min(natural.w * 2, 860)}px`} />
-    {#if entry.boxes && entry.boxes.length}
-      <svg
-        class="box-layer"
-        viewBox={`0 0 ${natural.w} ${natural.h}`}
-        preserveAspectRatio="none"
-      >
-        {#each entry.boxes as box}
+    <svg
+      bind:this={svgEl}
+      class="box-layer"
+      class:edit={editing}
+      viewBox={`0 0 ${natural.w} ${natural.h}`}
+      preserveAspectRatio="none"
+      on:pointerdown={onSvgDown}
+      on:pointermove={onSvgMove}
+      on:pointerup={onSvgUp}
+    >
+      {#each boxes as box (box.id)}
+        <rect
+          class="box-rect"
+          class:prompt={box.role === "prompt"}
+          class:target={box.target_order != null}
+          class:glyph={box.role === "glyph" && box.target_order == null}
+          class:selected={editing && selectedBox === box.id}
+          x={box.box[0]}
+          y={box.box[1]}
+          width={box.box[2] - box.box[0] + 1}
+          height={box.box[3] - box.box[1] + 1}
+          on:pointerdown={(event) => startDrag(event, box)}
+        />
+        <text class="box-label" x={box.box[0] + 2} y={box.box[1] + 9}>
+          {boxLabel(box)}
+        </text>
+        {#if editing && selectedBox === box.id}
           <rect
-            class="box-rect"
-            class:prompt={box.role === "prompt"}
-            class:target={box.target_order != null}
-            class:glyph={box.role === "glyph" && box.target_order == null}
-            x={box.box[0]}
-            y={box.box[1]}
-            width={box.box[2] - box.box[0] + 1}
-            height={box.box[3] - box.box[1] + 1}
+            class="box-handle"
+            x={box.box[2] - 4}
+            y={box.box[3] - 4}
+            width="8"
+            height="8"
+            on:pointerdown={(event) => startResize(event, box)}
           />
-          <text class="box-label" x={box.box[0] + 2} y={box.box[1] + 9}>
-            {boxLabel(box)}
-          </text>
-        {/each}
-      </svg>
-    {/if}
+        {/if}
+      {/each}
+      {#if drawing}
+        <rect
+          class="box-drawing"
+          x={Math.min(drawing.x1, drawing.x2)}
+          y={Math.min(drawing.y1, drawing.y2)}
+          width={Math.abs(drawing.x2 - drawing.x1)}
+          height={Math.abs(drawing.y2 - drawing.y1)}
+        />
+      {/if}
+    </svg>
     {#each entry.points || [] as point, i}
       <span class="marker review"
             style={`left:${(point[0] / natural.w) * 100}%;top:${(point[1] / natural.h) * 100}%`}>
         {i + 1}
       </span>
     {/each}
-    {#if prediction && prediction.coordinates}
+    {#if prediction && prediction.coordinates && !editing}
       {#each prediction.coordinates as point, i}
         <span class="marker predicted"
               title={`error ${prediction.errors?.[i] ?? "?"} px`}
@@ -120,39 +499,163 @@
       {/each}
     {/if}
   </div>
-  <pre class="meta">{meta}</pre>
-  {#if predictionLoading}
-    <p class="hint">Running the model on this sample…</p>
-  {:else if predictionError}
-    <p class="msg">Prediction unavailable: {predictionError}</p>
-  {:else if prediction && prediction.text !== undefined}
-    <p class="hint">
-      Model: <strong class="code-font">{prediction.text || "(empty)"}</strong>
-      {prediction.exact
-        ? "· matches the label"
-        : `· ${prediction.distance} edit(s) from the label`}
-      {#if prediction.confidence !== undefined}
-        · confidence {prediction.confidence} (margin {prediction.margin})
+  {#if editing}
+    <div class="toolbar">
+      <button
+        class="secondary"
+        title="Draw a new distractor glyph box (N)"
+        on:click={() => {
+          drawBox = true;
+          selectedBox = null;
+        }}
+      >
+        + Glyph box
+      </button>
+      <button
+        class="secondary"
+        title="Delete the selected distractor glyph (Delete)"
+        on:click={deleteSelected}
+        disabled={!canDeleteSelected}
+      >
+        Delete glyph
+      </button>
+      <button
+        class="secondary"
+        title="Switch prompt / glyph role (P)"
+        on:click={toggleRole}
+        disabled={!selectedItem}
+      >
+        Prompt ⇄ Glyph
+      </button>
+      {#if selectedItem}
+        {#if selectedItem.role === "prompt"}
+          <label class="hint">
+            prompt #
+            <select value={selectedItem.order ?? 1} on:change={setPromptOrder}>
+              {#each Array(Math.max(promptOrderMax, 3)).fill(0) as _, i}
+                <option value={i + 1}>{i + 1}</option>
+              {/each}
+            </select>
+          </label>
+        {:else}
+          <label class="hint">
+            role
+            <select
+              value={selectedItem.target_order ?? "glyph"}
+              on:change={setTargetOrder}
+            >
+              <option value="glyph">glyph (distractor)</option>
+              {#each Array(Math.max(targetOrderMax, 3)).fill(0) as _, i}
+                <option value={i + 1}>target {i + 1}</option>
+              {/each}
+            </select>
+          </label>
+        {/if}
       {/if}
-    </p>
-  {:else if prediction}
+      <label class="hint">
+        prompt chars
+        <input
+          type="text"
+          value={promptChars}
+          on:input={onPromptChars}
+          placeholder="optional"
+          style="width:120px"
+        />
+      </label>
+      <button
+        class="primary"
+        on:click={saveBoxes}
+        disabled={!canSaveBoxes || saving}
+      >
+        {saving ? "Saving…" : "Save boxes"}
+      </button>
+      <button class="secondary" on:click={cancelEdit} disabled={saving}>
+        Cancel
+      </button>
+      <span class="status">
+        {promptBoxCount} prompt · {targetBoxCount}/{pointCount} target ·
+        {distractorCount} glyph
+      </span>
+    </div>
     <p class="hint">
-      Solver: confidence {prediction.confidence}, {prediction.exact
-        ? "accepted"
-        : "miss"} (≤{prediction.tolerance}px); errors: [{(
-        prediction.errors || []
-      ).join(", ")}] px
+      Blue = prompt (source), green = target, gray = glyph. Drag boxes to
+      move, use the corner handle to resize, draw a new glyph box (N),
+      Delete removes a selected gray box, P switches prompt/glyph role.
     </p>
+    {#if boxWarning}
+      <p class="hint warn">{boxWarning}</p>
+    {/if}
+    {#if pairPreviews.length}
+      <div class="pair-previews">
+        {#each pairPreviews as pair (pair.order)}
+          <div class="pair-card">
+            <span class="pair-title">#{pair.order}</span>
+            {#if pair.prompt}
+              <div
+                class="crop"
+                style={cropStyle(pair.prompt.box)}
+                title={`prompt ${pair.order}`}
+              ></div>
+            {:else}
+              <div class="crop missing"></div>
+            {/if}
+            <span class="pair-arrow">→</span>
+            {#if pair.target}
+              <div
+                class="crop"
+                style={cropStyle(pair.target.box)}
+                title={`target ${pair.order}`}
+              ></div>
+            {:else}
+              <div class="crop missing"></div>
+            {/if}
+          </div>
+        {/each}
+      </div>
+    {/if}
+  {:else}
+    <pre class="meta">{meta}</pre>
+    {#if predictionLoading}
+      <p class="hint">Running the model on this sample…</p>
+    {:else if predictionError}
+      <p class="msg">Prediction unavailable: {predictionError}</p>
+    {:else if prediction && prediction.text !== undefined}
+      <p class="hint">
+        Model: <strong class="code-font">{prediction.text || "(empty)"}</strong>
+        {prediction.exact
+          ? "· matches the label"
+          : `· ${prediction.distance} edit(s) from the label`}
+        {#if prediction.confidence !== undefined}
+          · confidence {prediction.confidence} (margin {prediction.margin})
+        {/if}
+      </p>
+    {:else if prediction}
+      <p class="hint">
+        Solver: confidence {prediction.confidence}, {prediction.exact
+          ? "accepted"
+          : "miss"} (≤{prediction.tolerance}px); errors: [{(
+          prediction.errors || []
+        ).join(", ")}] px
+      </p>
+    {/if}
   {/if}
   <div class="toolbar">
-    <button class="secondary" on:click={onPrev} disabled={index === 0}>← Previous</button>
-    <button class="secondary" on:click={onNext} disabled={index >= entries.length - 1}>Next →</button>
+    <button
+      class="secondary"
+      on:click={onPrev}
+      disabled={editing || index === 0}
+    >← Previous</button>
+    <button
+      class="secondary"
+      on:click={onNext}
+      disabled={editing || index >= entries.length - 1}
+    >Next →</button>
     <span class="status">{index + 1} / {entries.length}</span>
     {#if kind === "text" && prediction?.text && !prediction.exact}
       <button
         class="secondary"
         on:click={() => onCorrect(prediction.text)}
-        disabled={entry.verified}
+        disabled={editing || entry.verified}
         title={entry.verified
           ? "verified labels are locked"
           : "replace the stored label with the model output"}
@@ -163,9 +666,10 @@
     <button
       class="secondary"
       on:click={onRelabel}
+      disabled={editing}
       title="Edit points and boxes in the Label tab"
     >Move back to queue</button>
-    <button class="danger" on:click={onDelete}>Delete</button>
+    <button class="danger" on:click={onDelete} disabled={editing}>Delete</button>
   </div>
 {/if}
 <p class="msg">{message}</p>

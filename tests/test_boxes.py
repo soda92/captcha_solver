@@ -304,6 +304,49 @@ class BoxAPITest(unittest.TestCase):
         self.assertEqual(boxes[0]["photo_start"], 80)
         self.assertTrue((dest / "data.yaml").is_file())
 
+    def test_review_boxes_update_in_place(self):
+        image = self.root / "review.png"
+        Image.new("RGB", (100, 100), "white").save(image)
+        save_sample(
+            sample_root=self.samples,
+            provider="atrust",
+            image_path=image,
+            gateway="g",
+            kind="click",
+            points=[[20, 20], [50, 20]],
+            extra={
+                "boxes": sample_boxes(),
+                "boxes_source": "auto",
+                "photo_start": 80,
+            },
+        )
+        entry = load_index(self.samples, "atrust")[0]
+        sha = entry["image_sha256"]
+        boxes = sample_boxes()
+        boxes[2]["box"] = [7, 8, 29, 33]
+        response = self.client.post(
+            "/api/labeled/boxes",
+            json={
+                "sha": sha,
+                "boxes": boxes,
+                "prompt_chars": "甲乙",
+                "photo_start": 80,
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        updated = load_index(self.samples, "atrust")[0]
+        self.assertEqual(updated["boxes_source"], "review")
+        self.assertEqual(updated["points"], [[20, 20], [50, 20]])
+        self.assertEqual(updated["prompt_chars"], ["甲", "乙"])
+        self.assertEqual(updated["boxes"][2]["box"], [7, 8, 29, 33])
+        self.assertEqual(response.get_json()["entry"]["boxes_source"], "review")
+        missing = self.client.post("/api/labeled/boxes", json={"sha": "nope", "boxes": boxes})
+        self.assertEqual(missing.status_code, 404)
+        empty = self.client.post(
+            "/api/labeled/boxes", json={"sha": sha, "boxes": []}
+        )
+        self.assertEqual(empty.status_code, 400)
+
     @unittest.skipUnless(
         importlib.util.find_spec("cv2") is not None, "opencv not installed"
     )

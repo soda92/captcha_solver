@@ -85,8 +85,9 @@ mode has a 3× hover magnifier and arrow-key nudging (Shift = 5 px) for precise
 points, auto-proposes prompt/target/distractor boxes and has an Edit boxes
 review mode (drag/resize/draw, role/order assignment, source→target crop
 previews, keyboard shortcuts), Review filters all/verified/unverified/missing
-boxes/auto boxes/reviewed boxes, and the accuracy panel can export mismatches
-as CSV.
+boxes/auto boxes/reviewed boxes and an Edit boxes mode that repairs saved boxes
+in place (saves as `boxes_source: "review"` without redoing points), and the
+accuracy panel can export mismatches as CSV.
 
 vpngui writes confirmed answers to
 `~/.config/vpngui/captcha-samples/atrust/` (rejected attempts are kept under
