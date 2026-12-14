@@ -1,0 +1,428 @@
+"""End-to-end aTrust evaluation: YOLO glyph detector + template matching.
+
+The YOLO detector proposes scene glyph boxes; each prompt glyph from the
+corrected caption strip is matched against the local scene around every
+candidate box with the existing rotation/scale template matcher, and the best
+one-to-one assignment (in prompt order) gives the predicted click centers.
+
+    python -m clickcaptcha.pipeline --evaluate --provider atrust --split val
+
+This evaluates the whole pipeline, not just detector mAP: candidate recall,
+matching point accuracy, exact click accuracy and localization error.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import itertools
+import json
+import math
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from clickcaptcha.labeler.config import default_samples
+from clickcaptcha.labeler.store import load_index
+from clickcaptcha.solver import _match_template, caption_start, caption_templates
+
+MODELS_DIR = Path(__file__).resolve().parent / "models"
+LOCAL_PATCH = 72
+
+
+def default_model_path() -> Path:
+    for name in ("atrust_yolo.pt", "atrust_yolo_smoke2.pt"):
+        path = MODELS_DIR / name
+        if path.is_file():
+            return path
+    return MODELS_DIR / "atrust_yolo_smoke2.pt"
+
+
+def load_yolo(path: Path | str):
+    try:
+        from ultralytics import YOLO
+    except ImportError as exc:  # pragma: no cover - optional dependency
+        raise RuntimeError(
+            "ultralytics not installed; install it or use the existing model"
+        ) from exc
+    if not Path(path).is_file():
+        raise FileNotFoundError(f"YOLO model not found: {path}")
+    return YOLO(str(path))
+
+
+def detect_boxes(
+    model,
+    scene_bgr: np.ndarray,
+    *,
+    conf: float = 0.15,
+    iou: float = 0.5,
+    imgsz: int = 416,
+    device: str = "cpu",
+    max_candidates: int = 14,
+) -> list[tuple[float, float, float, float, float]]:
+    """Run YOLO on the scene crop; return [(x1, y1, x2, y2, confidence)]."""
+    if scene_bgr.size == 0:
+        return []
+    result = model.predict(
+        scene_bgr,
+        imgsz=imgsz,
+        conf=conf,
+        iou=iou,
+        device=device,
+        verbose=False,
+    )[0]
+    boxes = getattr(result, "boxes", None)
+    if boxes is None or len(boxes) == 0:
+        return []
+    xyxy = boxes.xyxy.cpu().numpy()
+    scores = boxes.conf.cpu().numpy()
+    ordered = sorted(
+        (
+            (
+                float(x1),
+                float(y1),
+                float(x2),
+                float(y2),
+                float(score),
+            )
+            for (x1, y1, x2, y2), score in zip(xyxy, scores)
+        ),
+        key=lambda item: -item[4],
+    )
+    return ordered[:max_candidates]
+
+
+def _local_match_score(
+    blurred_scene: np.ndarray,
+    template: np.ndarray,
+    box: tuple[float, float, float, float],
+) -> tuple[float, int, int]:
+    x1, y1, x2, y2 = box
+    height, width = blurred_scene.shape
+    xa = max(0, int(x1) - 8)
+    ya = max(0, int(y1) - 8)
+    xb = min(width, int(x2) + 9)
+    yb = min(height, int(y2) + 9)
+    if xb - xa < LOCAL_PATCH:
+        extra = LOCAL_PATCH - (xb - xa)
+        xa = max(0, xa - extra // 2)
+        xb = min(width, xb + extra // 2)
+    if yb - ya < LOCAL_PATCH:
+        extra = LOCAL_PATCH - (yb - ya)
+        ya = max(0, ya - extra // 2)
+        yb = min(height, yb + extra // 2)
+    patch = blurred_scene[ya:yb, xa:xb]
+    if patch.shape[0] < 8 or patch.shape[1] < 8:
+        return -1.0, round((x1 + x2) / 2), round((y1 + y2) / 2)
+    score, mx, my, _scale, _angle = _match_template(patch, template)
+    return float(score), int(mx + xa), int(my + ya)
+
+
+def match_candidates(
+    gray: np.ndarray,
+    start: int,
+    caption: np.ndarray,
+    glyph_boxes: list[list[int]],
+    candidate_boxes: list[tuple[float, float, float, float, float]],
+) -> dict:
+    """Match prompt glyphs to YOLO candidates and return predicted centers."""
+    if len(glyph_boxes) != 3:
+        raise ValueError(f"expected 3 caption glyphs, got {len(glyph_boxes)}")
+    if len(candidate_boxes) < 3:
+        raise ValueError(
+            f"detector found only {len(candidate_boxes)} candidates"
+        )
+    scene = cv2.GaussianBlur(
+        gray[:start].astype(np.float32), (3, 3), 0
+    )
+    centers = [
+        (
+            round((box[0] + box[2]) / 2),
+            round((box[1] + box[3]) / 2),
+            float(box[4]),
+        )
+        for box in candidate_boxes
+    ]
+    similarity = np.zeros((3, len(candidate_boxes)), dtype=np.float32)
+    for prompt_index, glyph in enumerate(glyph_boxes):
+        template = caption[
+            glyph[1] : glyph[3] + 1, glyph[0] : glyph[2] + 1
+        ]
+        for cand_index, box in enumerate(candidate_boxes):
+            score, _mx, _my = _local_match_score(
+                scene, template, box[:4]
+            )
+            similarity[prompt_index, cand_index] = score
+
+    best_choice = None
+    best_score = -1e9
+    for choice in itertools.permutations(
+        range(len(candidate_boxes)), 3
+    ):
+        score = sum(similarity[i, choice[i]] for i in range(3))
+        if score > best_score:
+            best_score = score
+            best_choice = choice
+    assert best_choice is not None
+    coordinates = [[centers[j][0], centers[j][1]] for j in best_choice]
+    confidence = min(
+        float(similarity[i, best_choice[i]]) for i in range(3)
+    )
+    return {
+        "coordinates": coordinates,
+        "confidence": round(max(0.0, confidence), 3),
+        "candidates": len(candidate_boxes),
+        "scores": [
+            [round(float(v), 3) for v in row] for row in similarity
+        ],
+    }
+
+
+def solve_image(
+    image_path: Path | str,
+    model,
+    *,
+    conf: float = 0.15,
+    imgsz: int = 416,
+    device: str = "cpu",
+) -> dict:
+    image = cv2.imread(str(image_path), cv2.IMREAD_COLOR)
+    if image is None:
+        raise ValueError(f"could not decode image: {image_path}")
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    start = caption_start(gray)
+    caption, glyph_boxes = caption_templates(gray, start)
+    scene = image[:start]
+    boxes = detect_boxes(
+        model, scene, conf=conf, imgsz=imgsz, device=device
+    )
+    result = match_candidates(gray, start, caption, glyph_boxes, boxes)
+    result["detector_boxes"] = len(boxes)
+    return result
+
+
+def _val_member(entry: dict, val_fraction: float) -> bool:
+    sha = str(entry.get("image_sha256") or "")
+    bucket = int(hashlib.sha1(sha.encode()).hexdigest()[:8], 16) / 0xFFFFFFFF
+    return bucket < val_fraction
+
+
+def select_entries(
+    samples_root: Path,
+    provider: str,
+    *,
+    split: str = "val",
+    val_fraction: float = 0.2,
+) -> list[dict]:
+    entries = [
+        entry
+        for entry in load_index(samples_root, provider)
+        if (entry.get("kind") or "click") == "click"
+        and entry.get("_file")
+        and entry.get("points")
+    ]
+    if split == "all":
+        return entries
+    if split not in ("train", "val"):
+        raise ValueError("split must be train, val or all")
+    result = []
+    for entry in entries:
+        is_val = _val_member(entry, val_fraction)
+        if (split == "val" and is_val) or (split == "train" and not is_val):
+            result.append(entry)
+    return result
+
+
+def evaluate_pipeline(
+    samples_root: Path,
+    provider: str = "atrust",
+    *,
+    model_path: Path | str | None = None,
+    split: str = "val",
+    val_fraction: float = 0.2,
+    conf: float = 0.15,
+    imgsz: int = 416,
+    device: str = "cpu",
+    tolerance: float = 15.0,
+) -> dict:
+    model = load_yolo(model_path or default_model_path())
+    entries = select_entries(
+        samples_root,
+        provider,
+        split=split,
+        val_fraction=val_fraction,
+    )
+    exact = 0
+    failures = 0
+    errors: list[float] = []
+    point_correct = 0
+    point_total = 0
+    detector_hits = 0
+    detector_total = 0
+    candidate_counts: list[int] = []
+    evaluated = 0
+    for entry in entries:
+        path = Path(entry["_file"])
+        image = cv2.imread(str(path), cv2.IMREAD_COLOR)
+        if image is None:
+            failures += 1
+            continue
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+        start = int(entry.get("photo_start") or caption_start(gray))
+        if start <= 0 or start >= len(gray):
+            start = caption_start(gray)
+        if start <= 0 or start >= len(gray):
+            failures += 1
+            continue
+        caption, glyph_boxes = caption_templates(gray, start)
+        expected = entry.get("points") or []
+        try:
+            boxes = detect_boxes(
+                model,
+                image[:start],
+                conf=conf,
+                imgsz=imgsz,
+                device=device,
+            )
+        except Exception:  # noqa: BLE001 - inference boundary
+            failures += 1
+            continue
+        candidate_counts.append(len(boxes))
+        centers = [
+            ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
+            for box in boxes
+        ]
+        for point in expected:
+            detector_total += 1
+            if any(
+                (point[0] - cx) ** 2 + (point[1] - cy) ** 2
+                <= tolerance**2
+                for cx, cy in centers
+            ):
+                detector_hits += 1
+        try:
+            result = match_candidates(
+                gray, start, caption, glyph_boxes, boxes
+            )
+        except Exception:  # noqa: BLE001 - caption/matcher failure
+            failures += 1
+            continue
+        predicted = result["coordinates"]
+        if len(predicted) != len(expected):
+            failures += 1
+            continue
+        evaluated += 1
+        distances = [
+            float(math.hypot(p[0] - q[0], p[1] - q[1]))
+            for p, q in zip(predicted, expected)
+        ]
+        errors.extend(distances)
+        point_total += len(expected)
+        point_correct += sum(distance <= tolerance for distance in distances)
+        if distances and all(distance <= tolerance for distance in distances):
+            exact += 1
+    images = len(entries)
+    return {
+        "split": split,
+        "images": images,
+        "evaluated": evaluated,
+        "failures": failures,
+        "tolerance_px": tolerance,
+        "detector_conf": conf,
+        "detector_imgsz": imgsz,
+        "detector_target_hits": detector_hits,
+        "detector_target_total": detector_total,
+        "detector_recall": round(
+            detector_hits / max(1, detector_total), 4
+        ),
+        "candidates_avg": round(
+            float(np.mean(candidate_counts)) if candidate_counts else 0.0, 2
+        ),
+        "candidates_max": int(max(candidate_counts)) if candidate_counts else 0,
+        "point_correct": point_correct,
+        "point_total": point_total,
+        "point_accuracy": round(
+            point_correct / max(1, point_total), 4
+        ),
+        "exact": exact,
+        "exact_rate": round(exact / max(1, images), 4),
+        "mean_error_px": round(
+            float(np.mean(errors)) if errors else 0.0, 1
+        ),
+        "median_error_px": round(
+            float(np.median(errors)) if errors else 0.0, 1
+        ),
+    }
+
+
+def format_report(result: dict) -> str:
+    return "\n".join(
+        [
+            (
+                f"YOLO pipeline: {result['split']} split, "
+                f"{result['images']} images, {result['evaluated']} evaluated, "
+                f"{result['failures']} failures"
+            ),
+            (
+                f"detector (conf {result['detector_conf']}, "
+                f"imgsz {result['detector_imgsz']}): target recall "
+                f"{result['detector_recall'] * 100:.1f}% "
+                f"({result['detector_target_hits']}/"
+                f"{result['detector_target_total']} targets within "
+                f"{result['tolerance_px']:g}px), candidates avg "
+                f"{result['candidates_avg']} / max {result['candidates_max']}"
+            ),
+            (
+                f"matching: point accuracy "
+                f"{result['point_accuracy'] * 100:.1f}% "
+                f"({result['point_correct']}/{result['point_total']}), "
+                f"exact {result['exact']}/{result['images']} "
+                f"({result['exact_rate'] * 100:.1f}%)"
+            ),
+            (
+                f"error: mean {result['mean_error_px']}px, "
+                f"median {result['median_error_px']}px "
+                f"(tolerance {result['tolerance_px']:g}px)"
+            ),
+        ]
+    )
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--evaluate", action="store_true")
+    parser.add_argument("--samples", type=Path, default=default_samples())
+    parser.add_argument("--provider", default="atrust")
+    parser.add_argument("--model", type=Path, default=None)
+    parser.add_argument("--split", choices=("train", "val", "all"), default="val")
+    parser.add_argument("--val-fraction", type=float, default=0.2)
+    parser.add_argument("--conf", type=float, default=0.15)
+    parser.add_argument("--imgsz", type=int, default=416)
+    parser.add_argument("--device", default="cpu")
+    parser.add_argument("--tolerance", type=float, default=15.0)
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args(argv)
+    if not args.evaluate:
+        parser.print_help()
+        return 1
+    result = evaluate_pipeline(
+        args.samples,
+        args.provider,
+        model_path=args.model,
+        split=args.split,
+        val_fraction=args.val_fraction,
+        conf=args.conf,
+        imgsz=args.imgsz,
+        device=args.device,
+        tolerance=args.tolerance,
+    )
+    if args.json:
+        print(json.dumps(result, indent=2))
+    else:
+        print(format_report(result))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

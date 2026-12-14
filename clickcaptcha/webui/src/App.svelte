@@ -482,6 +482,21 @@ import TrainTab from "./components/TrainTab.svelte";
     }
   }
 
+  async function runPipelineEvaluation() {
+    busy = true;
+    evalMessage = "";
+    evalOutput = "Running YOLO pipeline on validation split…";
+    try {
+      const data = await api("/api/eval-pipeline", { split: "val" });
+      evalOutput = data.output;
+    } catch (error) {
+      evalOutput = "";
+      evalMessage = String(error.message || error);
+    } finally {
+      busy = false;
+    }
+  }
+
   async function runCalibration() {
     busy = true;
     evalMessage = "";
@@ -643,6 +658,7 @@ import TrainTab from "./components/TrainTab.svelte";
       {busy}
       onEvaluate={runEvaluation}
       onCalibrate={runCalibration}
+      onPipeline={runPipelineEvaluation}
     />
   {/if}
 </main>

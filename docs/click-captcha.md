@@ -191,6 +191,33 @@ target boxes when present (falling back to caption parsing + click points).
 
 ## Evaluation
 
+### End-to-end YOLO pipeline
+
+`clickcaptcha.pipeline` evaluates the full detector → prompt matching →
+ordered-point path (not just detector mAP), on the deterministic validation
+split used by `export_boxes` (`val_fraction=0.2`):
+
+```bash
+uv run --extra click python -m clickcaptcha.pipeline \
+  --evaluate --provider atrust --split val
+```
+
+It reports detector target recall, candidate count, per-point accuracy, exact
+click accuracy (every point ≤15 px, order included) and error percentiles. The
+labeler's **Evaluate** tab runs the same report via `Evaluate YOLO pipeline
+(val)`.
+
+Current first smoke model (`atrust_yolo_smoke2.pt`, YOLO11n, conf 0.15,
+imgsz 416) on the 38-image val split:
+
+- detector target recall: **99.1%** (113/114 targets within 15 px; avg 7.0 candidates)
+- matching point accuracy: **60.5%** (69/114)
+- exact click accuracy: **36.8%** (14/38; template baseline 23.7%)
+- median point error: **3.2 px** (mean 36.3 px from mismatched assignments)
+
+The detector finds candidates well; assignment/matching and more reviewed
+training data are the remaining bottlenecks before live auto-solving.
+
 Define per-sample success as: every predicted point lies inside its ground-truth
 glyph box (or within a radius such as 12 px), in the correct order. Report
 both exact-match rate and "at least N-1 points correct" to distinguish ordering

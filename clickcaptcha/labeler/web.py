@@ -33,6 +33,7 @@ from .evaluation import (
     predict_sample,
     predict_text_sample,
     run_evaluation,
+    run_pipeline_evaluation,
 )
 from .fetch import Fetcher
 from .store import (
@@ -841,6 +842,28 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                 }
             )
         except Exception as exc:  # noqa: BLE001 - CLI boundary
+            return fail(500, str(exc))
+        finally:
+            work_lock.release()
+
+    @app.post("/api/eval-pipeline")
+    def api_eval_pipeline():
+        payload = request.get_json(silent=True) or {}
+        context = current_context(payload)
+        split = str(payload.get("split", "val"))
+        if split not in ("train", "val", "all"):
+            return fail(400, "split must be train, val or all")
+        if not work_lock.acquire(blocking=False):
+            return fail(409, "another evaluation/calibration is running")
+        try:
+            return jsonify(
+                {
+                    "output": run_pipeline_evaluation(
+                        context.sample_root, context.provider, split=split
+                    )
+                }
+            )
+        except Exception as exc:  # noqa: BLE001 - model/CLI boundary
             return fail(500, str(exc))
         finally:
             work_lock.release()

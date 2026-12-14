@@ -199,6 +199,19 @@ def run_evaluation(samples_root: Path, provider: str) -> str:
         return output.strip()
 
 
+def run_pipeline_evaluation(
+    samples_root: Path,
+    provider: str,
+    *,
+    split: str = "val",
+) -> str:
+    """Run the YOLO detector + template matcher end-to-end evaluation."""
+    from clickcaptcha.pipeline import evaluate_pipeline, format_report
+
+    result = evaluate_pipeline(samples_root, provider, split=split)
+    return format_report(result)
+
+
 def calibrate(samples_root: Path, provider: str) -> dict:
     from clickcaptcha.solver import solve_image  # needs the optional cv2 extra
 
