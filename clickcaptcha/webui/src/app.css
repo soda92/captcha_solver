@@ -596,3 +596,24 @@ button.reviewed-toggle.active {
   font-size: 12px;
 }
 .ok-msg { color: #3fb950; }
+
+.icon-toggles {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.icon-toggle {
+  padding: 4px 6px;
+  line-height: 0;
+}
+.icon-toggle svg {
+  width: 28px;
+  height: 20px;
+  display: block;
+  fill: currentColor;
+}
+.icon-toggle.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}

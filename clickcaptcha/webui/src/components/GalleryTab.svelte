@@ -10,7 +10,20 @@
   let loading = false;
   let error = "";
   let message = "";
-  let filter = "unreviewed";
+  const SIZE_OPTIONS = [
+    { value: "small", label: "Small thumbnails", cols: 4, rows: 3 },
+    { value: "medium", label: "Medium thumbnails", cols: 3, rows: 2 },
+    { value: "large", label: "Large thumbnails", cols: 2, rows: 2 },
+    { value: "xlarge", label: "Extra large thumbnails", cols: 1, rows: 1 },
+  ];
+  const FILTER_VALUES = [
+    "unreviewed",
+    "reviewed",
+    "partial",
+    "missing-boxes",
+    "all",
+  ];
+  let filter = storedFilter();
   let size = storedSize();
   let savingSha = "";
   let lastProvider = null;
@@ -18,6 +31,44 @@
   $: if (provider !== lastProvider) {
     lastProvider = provider;
     if (provider) void load();
+  }
+
+  function storedFilter() {
+    try {
+      const value = localStorage.getItem("captcha.gallery.filter");
+      if (FILTER_VALUES.includes(value)) return value;
+    } catch (_) {
+      /* storage unavailable */
+    }
+    return "unreviewed";
+  }
+
+  function setFilter(value) {
+    filter = value;
+    try {
+      localStorage.setItem("captcha.gallery.filter", value);
+    } catch (_) {
+      /* storage unavailable */
+    }
+  }
+
+  function iconCells(option) {
+    const cells = [];
+    const pad = 2;
+    const gap = 1.5;
+    const cellW = (28 - pad * 2 - (option.cols - 1) * gap) / option.cols;
+    const cellH = (20 - pad * 2 - (option.rows - 1) * gap) / option.rows;
+    for (let row = 0; row < option.rows; row += 1) {
+      for (let col = 0; col < option.cols; col += 1) {
+        cells.push({
+          x: pad + col * (cellW + gap),
+          y: pad + row * (cellH + gap),
+          w: cellW,
+          h: cellH,
+        });
+      }
+    }
+    return cells;
   }
 
   function storedSize() {
@@ -167,7 +218,7 @@
       id="gallery-filter"
       name="gallery-filter"
       value={filter}
-      on:change={(event) => (filter = event.target.value)}
+      on:change={(event) => setFilter(event.target.value)}
     >
       <option value="unreviewed">unreviewed ({counts.unreviewed})</option>
       <option value="reviewed">reviewed ({counts.reviewed})</option>
@@ -176,20 +227,25 @@
       <option value="all">all ({counts.all})</option>
     </select>
   </label>
-  <label class="hint">
-    size
-    <select
-      id="gallery-size"
-      name="gallery-size"
-      value={size}
-      on:change={(event) => setSize(event.target.value)}
-    >
-      <option value="small">small</option>
-      <option value="medium">medium</option>
-      <option value="large">large</option>
-      <option value="xlarge">extra large</option>
-    </select>
-  </label>
+  <span class="hint">size</span>
+  <div class="icon-toggles" role="group" aria-label="Gallery thumbnail size">
+    {#each SIZE_OPTIONS as option (option.value)}
+      <button
+        class="secondary icon-toggle"
+        class:active={size === option.value}
+        title={option.label}
+        aria-label={option.label}
+        aria-pressed={size === option.value}
+        on:click={() => setSize(option.value)}
+      >
+        <svg viewBox="0 0 28 20" aria-hidden="true">
+          {#each iconCells(option) as cell}
+            <rect x={cell.x} y={cell.y} width={cell.w} height={cell.h} rx="1" />
+          {/each}
+        </svg>
+      </button>
+    {/each}
+  </div>
   <button class="secondary" on:click={load} disabled={loading}>
     {loading ? "Loading…" : "Refresh"}
   </button>
