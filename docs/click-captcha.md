@@ -97,8 +97,10 @@ has an “unreviewed glyphs” filter plus “Next unreviewed” and one-click
 edit mode, and solver prediction markers are faint dashed rings so they do not
 obscure ground truth.
 The accuracy panel can export mismatches as CSV. The **Gallery** tab shows click-sample thumbnails as a grid with box overlays,
-filters for unreviewed / reviewed / partially reviewed / missing-boxes, one-click
-✓ Mark reviewed, and Edit actions that jump straight into Review's box editor.
+filters for unreviewed / reviewed / partially reviewed / missing-boxes, a
+persisted thumbnail size selector (small / medium / large / extra large),
+one-click ✓ Mark reviewed (updates the grid live), and Edit actions that jump
+straight into Review's box editor.
 Review URLs keep
 `?provider=...&tab=review&sha=<image_sha256>` in sync (with a **Copy link**
 button) so problematic samples can be shared/reopened directly; a reusable

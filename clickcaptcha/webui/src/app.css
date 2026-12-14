@@ -521,10 +521,23 @@ button.reviewed-toggle.active {
 }
 
 .gallery-grid {
+  --gallery-min: 205px;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(205px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(var(--gallery-min), 1fr));
   gap: 12px;
   margin-top: 10px;
+}
+.gallery-grid.size-small { --gallery-min: 140px; gap: 8px; }
+.gallery-grid.size-medium { --gallery-min: 205px; }
+.gallery-grid.size-large { --gallery-min: 300px; }
+.gallery-grid.size-xlarge { --gallery-min: 400px; }
+.gallery-grid.size-small .gallery-actions button {
+  padding: 3px 6px;
+  font-size: 11px;
+}
+.gallery-grid.size-xlarge .gallery-actions button {
+  padding: 6px 10px;
+  font-size: 13px;
 }
 .gallery-card {
   border: 1px solid var(--line);

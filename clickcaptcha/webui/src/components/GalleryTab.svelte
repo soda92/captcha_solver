@@ -11,12 +11,34 @@
   let error = "";
   let message = "";
   let filter = "unreviewed";
+  let size = storedSize();
   let savingSha = "";
   let lastProvider = null;
 
   $: if (provider !== lastProvider) {
     lastProvider = provider;
     if (provider) void load();
+  }
+
+  function storedSize() {
+    try {
+      const value = localStorage.getItem("captcha.gallery.size");
+      if (["small", "medium", "large", "xlarge"].includes(value)) {
+        return value;
+      }
+    } catch (_) {
+      /* storage unavailable */
+    }
+    return "medium";
+  }
+
+  function setSize(value) {
+    size = value;
+    try {
+      localStorage.setItem("captcha.gallery.size", value);
+    } catch (_) {
+      /* storage unavailable */
+    }
   }
 
   function boxStats(entry) {
@@ -50,7 +72,7 @@
   $: clickEntries = entries.filter(
     (entry) => (entry.kind || "click") === "click",
   );
-  $: shown = clickEntries.filter((entry) => matchesFilter(entry));
+  $: shown = clickEntries.filter((entry) => matchesFilter(entry, filter));
   $: counts = {
     all: clickEntries.length,
     reviewed: clickEntries.filter((entry) => boxStats(entry).allReviewed)
@@ -106,14 +128,23 @@
         ...box,
         reviewed: true,
       }));
-      await api("/api/labeled/boxes", {
+      const data = await api("/api/labeled/boxes", {
         sha: entry.image_sha256,
         boxes,
         prompt_chars: (entry.prompt_chars || []).join(""),
         photo_start: entry.photo_start || 0,
         points: entry.points || [],
       });
-      await load();
+      if (data.entry && data.entry.image_sha256) {
+        const updated = data.entry;
+        entries = entries.map((item) =>
+          item.image_sha256 === updated.image_sha256
+            ? { ...item, ...updated }
+            : item,
+        );
+      } else {
+        await load();
+      }
       message = "Marked reviewed.";
       onChanged();
     } catch (err) {
@@ -145,6 +176,20 @@
       <option value="all">all ({counts.all})</option>
     </select>
   </label>
+  <label class="hint">
+    size
+    <select
+      id="gallery-size"
+      name="gallery-size"
+      value={size}
+      on:change={(event) => setSize(event.target.value)}
+    >
+      <option value="small">small</option>
+      <option value="medium">medium</option>
+      <option value="large">large</option>
+      <option value="xlarge">extra large</option>
+    </select>
+  </label>
   <button class="secondary" on:click={load} disabled={loading}>
     {loading ? "Loading…" : "Refresh"}
   </button>
@@ -163,7 +208,7 @@
 {:else if !loading && !shown.length}
   <p class="empty">No samples match this filter.</p>
 {:else}
-  <div class="gallery-grid">
+  <div class={`gallery-grid size-${size}`}>
     {#each shown as entry (entry.image_sha256)}
       {@const stats = boxStats(entry)}
       {@const size = dims(entry)}
