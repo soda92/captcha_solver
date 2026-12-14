@@ -54,6 +54,7 @@ import TrainTab from "./components/TrainTab.svelte";
   let sessionCount = 0;
   let historyVersion = 0;
   let statsTimer = null;
+  let urlReady = false;
 
   function setTheme(next) {
     theme = next;
@@ -332,6 +333,30 @@ import TrainTab from "./components/TrainTab.svelte";
   }
 
   $: visibleReview = filteredReview(reviewEntries, reviewFilter);
+  $: currentReviewSha =
+    tab === "review" && visibleReview[reviewIndex]
+      ? visibleReview[reviewIndex].image_sha256 || ""
+      : "";
+  $: if (urlReady) syncUrl(provider, tab, currentReviewSha);
+
+  function syncUrl(currentProvider, currentTab, reviewSha) {
+    try {
+      const url = new URL(window.location.href);
+      if (currentProvider) url.searchParams.set("provider", currentProvider);
+      else url.searchParams.delete("provider");
+      url.searchParams.set("tab", currentTab);
+      if (currentTab === "review" && reviewSha) {
+        url.searchParams.set("sha", reviewSha);
+      } else {
+        url.searchParams.delete("sha");
+      }
+      if (url.href !== window.location.href) {
+        window.history.replaceState(null, "", url.toString());
+      }
+    } catch (_) {
+      /* history unavailable */
+    }
+  }
 
   async function loadReview() {
     reviewMessage = "";
@@ -569,13 +594,38 @@ import TrainTab from "./components/TrainTab.svelte";
 
   onMount(async () => {
     applyTheme(theme);
+    const params = new URLSearchParams(window.location.search);
+    const urlTab = params.get("tab");
+    if (TABS.includes(urlTab)) {
+      tab = urlTab;
+      try {
+        localStorage.setItem("captcha.labeler.tab", urlTab);
+      } catch (_) {
+        /* storage unavailable */
+      }
+    }
     const state = await api("/api/state");
     providers = state.providers || [];
+    const urlProvider = params.get("provider");
     const saved = storedProvider();
-    const chosen = providers.some((item) => item.provider === saved)
-      ? saved
-      : state.provider || (providers[0] && providers[0].provider) || "";
+    const chosen =
+      urlProvider && providers.some((item) => item.provider === urlProvider)
+        ? urlProvider
+        : providers.some((item) => item.provider === saved)
+          ? saved
+          : state.provider || (providers[0] && providers[0].provider) || "";
     await applyProvider(chosen);
+    const urlSha = params.get("sha");
+    if (urlSha && tab === "review") {
+      const list = filteredReview();
+      const idx = list.findIndex((entry) => entry.image_sha256 === urlSha);
+      if (idx >= 0) {
+        reviewIndex = idx;
+        showReview();
+      }
+    }
+    urlReady = true;
+    syncUrl(provider, tab, currentReviewSha);
     statsTimer = setInterval(refreshStats, 2000);
   });
 

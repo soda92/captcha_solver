@@ -37,6 +37,7 @@
   let undoStack = [];
   let redoStack = [];
   let quickSaving = false;
+  let copiedLink = false;
 
   $: entry = entries[index];
   $: kind = entry ? entry.kind || mode : "click";
@@ -96,6 +97,18 @@
       : promptBoxCount < pointCount
         ? `Prompt boxes ${promptBoxCount}/${pointCount}`
         : "";
+
+  $: promptCharList = Array.from((promptChars || "").replace(/\s+/g, ""));
+  $: matchRows = points.map((point, index) => {
+    const target = boxes.find((item) => item.target_order === index + 1);
+    return {
+      order: index + 1,
+      char: promptCharList[index] || "",
+      point,
+      target,
+      targetBox: target ? target.box : null,
+    };
+  });
 
   $: meta = entry
     ? [
@@ -564,6 +577,18 @@
     ].join(";");
   }
 
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+    } catch (_) {
+      window.prompt("Copy sample link", window.location.href);
+    }
+    copiedLink = true;
+    setTimeout(() => {
+      copiedLink = false;
+    }, 1500);
+  }
+
   function handleBoxKey(event) {
     if (!entry) return;
     const key = event.key.toLowerCase();
@@ -662,6 +687,13 @@
     {/if}
   </select>
   <span class="status">{entries.length} shown</span>
+  {#if entry}
+    <button
+      class="secondary"
+      on:click={copyLink}
+      title="Copy URL with provider, tab and sample SHA"
+    >{copiedLink ? "Link copied!" : "Copy link"}</button>
+  {/if}
   {#if kind === "click" && entry && !editing}
     <button class="secondary" on:click={startEdit}>Edit points &amp; boxes</button>
     <button class="secondary" on:click={onNextUnreviewed}>Next unreviewed</button>
@@ -760,6 +792,23 @@
       {/each}
     {/if}
   </div>
+  {#if kind === "click" && points.length}
+    <div class="match-line" aria-label="prompt-to-click matching">
+      {#each matchRows as row (row.order)}
+        <span
+          class="match-chip"
+          title={row.targetBox
+            ? `target box x1,y1,x2,y2 = ${row.targetBox.join(", ")}`
+            : "no target box"}
+        >
+          <strong>P{row.order}{row.char ? ` ${row.char}` : ""}</strong>
+          <span class="pair-arrow">→</span>
+          <span>T{row.order}</span>
+          <code>x{row.point[0]} y{row.point[1]}</code>
+        </span>
+      {/each}
+    </div>
+  {/if}
   {#if editing}
     {#if pairPreviews.length}
       <div class="pair-previews compact">

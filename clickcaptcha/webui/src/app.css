@@ -519,3 +519,24 @@ button.reviewed-toggle.active {
 .box-layer.edit .box-rect.reviewed:not(.selected) {
   opacity: 0.55;
 }
+.match-line {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 6px 0;
+}
+.match-chip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  font-size: 12px;
+}
+.match-chip code {
+  font-family: var(--code-font);
+  font-size: 11px;
+  color: var(--code);
+}
