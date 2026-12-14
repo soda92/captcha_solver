@@ -313,6 +313,7 @@ def backfill_boxes(
     *,
     include_distractors: bool = True,
     force: bool = False,
+    skip_reviewed: bool = False,
     limit: int | None = None,
     verbose: bool = True,
 ) -> dict:
@@ -335,6 +336,10 @@ def backfill_boxes(
             out_lines.append(line)
             continue
         counts["total"] += 1
+        if skip_reviewed and entry.get("boxes_source") == "review":
+            counts["skipped"] += 1
+            out_lines.append(line)
+            continue
         if (
             entry.get("boxes")
             and not force

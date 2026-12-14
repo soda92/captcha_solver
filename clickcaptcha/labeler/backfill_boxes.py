@@ -18,6 +18,11 @@ def main(argv=None) -> int:
     parser.add_argument("--provider", default="atrust")
     parser.add_argument("--no-distractors", action="store_true")
     parser.add_argument("--force", action="store_true", help="overwrite existing boxes")
+    parser.add_argument(
+        "--skip-reviewed",
+        action="store_true",
+        help="never overwrite boxes saved as reviewed",
+    )
     parser.add_argument("--limit", type=int, help="stop after N updated samples")
     args = parser.parse_args(argv)
     counts = backfill_boxes(
@@ -25,6 +30,7 @@ def main(argv=None) -> int:
         args.provider,
         include_distractors=not args.no_distractors,
         force=args.force,
+        skip_reviewed=args.skip_reviewed,
         limit=args.limit,
     )
     print(

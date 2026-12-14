@@ -58,7 +58,16 @@ def caption_start(gray: np.ndarray) -> int:
 
 
 def _is_quote(box: list[int]) -> bool:
-    return box[2] - box[0] + 1 <= 6 and box[3] - box[1] + 1 <= 7
+    """Return True for the tiny quote-tick strokes around prompted glyphs.
+
+    Captions often render each requested character inside quotation marks.
+    Each mark is two tiny vertical ticks (1-2 px wide, 5-6 px tall); if left
+    in the component list they merge into the glyph group and expand its box
+    left/right, contaminating the caption template crop.
+    """
+    width = box[2] - box[0] + 1
+    height = box[3] - box[1] + 1
+    return width <= 2 and height <= 6 and box[4] <= 8
 
 
 def _group(parts: list[list[int]]) -> list[list[int]]:
@@ -100,8 +109,12 @@ def caption_templates(gray: np.ndarray, start: int) -> tuple[np.ndarray, list[li
     """
     caption = gray[start:]
     mask = caption < 140
+    # Drop quote ticks before grouping so they neither form nor merge into a
+    # requested-glyph box.  The three requested glyphs are the rightmost
+    # glyph-sized components in the caption.
+    parts = [box for box in _components(mask) if not _is_quote(box)]
     groups = []
-    for box in _group(_components(mask)):
+    for box in _group(parts):
         width = box[2] - box[0] + 1
         height = box[3] - box[1] + 1
         if 11 <= width <= 26 and 11 <= height <= 24 and box[4] >= 35:
