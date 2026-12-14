@@ -601,11 +601,19 @@
     if (!editing) {
       if (
         !mod &&
-        key === "r" &&
-        !["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName)
+        !["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName) &&
+        kind === "click"
       ) {
-        event.preventDefault();
-        void quickMarkReviewed();
+        if (key === "r") {
+          event.preventDefault();
+          void quickMarkReviewed();
+        } else if (key === "e") {
+          event.preventDefault();
+          startEdit();
+        } else if (key === "u") {
+          event.preventDefault();
+          onNextUnreviewed();
+        }
       }
       return;
     }
@@ -724,8 +732,8 @@
     >{copiedLink ? "Link copied!" : "Copy link"}</button>
   {/if}
   {#if kind === "click" && entry && !editing}
-    <button class="secondary" on:click={startEdit}>Edit points &amp; boxes</button>
-    <button class="secondary" on:click={onNextUnreviewed}>Next unreviewed</button>
+    <button class="secondary" on:click={startEdit}>Edit points &amp; boxes (E)</button>
+    <button class="secondary" on:click={onNextUnreviewed}>Next unreviewed (U)</button>
   {/if}
 </div>
 {#if !entries.length}
@@ -847,13 +855,13 @@
           on:click={undo}
           disabled={!undoStack.length}
           title="Undo last box/point edit (Ctrl+Z)"
-        >↶ Undo</button>
+        >↶ Undo (Ctrl+Z)</button>
         <button
           class="secondary"
           on:click={redo}
           disabled={!redoStack.length}
           title="Redo edit (Ctrl+Shift+Z)"
-        >↷ Redo</button>
+        >↷ Redo (Ctrl+Shift+Z)</button>
         <button
           class="secondary mode-toggle"
           class:active={drawBox}
@@ -864,7 +872,7 @@
             if (drawBox) selectedBox = null;
           }}
         >
-          {drawBox ? "Drawing… (cancel)" : "+ Glyph box"}
+          {drawBox ? "Drawing… (N/Esc)" : "+ Glyph box (N)"}
         </button>
         <button
           class="secondary danger-outline"
@@ -872,7 +880,7 @@
           on:click={deleteSelected}
           disabled={!canDeleteSelected}
         >
-          − Remove box
+          − Remove box (Del)
         </button>
         <button
           class="secondary reviewed-toggle"
@@ -881,21 +889,21 @@
           on:click={toggleReviewed}
           disabled={!selectedItem}
         >
-          {selectedItem?.reviewed ? "✓ Reviewed" : "Mark reviewed"}
+          {selectedItem?.reviewed ? "✓ Reviewed (R)" : "Mark reviewed (R)"}
         </button>
         <button
           class="secondary"
           on:click={markAllReviewed}
           disabled={!boxes.length || reviewedBoxCount === boxes.length}
           title="Mark every box in this sample reviewed"
-        >Mark all reviewed</button>
+        >Mark all reviewed (A)</button>
         <label class="hint">
           <input
             type="checkbox"
             checked={hideReviewed}
             on:change={toggleHideReviewed}
           />
-          Hide reviewed
+          Hide reviewed (H)
         </label>
         <button
           class="secondary"
@@ -903,7 +911,7 @@
           on:click={toggleRole}
           disabled={!selectedItem}
         >
-          Prompt ⇄ Glyph
+          Prompt ⇄ Glyph (P)
         </button>
         {#if selectedItem}
           <span class="tag selected-tag">
@@ -949,7 +957,7 @@
           on:click={saveBoxes}
           disabled={!canSaveBoxes || saving}
         >
-          {saving ? "Saving…" : "Save boxes"}
+          {saving ? "Saving…" : "Save boxes (Ctrl+S)"}
         </button>
         <button class="secondary" on:click={cancelEdit} disabled={saving}>
           Cancel
@@ -1005,7 +1013,7 @@
               ? "Saving…"
               : allBoxesReviewed
                 ? "✓ Reviewed"
-                : "✓ Mark reviewed"}
+                : "✓ Mark reviewed (R)"}
           </button>
         {/if}
         <span class="status">{index + 1} / {entries.length}</span>

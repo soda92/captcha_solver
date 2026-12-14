@@ -760,7 +760,8 @@ import TrainTab from "./components/TrainTab.svelte";
       <p><kbd>S</kbd> skip · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo clicks</p>
       <p><kbd>←↑↓→</kbd> nudge the last click (Shift = 5 px)</p>
       <p>
-        <strong>Review:</strong> <kbd>R</kbd> marks the current sample reviewed ·
+        <strong>Review:</strong> <kbd>R</kbd> mark current reviewed ·
+        <kbd>E</kbd> edit · <kbd>U</kbd> next unreviewed ·
         <strong>Box edit:</strong> <kbd>Tab</kbd>/<kbd>Shift</kbd>+<kbd>Tab</kbd>
         next/prev box · <kbd>←↑↓→</kbd> nudge box (Shift = 5 px) ·
         <kbd>Ctrl</kbd>+<kbd>←↑↓→</kbd> resize box ·
@@ -769,7 +770,7 @@ import TrainTab from "./components/TrainTab.svelte";
         <kbd>A</kbd> mark all reviewed · <kbd>H</kbd> hide reviewed ·
         <kbd>N</kbd> draw box · <kbd>Delete</kbd> remove box ·
         <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo (Review) · <kbd>Ctrl</kbd>+<kbd>S</kbd> save ·
-        <kbd>Esc</kbd> cancel
+        <kbd>E</kbd> toggle edit (Label) · <kbd>Esc</kbd> cancel
       </p>
       <p><kbd>?</kbd> this help · <kbd>Esc</kbd> close</p>
       <p>

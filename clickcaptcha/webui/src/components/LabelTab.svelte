@@ -558,17 +558,24 @@
   }
 
   function handleBoxKey(event) {
-    if (!editBoxes || !current) return;
+    if (!current || mode !== "click") return;
     const key = event.key.toLowerCase();
     const mod = event.metaKey || event.ctrlKey;
     if (event.altKey) return;
-    if (mod && key === "s") {
+    if (editBoxes && mod && key === "s") {
       event.preventDefault();
       syncBoxes();
       onSave();
       return;
     }
     if (["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName)) return;
+    if (!editBoxes) {
+      if (!mod && key === "e") {
+        event.preventDefault();
+        toggleEdit();
+      }
+      return;
+    }
     if (event.key === "Tab" && boxes.length) {
       event.preventDefault();
       cycleBox(event.shiftKey ? -1 : 1);
@@ -614,6 +621,9 @@
       cyclePromptOrder();
     } else if (key === "a") {
       markAllReviewed();
+    } else if (key === "e") {
+      event.preventDefault();
+      toggleEdit();
     }
   }
 
@@ -798,7 +808,7 @@
           on:click={toggleEdit}
           title="Toggle box editing (Escape exits draw mode)"
         >
-          {editBoxes ? "Done boxes" : "Edit boxes"}
+          {editBoxes ? "Done boxes (E)" : "Edit boxes (E)"}
         </button>
         {#if editBoxes}
           <button
@@ -811,7 +821,7 @@
               if (drawBox) selectedBox = null;
             }}
           >
-            {drawBox ? "Drawing… (cancel)" : "+ Glyph box"}
+            {drawBox ? "Drawing… (N/Esc)" : "+ Glyph box (N)"}
           </button>
           <button
             class="secondary danger-outline"
@@ -819,7 +829,7 @@
             on:click={deleteSelected}
             disabled={!canDeleteSelected}
           >
-            − Remove box
+            − Remove box (Del)
           </button>
           <button
             class="secondary reviewed-toggle"
@@ -828,15 +838,21 @@
             on:click={toggleReviewed}
             disabled={!selectedItem}
           >
-            {selectedItem?.reviewed ? "✓ Reviewed" : "Mark reviewed"}
+            {selectedItem?.reviewed ? "✓ Reviewed (R)" : "Mark reviewed (R)"}
           </button>
+          <button
+            class="secondary"
+            on:click={markAllReviewed}
+            disabled={!boxes.length || reviewedBoxCount === boxes.length}
+            title="Mark every box in this sample reviewed (A)"
+          >Mark all reviewed (A)</button>
           <button
             class="secondary"
             title="Switch prompt / glyph role (P)"
             on:click={toggleRole}
             disabled={!selectedItem}
           >
-            Prompt ⇄ Glyph
+            Prompt ⇄ Glyph (P)
           </button>
           {#if selectedItem}
             <span class="tag selected-tag">
