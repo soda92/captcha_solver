@@ -113,9 +113,7 @@
     boxes = (item?.boxes || []).map((box) =>
       makeBox({
         ...box,
-        reviewed: Boolean(
-          box.reviewed ?? (item?.boxes_source === "review"),
-        ),
+        reviewed: Boolean(box.reviewed),
         box: Array.isArray(box.box) ? [...box.box] : [0, 0, 1, 1],
       }),
     );
@@ -457,6 +455,8 @@
     drawBox = false;
     drawing = null;
     dragging = null;
+    const firstUnreviewed = boxes.find((item) => !item.reviewed);
+    selectedBox = (firstUnreviewed || boxes[0])?.id ?? null;
   }
 
   function cancelEdit() {
@@ -755,7 +755,7 @@
         Blue = prompt · green = target · gray = glyph. Drag markers/boxes,
         corner handle resizes. Select a box: Delete removes · arrows nudge
         (Shift=5px) · Tab next box · P role · R reviewed (✓) · N draw mode ·
-        Ctrl+Z undo.
+        Ctrl+Z undo. Click Save boxes to persist changes.
       </p>
       <div class="toolbar">
         <button
