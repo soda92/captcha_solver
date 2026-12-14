@@ -664,3 +664,69 @@ button.reviewed-toggle.active {
     max-height: none;
   }
 }
+
+header { padding: 8px 14px; gap: 10px; }
+header h1 { font-size: 15px; }
+header .stats { font-size: 12px; }
+nav button { padding: 4px 8px; font-size: 12px; }
+main { padding: 10px 14px 14px; }
+.toolbar { margin: 6px 0; gap: 5px; }
+.hint { margin-bottom: 8px; }
+.mode-banner { padding: 5px 8px; margin: 5px 0; font-size: 12px; }
+.editor-side { top: 8px; max-height: calc(100vh - 16px); }
+.editor-side .action-dock { padding: 8px; }
+.editor-side .action-dock .toolbar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  margin: 4px 0 0;
+}
+.editor-side .action-dock .toolbar > button {
+  width: 100%;
+  min-width: 0;
+  padding: 4px 7px;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.editor-side .action-dock .toolbar > .status,
+.editor-side .action-dock .toolbar > .tag,
+.editor-side .action-dock .toolbar > .warn {
+  grid-column: 1 / -1;
+}
+.editor-side .action-dock .toolbar > label.hint {
+  grid-column: 1 / -1;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: nowrap;
+  font-size: 12px;
+}
+.editor-side .action-dock .toolbar select,
+.editor-side .action-dock .toolbar input[type="text"] {
+  padding: 4px 6px;
+  font-size: 12px;
+  min-width: 0;
+  width: 100%;
+}
+.editor-side .action-dock .toolbar > label.hint select,
+.editor-side .action-dock .toolbar > label.hint input[type="text"] {
+  flex: 1 1 80px;
+  width: auto;
+}
+.editor-side .action-dock .status { font-size: 11px; }
+.editor-side .action-dock .dock-line { margin: 0 0 4px; }
+.editor-side .meta { font-size: 11px; padding: 8px; max-height: 28vh; }
+.shortcut-help {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 2px 0 4px;
+}
+.shortcut-help summary {
+  cursor: pointer;
+  user-select: none;
+  padding: 2px 0;
+}
+.shortcut-help .dock-hint { margin: 4px 0 2px; line-height: 1.35; }

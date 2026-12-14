@@ -781,12 +781,15 @@
         {#if boxWarning}
           <p class="hint warn dock-line">{boxWarning}</p>
         {/if}
-        <p class="dock-hint">
-          Blue = prompt · green = target · gray = glyph. Keyboard: Tab next
-          box · arrows nudge (Shift=5px) · Ctrl+arrows resize · P prompt/glyph ·
-          O prompt order · T target order · R reviewed · A all reviewed ·
-          Delete remove · N draw · Ctrl+S save.
-        </p>
+        <details class="shortcut-help">
+          <summary>Shortcuts &amp; legend</summary>
+          <p class="dock-hint">
+            Blue = prompt · green = target · gray = glyph. Keyboard: Tab next
+            box · arrows nudge (Shift=5px) · Ctrl+arrows resize · P prompt/glyph ·
+            O prompt order · T target order · R reviewed · A all reviewed ·
+            Delete remove · N draw · Ctrl+S save.
+          </p>
+        </details>
       {/if}
       <div class="toolbar">
         <button class="secondary" on:click={onUndo} disabled={!points.length}>Undo</button>

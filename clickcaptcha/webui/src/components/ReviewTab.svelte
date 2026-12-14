@@ -846,13 +846,16 @@
       {#if boxWarning}
         <p class="hint warn dock-line">{boxWarning}</p>
       {/if}
-      <p class="dock-hint">
-        Blue = prompt · green = target · gray = glyph. Keyboard: Tab/Shift+Tab
-        next box · arrows nudge (Shift=5px) · Ctrl+arrows resize (Shift=5px) ·
-        P prompt/glyph · O prompt order · T target order · R reviewed (✓) ·
-        A mark all reviewed · H hide reviewed · Delete remove · N draw mode ·
-        Ctrl+Z undo · Ctrl+S save. Click Save boxes to persist changes.
-      </p>
+      <details class="shortcut-help">
+        <summary>Shortcuts &amp; legend</summary>
+        <p class="dock-hint">
+          Blue = prompt · green = target · gray = glyph. Keyboard: Tab/Shift+Tab
+          next box · arrows nudge (Shift=5px) · Ctrl+arrows resize (Shift=5px) ·
+          P prompt/glyph · O prompt order · T target order · R reviewed (✓) ·
+          A mark all reviewed · H hide reviewed · Delete remove · N draw mode ·
+          Ctrl+Z undo · Ctrl+S save. Click Save boxes to persist changes.
+        </p>
+      </details>
       <div class="toolbar">
         <button
           class="secondary"
