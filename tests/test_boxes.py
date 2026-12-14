@@ -371,6 +371,30 @@ class BoxAPITest(unittest.TestCase):
         )
         self.assertEqual(outside.status_code, 400)
 
+    def test_export_reviewed_only_skips_unreviewed(self):
+        image = self.root / "unreviewed.png"
+        Image.new("RGB", (100, 100), "white").save(image)
+        save_sample(
+            sample_root=self.samples,
+            provider="atrust",
+            image_path=image,
+            gateway="g",
+            kind="click",
+            points=[[20, 20], [50, 20]],
+            extra={
+                "boxes": sample_boxes(),
+                "boxes_source": "auto",
+                "photo_start": 80,
+            },
+        )
+        dest = self.root / "reviewed-only"
+        summary = export_boxes(
+            self.samples, dest, "atrust", val_fraction=0.0, reviewed_only=True
+        )
+        self.assertTrue(summary["reviewed_only"])
+        self.assertEqual(summary["images"], 0)
+        self.assertEqual(summary["skipped"], 1)
+
     @unittest.skipUnless(
         importlib.util.find_spec("cv2") is not None, "opencv not installed"
     )

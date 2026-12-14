@@ -16,6 +16,7 @@
   export let onRelabel = () => {};
   export let onCorrect = () => {};
   export let onSaveBoxes = async () => false;
+  export let onNextUnreviewed = () => {};
 
   let imgEl = null;
   let svgEl = null;
@@ -32,6 +33,9 @@
   let promptChars = "";
   let photoStart = 0;
   let saving = false;
+  let hideReviewed = false;
+  let undoStack = [];
+  let redoStack = [];
 
   $: entry = entries[index];
   $: kind = entry ? entry.kind || mode : "click";
@@ -68,6 +72,9 @@
       .map((item) => Number(item.target_order) || 0),
   );
   $: canDeleteSelected = Boolean(selectedItem);
+  $: shownBoxes = hideReviewed
+    ? boxes.filter((item) => !item.reviewed)
+    : boxes;
   $: pairPreviews = buildPairPreviews(boxes, editing, entry, kind);
   $: canSaveBoxes =
     boxes.length > 0 &&
@@ -120,6 +127,84 @@
     photoStart = Number(item?.photo_start || 0);
     selectedBox = null;
     pointDrag = null;
+    hideReviewed = false;
+    undoStack = [];
+    redoStack = [];
+  }
+
+  function cloneBoxes(list) {
+    return list.map((item) => ({ ...item, box: [...item.box] }));
+  }
+
+  function snapshot() {
+    return {
+      boxes: cloneBoxes(boxes),
+      points: points.map((point) => [...point]),
+      promptChars,
+    };
+  }
+
+  function pushHistory() {
+    undoStack = [...undoStack.slice(-49), snapshot()];
+    redoStack = [];
+  }
+
+  function restore(snap) {
+    boxes = cloneBoxes(snap.boxes);
+    points = snap.points.map((point) => [...point]);
+    promptChars = snap.promptChars;
+    selectedBox = null;
+    drawing = null;
+    dragging = null;
+    pointDrag = null;
+  }
+
+  function undo() {
+    if (!editing || !undoStack.length) return;
+    const snap = undoStack[undoStack.length - 1];
+    undoStack = undoStack.slice(0, -1);
+    redoStack = [...redoStack, snapshot()];
+    restore(snap);
+  }
+
+  function redo() {
+    if (!editing || !redoStack.length) return;
+    const snap = redoStack[redoStack.length - 1];
+    redoStack = redoStack.slice(0, -1);
+    undoStack = [...undoStack, snapshot()];
+    restore(snap);
+  }
+
+  function markAllReviewed() {
+    if (!editing || !boxes.length) return;
+    pushHistory();
+    boxes = boxes.map((item) => ({ ...item, reviewed: true }));
+  }
+
+  function toggleHideReviewed(event) {
+    hideReviewed = event.target.checked;
+    if (hideReviewed && selectedItem && selectedItem.reviewed) {
+      selectedBox = null;
+    }
+  }
+
+  function cycleBox(direction) {
+    if (!editing || !shownBoxes.length) return;
+    const current = shownBoxes.findIndex((item) => item.id === selectedBox);
+    const next =
+      current === -1
+        ? direction > 0
+          ? 0
+          : shownBoxes.length - 1
+        : (current + direction + shownBoxes.length) % shownBoxes.length;
+    selectedBox = shownBoxes[next].id;
+  }
+
+  function nudgeSelected(dx, dy) {
+    if (!selectedItem) return;
+    pushHistory();
+    const [x1, y1, x2, y2] = selectedItem.box;
+    updateBox(selectedItem.id, [x1 + dx, y1 + dy, x2 + dx, y2 + dy]);
   }
 
   function boxLabel(box) {
@@ -178,6 +263,7 @@
     selectedBox = item.id;
     const point = naturalPoint(event);
     if (!point) return;
+    pushHistory();
     dragging = {
       id: item.id,
       mode: "move",
@@ -194,6 +280,7 @@
     selectedBox = item.id;
     const point = naturalPoint(event);
     if (!point) return;
+    pushHistory();
     dragging = {
       id: item.id,
       mode: "resize",
@@ -244,6 +331,7 @@
         Math.max(drawing.y1, drawing.y2),
       ]);
       if (box[2] - box[0] >= 4 && box[3] - box[1] >= 4) {
+        pushHistory();
         const item = makeBox({
           role: "glyph",
           box,
@@ -266,17 +354,20 @@
 
   function deleteSelected() {
     if (!canDeleteSelected) return;
+    pushHistory();
     boxes = boxes.filter((item) => item.id !== selectedBox);
     selectedBox = null;
   }
 
   function toggleReviewed() {
     if (!selectedItem) return;
+    pushHistory();
     updateBoxObject({ ...selectedItem, reviewed: !selectedItem.reviewed });
   }
 
   function toggleRole() {
     if (!selectedItem) return;
+    pushHistory();
     if (selectedItem.role === "prompt") {
       const next = { ...selectedItem, role: "glyph", reviewed: true };
       delete next.order;
@@ -299,6 +390,7 @@
 
   function setPromptOrder(event) {
     if (!selectedItem || selectedItem.role !== "prompt") return;
+    pushHistory();
     const order = Math.max(1, Number(event.target.value) || 1);
     updateBoxObject({
       ...selectedItem,
@@ -310,6 +402,7 @@
 
   function setTargetOrder(event) {
     if (!selectedItem || selectedItem.role === "prompt") return;
+    pushHistory();
     const value = event.target.value;
     const next = { ...selectedItem };
     if (value === "glyph") {
@@ -332,6 +425,7 @@
     event.preventDefault();
     const point = naturalPoint(event);
     if (!point) return;
+    pushHistory();
     const orig = points[index] || [0, 0];
     pointDrag = {
       index,
@@ -441,9 +535,39 @@
 
   function handleBoxKey(event) {
     if (!editing || !entry) return;
+    const key = event.key.toLowerCase();
+    const mod = event.metaKey || event.ctrlKey;
+    if (mod && key === "z") {
+      event.preventDefault();
+      if (event.shiftKey) redo();
+      else undo();
+      return;
+    }
+    if (mod && key === "y") {
+      event.preventDefault();
+      redo();
+      return;
+    }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName)) return;
-    const key = event.key.toLowerCase();
+    if (event.key === "Tab" && shownBoxes.length) {
+      event.preventDefault();
+      cycleBox(event.shiftKey ? -1 : 1);
+      return;
+    }
+    const arrows = {
+      ArrowLeft: [-1, 0],
+      ArrowRight: [1, 0],
+      ArrowUp: [0, -1],
+      ArrowDown: [0, 1],
+    };
+    if (arrows[event.key] && selectedItem) {
+      event.preventDefault();
+      const [dx, dy] = arrows[event.key];
+      const step = event.shiftKey ? 5 : 1;
+      nudgeSelected(dx * step, dy * step);
+      return;
+    }
     if (
       (event.key === "Delete" || event.key === "Backspace") &&
       canDeleteSelected
@@ -498,6 +622,7 @@
   <span class="status">{entries.length} shown</span>
   {#if kind === "click" && entry && !editing}
     <button class="secondary" on:click={startEdit}>Edit points &amp; boxes</button>
+    <button class="secondary" on:click={onNextUnreviewed}>Next unreviewed</button>
   {/if}
 </div>
 {#if !entries.length}
@@ -533,7 +658,7 @@
       on:pointermove={onSvgMove}
       on:pointerup={onSvgUp}
     >
-      {#each boxes as box (box.id)}
+      {#each shownBoxes as box (box.id)}
         <rect
           class="box-rect"
           class:prompt={box.role === "prompt"}
@@ -628,10 +753,23 @@
       {/if}
       <p class="dock-hint">
         Blue = prompt · green = target · gray = glyph. Drag markers/boxes,
-        corner handle resizes. Select any box then Delete or “− Remove box”;
-        N toggles draw mode; P switches role; R toggles reviewed (✓).
+        corner handle resizes. Select a box: Delete removes · arrows nudge
+        (Shift=5px) · Tab next box · P role · R reviewed (✓) · N draw mode ·
+        Ctrl+Z undo.
       </p>
       <div class="toolbar">
+        <button
+          class="secondary"
+          on:click={undo}
+          disabled={!undoStack.length}
+          title="Undo last box/point edit (Ctrl+Z)"
+        >↶ Undo</button>
+        <button
+          class="secondary"
+          on:click={redo}
+          disabled={!redoStack.length}
+          title="Redo edit (Ctrl+Shift+Z)"
+        >↷ Redo</button>
         <button
           class="secondary mode-toggle"
           class:active={drawBox}
@@ -661,6 +799,20 @@
         >
           {selectedItem?.reviewed ? "✓ Reviewed" : "Mark reviewed"}
         </button>
+        <button
+          class="secondary"
+          on:click={markAllReviewed}
+          disabled={!boxes.length || reviewedBoxCount === boxes.length}
+          title="Mark every box in this sample reviewed"
+        >Mark all reviewed</button>
+        <label class="hint">
+          <input
+            type="checkbox"
+            checked={hideReviewed}
+            on:change={toggleHideReviewed}
+          />
+          Hide reviewed
+        </label>
         <button
           class="secondary"
           title="Switch prompt / glyph role (P)"

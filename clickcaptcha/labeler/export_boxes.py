@@ -23,12 +23,18 @@ def main(argv=None) -> int:
     parser.add_argument("--provider", default="atrust")
     parser.add_argument("--dest", type=Path, required=True)
     parser.add_argument("--val-fraction", type=float, default=0.2)
+    parser.add_argument(
+        "--reviewed-only",
+        action="store_true",
+        help="only export samples whose boxes are all marked reviewed",
+    )
     args = parser.parse_args(argv)
     summary = export_boxes(
         args.samples,
         args.dest,
         args.provider,
         val_fraction=args.val_fraction,
+        reviewed_only=args.reviewed_only,
     )
     print(json.dumps(summary, indent=2))
     return 0

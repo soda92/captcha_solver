@@ -89,9 +89,12 @@ boxes/auto boxes/reviewed boxes and an Edit boxes mode that repairs saved boxes
 in place (drag numbered markers to move click points and edit boxes; saves as
 `boxes_source: "review"` without redoing the sample). Edit boxes shows a
 clear EDIT/DRAW mode banner and cursor, toggles draw mode, removes any selected
-box with “− Remove box”/Delete, and tracks per-box `reviewed` flags (R key or
-“Mark reviewed”) shown with ✓; Review has an “unreviewed glyphs” filter. The
-accuracy panel can export mismatches as CSV.
+box with “− Remove box”/Delete, nudge with arrows (Shift = 5 px), Tab through
+boxes, undo/redo with Ctrl+Z, mark all reviewed, hide/dim reviewed boxes, and
+tracks per-box `reviewed` flags (R key or “Mark reviewed”) shown with ✓; Review
+has an “unreviewed glyphs” filter plus a “Next unreviewed” button, and solver
+prediction markers are faint dashed rings so they do not obscure ground truth.
+The accuracy panel can export mismatches as CSV.
 
 vpngui writes confirmed answers to
 `~/.config/vpngui/captcha-samples/atrust/` (rejected attempts are kept under
@@ -164,6 +167,9 @@ with `boxes_source: "auto"`. Export YOLO labels + matching crops:
 uv run --extra click python -m clickcaptcha.labeler.export_boxes \
   --provider atrust --dest /tmp/atrust-boxes
 ```
+
+Add `--reviewed-only` to export only samples whose boxes are all marked
+reviewed (useful for clean-data ablations once review coverage grows).
 
 Output:
 

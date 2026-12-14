@@ -366,6 +366,35 @@ import TrainTab from "./components/TrainTab.svelte";
     showReview();
   }
 
+  function nextUnreviewed() {
+    const list = filteredReview();
+    if (!list.length) return;
+    const hasUnreviewed = (entry) => {
+      const boxes = entry.boxes || [];
+      const points = entry.points || [];
+      const prompts = boxes.filter((box) => box.role === "prompt").length;
+      const targets = boxes.filter(
+        (box) => box.target_order != null,
+      ).length;
+      if ((entry.kind || "click") === "click") {
+        if (!boxes.length || prompts < points.length || targets < points.length) {
+          return true;
+        }
+      }
+      return boxes.some((box) => !box.reviewed);
+    };
+    for (let step = 1; step <= list.length; step += 1) {
+      const idx = (reviewIndex + step) % list.length;
+      if (hasUnreviewed(list[idx])) {
+        reviewIndex = idx;
+        reviewMessage = "";
+        showReview();
+        return;
+      }
+    }
+    reviewMessage = "No unreviewed samples in this filter.";
+  }
+
   async function loadPrediction(entry) {
     prediction = null;
     predictionError = "";
@@ -603,6 +632,7 @@ import TrainTab from "./components/TrainTab.svelte";
       onRelabel={() => reviewAction("relabel")}
       onCorrect={correctLabel}
       onSaveBoxes={saveReviewBoxes}
+      onNextUnreviewed={nextUnreviewed}
     />
   {:else if tab === "train"}
     <TrainTab />
@@ -627,7 +657,9 @@ import TrainTab from "./components/TrainTab.svelte";
       <p>
         <strong>Box edit:</strong> <kbd>N</kbd> draw box ·
         <kbd>P</kbd> prompt/glyph · <kbd>R</kbd> reviewed ·
-        <kbd>Delete</kbd> remove box · <kbd>Esc</kbd> cancel
+        <kbd>Tab</kbd> next box · <kbd>←↑↓→</kbd> nudge box ·
+        <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>Delete</kbd> remove box ·
+        <kbd>Esc</kbd> cancel
       </p>
       <p><kbd>?</kbd> this help · <kbd>Esc</kbd> close</p>
       <p>

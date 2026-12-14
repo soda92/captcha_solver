@@ -436,8 +436,13 @@ def export_boxes(
     *,
     val_fraction: float = 0.2,
     padding: int = 2,
+    reviewed_only: bool = False,
 ) -> dict:
-    """Export YOLO scene boxes + prompt/target crops + pairs.jsonl."""
+    """Export YOLO scene boxes + prompt/target crops + pairs.jsonl.
+
+    With ``reviewed_only=True`` only samples whose stored boxes are all marked
+    reviewed are exported, for clean-data ablations and final training.
+    """
     from PIL import Image
 
     entries = [
@@ -471,6 +476,7 @@ def export_boxes(
         "prompt_boxes": 0,
         "pairs": 0,
         "skipped": 0,
+        "reviewed_only": reviewed_only,
     }
     for entry in entries:
         sha = str(entry.get("image_sha256") or "")
@@ -483,6 +489,11 @@ def export_boxes(
         width, height = image.size
         boxes = entry.get("boxes") or []
         photo_start = int(entry.get("photo_start") or 0)
+        if reviewed_only and (
+            not boxes or any(not box.get("reviewed") for box in boxes)
+        ):
+            summary["skipped"] += 1
+            continue
         if not boxes:
             try:
                 proposal = propose_boxes(image_path, entry.get("points"))
