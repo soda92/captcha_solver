@@ -20,6 +20,8 @@
   let imgEl = null;
   let svgEl = null;
   let boxes = [];
+  let points = [];
+  let pointDrag = null;
   let boxSeq = 0;
   let loadedSha = "";
   let selectedBox = null;
@@ -34,7 +36,7 @@
   $: entry = entries[index];
   $: kind = entry ? entry.kind || mode : "click";
   $: natural = { w: (entry && entry.width) || 272, h: (entry && entry.height) || 192 };
-  $: pointCount = (entry && entry.points ? entry.points.length : 0);
+  $: pointCount = points.length;
   $: entrySha = entry ? entry.image_sha256 || "" : "";
   $: if (entrySha !== loadedSha) {
     loadedSha = entrySha;
@@ -109,9 +111,14 @@
         box: Array.isArray(box.box) ? [...box.box] : [0, 0, 1, 1],
       }),
     );
+    points = (item?.points || []).map((point) => [
+      Number(point[0]),
+      Number(point[1]),
+    ]);
     promptChars = (item?.prompt_chars || []).join("");
     photoStart = Number(item?.photo_start || 0);
     selectedBox = null;
+    pointDrag = null;
   }
 
   function boxLabel(box) {
@@ -295,6 +302,37 @@
     promptChars = event.target.value;
   }
 
+  function startPointDrag(event, index) {
+    if (!editing) return;
+    event.stopPropagation();
+    event.preventDefault();
+    const point = naturalPoint(event);
+    if (!point) return;
+    const orig = points[index] || [0, 0];
+    pointDrag = {
+      index,
+      offsetX: point.x - orig[0],
+      offsetY: point.y - orig[1],
+    };
+  }
+
+  function onWindowMove(event) {
+    if (!pointDrag) return;
+    const point = naturalPoint(event);
+    if (!point) return;
+    const x = Math.max(0, Math.min(natural.w - 1,
+      Math.round(point.x - pointDrag.offsetX)));
+    const y = Math.max(0, Math.min(natural.h - 1,
+      Math.round(point.y - pointDrag.offsetY)));
+    points = points.map((item, index) =>
+      index === pointDrag.index ? [x, y] : item,
+    );
+  }
+
+  function onWindowUp() {
+    if (pointDrag) pointDrag = null;
+  }
+
   function startEdit() {
     loadBoxesFromEntry(entry);
     editing = true;
@@ -325,6 +363,7 @@
       payload,
       promptChars,
       photoStart,
+      points.map((point) => [Math.round(point[0]), Math.round(point[1])]),
     );
     saving = false;
     if (result) {
@@ -400,7 +439,11 @@
   }
 </script>
 
-<svelte:window on:keydown={handleBoxKey} />
+<svelte:window
+  on:keydown={handleBoxKey}
+  on:pointermove={onWindowMove}
+  on:pointerup={onWindowUp}
+/>
 
 <p class="hint">
   Confirmed samples. Green = your clicks, orange = the solver's prediction.
@@ -425,7 +468,7 @@
   </select>
   <span class="status">{entries.length} shown</span>
   {#if kind === "click" && entry && !editing}
-    <button class="secondary" on:click={startEdit}>Edit boxes</button>
+    <button class="secondary" on:click={startEdit}>Edit points &amp; boxes</button>
   {/if}
 </div>
 {#if !entries.length}
@@ -483,9 +526,15 @@
         />
       {/if}
     </svg>
-    {#each entry.points || [] as point, i}
-      <span class="marker review"
-            style={`left:${(point[0] / natural.w) * 100}%;top:${(point[1] / natural.h) * 100}%`}>
+    {#each points as point, i}
+      <span
+        class="marker review"
+        class:editable={editing}
+        class:dragging={pointDrag && pointDrag.index === i}
+        title={editing ? `Drag point ${i + 1}` : undefined}
+        on:pointerdown={(event) => startPointDrag(event, i)}
+        style={`left:${(point[0] / natural.w) * 100}%;top:${(point[1] / natural.h) * 100}%`}
+      >
         {i + 1}
       </span>
     {/each}
@@ -578,9 +627,10 @@
       </span>
     </div>
     <p class="hint">
-      Blue = prompt (source), green = target, gray = glyph. Drag boxes to
-      move, use the corner handle to resize, draw a new glyph box (N),
-      Delete removes a selected gray box, P switches prompt/glyph role.
+      Blue = prompt (source), green = target, gray = glyph. Drag numbered
+      markers to move click points, drag boxes to move, use the corner handle
+      to resize, draw a new glyph box (N), Delete removes a selected gray box,
+      P switches prompt/glyph role.
     </p>
     {#if boxWarning}
       <p class="hint warn">{boxWarning}</p>

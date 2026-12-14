@@ -347,6 +347,26 @@ class BoxAPITest(unittest.TestCase):
         )
         self.assertEqual(empty.status_code, 400)
 
+        moved_points = [[21, 22], [51, 25]]
+        moved = self.client.post(
+            "/api/labeled/boxes",
+            json={"sha": sha, "boxes": boxes, "points": moved_points},
+        )
+        self.assertEqual(moved.status_code, 200)
+        self.assertEqual(moved.get_json()["entry"]["label"], "x21y22x51y25")
+        after = load_index(self.samples, "atrust")[0]
+        self.assertEqual(after["points"], moved_points)
+        self.assertEqual(after["label"], "x21y22x51y25")
+        self.assertTrue(Path(after["_file"]).is_file())
+        self.assertEqual(
+            self.client.get(f"/api/labeled/image?sha={sha}").status_code, 200
+        )
+        outside = self.client.post(
+            "/api/labeled/boxes",
+            json={"sha": sha, "boxes": boxes, "points": [[500, 20], [50, 20]]},
+        )
+        self.assertEqual(outside.status_code, 400)
+
     @unittest.skipUnless(
         importlib.util.find_spec("cv2") is not None, "opencv not installed"
     )

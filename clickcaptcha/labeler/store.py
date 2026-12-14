@@ -194,8 +194,9 @@ def update_boxes(
     boxes: list[dict],
     prompt_chars: list[str] | None = None,
     photo_start: int | None = None,
+    points: list[list[int]] | None = None,
 ) -> dict | None:
-    """Update a saved click sample's box annotations in place."""
+    """Update a saved click sample's boxes and optional click points in place."""
     directory = provider_dir(samples_root, provider)
     path = directory / "index.jsonl"
     try:
@@ -204,6 +205,8 @@ def update_boxes(
         return None
     updated_lines: list[str] = []
     updated_entry: dict | None = None
+    old_file: Path | None = None
+    old_label = ""
     for line in lines:
         try:
             entry = json.loads(line)
@@ -211,6 +214,14 @@ def update_boxes(
             updated_lines.append(line)
             continue
         if str(entry.get("image_sha256", "")) == sha:
+            old_file = resolve_sample_image(samples_root, provider, entry)
+            old_label = str(entry.get("label", ""))
+            if points is not None:
+                label = label_from_points(points)
+                if not label:
+                    raise ValueError("no points to save")
+                entry["points"] = [[int(x), int(y)] for x, y in points]
+                entry["label"] = label
             entry["boxes"] = boxes
             entry["boxes_source"] = "review"
             if prompt_chars:
@@ -232,4 +243,9 @@ def update_boxes(
     )
     os.chmod(tmp, 0o600)
     tmp.replace(path)
+    new_label = str(updated_entry.get("label", ""))
+    if old_file is not None and new_label and new_label != old_label:
+        target = directory / f"{new_label}_{sha[:12]}.png"
+        if old_file != target and old_file.is_file():
+            old_file.rename(target)
     return updated_entry

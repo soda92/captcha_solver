@@ -726,6 +726,23 @@ def create_site(contexts: list[LabelerContext], webui: Path):
         boxes = normalize_boxes(payload.get("boxes") or [], width, height)
         if not boxes:
             return fail(400, "expected at least one box")
+        raw_points = payload.get("points")
+        points: list[list[int]] | None = None
+        if raw_points is not None:
+            if not isinstance(raw_points, list) or not 1 <= len(raw_points) <= 10:
+                return fail(400, "expected 1..10 points")
+            points = []
+            for item in raw_points:
+                if not isinstance(item, (list, tuple)) or len(item) < 2:
+                    return fail(400, "invalid point")
+                try:
+                    x = round(float(item[0]))
+                    y = round(float(item[1]))
+                except (TypeError, ValueError):
+                    return fail(400, "invalid point")
+                if not (0 <= x < width and 0 <= y < height):
+                    return fail(400, "point outside image")
+                points.append([x, y])
         prompt_chars = normalize_prompt_chars(payload.get("prompt_chars") or [])
         try:
             photo_start = int(payload.get("photo_start") or 0)
@@ -741,6 +758,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                 boxes=boxes,
                 prompt_chars=prompt_chars,
                 photo_start=photo_start,
+                points=points,
             )
         except OSError as exc:
             return fail(500, str(exc))

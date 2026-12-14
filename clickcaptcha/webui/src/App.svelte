@@ -403,13 +403,14 @@ import TrainTab from "./components/TrainTab.svelte";
     }
   }
 
-  async function saveReviewBoxes(sha, boxes, promptChars, photoStart) {
+  async function saveReviewBoxes(sha, boxes, promptChars, photoStart, points) {
     try {
       const data = await api("/api/labeled/boxes", {
         sha,
         boxes,
         prompt_chars: promptChars,
         photo_start: photoStart,
+        points,
       });
       await loadReview();
       await refreshStats();
