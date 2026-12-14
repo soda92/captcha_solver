@@ -9,6 +9,7 @@ from PIL import Image
 
 from clickcaptcha.labeler import create_app, load_index, save_sample
 from clickcaptcha.labeler.boxes import (
+    _nearest_yolo_box,
     backfill_boxes,
     boxes_from_proposal,
     export_boxes,
@@ -70,6 +71,17 @@ class BoxHelpersTest(unittest.TestCase):
         self.assertEqual(normalize_boxes(None, 50, 50), [])
         many = [{"role": "glyph", "box": [i, i, i + 5, i + 5]} for i in range(100)]
         self.assertEqual(len(normalize_boxes(many, 200, 200)), 64)
+
+    def test_nearest_yolo_box_prefers_containing_and_respects_used(self):
+        boxes = [
+            (10.0, 10.0, 40.0, 45.0, 0.9),
+            (60.0, 10.0, 90.0, 45.0, 0.8),
+            (110.0, 10.0, 140.0, 45.0, 0.7),
+        ]
+        self.assertEqual(_nearest_yolo_box([25, 25], boxes, set()), 0)
+        self.assertEqual(_nearest_yolo_box([25, 25], boxes, {0}), None)
+        self.assertEqual(_nearest_yolo_box([65, 25], boxes, set()), 1)
+        self.assertEqual(_nearest_yolo_box([180, 80], boxes, set()), None)
 
     def test_prompt_chars(self):
         self.assertEqual(normalize_prompt_chars(" A b\nC "), ["A", "b", "C"])

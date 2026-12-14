@@ -124,7 +124,7 @@ def boxes_from_proposal(proposal: dict) -> list[dict]:
                 "target_order": box.get("order"),
                 "box": box["box"],
                 "angle": box.get("angle", 0),
-                "source": "match",
+                "source": box.get("source", "match"),
             }
         )
     for box in proposal.get("glyph_boxes", []):
@@ -190,6 +190,87 @@ def _load_proposal_detector():
     return None
 
 
+_YOLO_CACHE: dict[str, object] = {}
+
+
+def _load_proposal_yolo():
+    """Load the trained YOLO glyph detector if one is available."""
+    try:
+        from ultralytics import YOLO
+    except ImportError:
+        return None
+    models = Path(__file__).resolve().parents[1] / "models"
+    for name in ("atrust_yolo.pt", "atrust_yolo_smoke2.pt"):
+        path = models / name
+        if not path.is_file():
+            continue
+        key = f"{path}:{path.stat().st_mtime_ns}"
+        if key not in _YOLO_CACHE:
+            try:
+                _YOLO_CACHE.clear()
+                _YOLO_CACHE[key] = YOLO(str(path))
+            except Exception as exc:  # noqa: BLE001 - bad checkpoint
+                logger.debug("could not load YOLO %s: %s", path, exc)
+                continue
+        return _YOLO_CACHE.get(key)
+    return None
+
+
+def _detect_yolo_boxes(
+    model, scene_bgr, *, conf: float = 0.15, imgsz: int = 416
+) -> list[tuple[float, float, float, float, float]]:
+    """Run YOLO on the scene crop and return boxes sorted by confidence."""
+    if scene_bgr.size == 0:
+        return []
+    result = model.predict(
+        scene_bgr,
+        imgsz=imgsz,
+        conf=conf,
+        iou=0.5,
+        device="cpu",
+        verbose=False,
+    )[0]
+    boxes = getattr(result, "boxes", None)
+    if boxes is None or len(boxes) == 0:
+        return []
+    xyxy = boxes.xyxy.cpu().numpy()
+    scores = boxes.conf.cpu().numpy()
+    return sorted(
+        (
+            (float(x1), float(y1), float(x2), float(y2), float(score))
+            for (x1, y1, x2, y2), score in zip(xyxy, scores)
+        ),
+        key=lambda item: -item[4],
+    )
+
+
+def _point_box_distance(px: float, py: float, box) -> float:
+    x1, y1, x2, y2 = box[:4]
+    dx = max(x1 - px, 0.0, px - x2)
+    dy = max(y1 - py, 0.0, py - y2)
+    return math.hypot(dx, dy)
+
+
+def _nearest_yolo_box(
+    point: list[int],
+    yolo_boxes: list[tuple[float, float, float, float, float]],
+    used: set[int],
+    max_distance: float = 25.0,
+) -> int | None:
+    best_index = None
+    best_distance = max_distance + 1e-6
+    for index, box in enumerate(yolo_boxes):
+        if index in used:
+            continue
+        distance = _point_box_distance(point[0], point[1], box)
+        # Boxes are confidence-sorted, so a strict improvement keeps the
+        # highest-confidence containing box when distances tie at zero.
+        if distance < best_distance:
+            best_distance = distance
+            best_index = index
+    return best_index
+
+
 def propose_boxes(
     image_path: Path | str,
     points: list[list[int]] | None = None,
@@ -226,6 +307,14 @@ def propose_boxes(
 
     caption, glyph_boxes = caption_templates(gray, start)
     scene = cv2.GaussianBlur(gray[:start].astype(np.float32), (3, 3), 0)
+    yolo_boxes: list[tuple[float, float, float, float, float]] = []
+    try:
+        yolo_model = _load_proposal_yolo()
+        if yolo_model is not None:
+            yolo_boxes = _detect_yolo_boxes(yolo_model, image[:start])
+    except Exception as exc:  # noqa: BLE001 - proposals are best-effort
+        logger.debug("YOLO proposals failed: %s", exc)
+    used_yolo: set[int] = set()
     target_sizes: list[tuple[float, float]] = []
     for order, box in enumerate(glyph_boxes, 1):
         prompt_box = _clamp_box(
@@ -237,12 +326,29 @@ def propose_boxes(
         cx, cy = clean_points[order - 1]
         template = caption[box[1] : box[3] + 1, box[0] : box[2] + 1]
         score, _mx, _my, scale, angle = _match_template(scene, template)
+        if score < 0.15:
+            scale = 0.0
+            angle = 0
+        yolo_index = _nearest_yolo_box(clean_points[order - 1], yolo_boxes, used_yolo)
+        if yolo_index is not None:
+            used_yolo.add(yolo_index)
+            y1, y2 = yolo_boxes[yolo_index][1], yolo_boxes[yolo_index][3]
+            x1, x2 = yolo_boxes[yolo_index][0], yolo_boxes[yolo_index][2]
+            target_box = _clamp_box([x1, y1, x2, y2], width, height)
+            yolo_conf = yolo_boxes[yolo_index][4]
+            proposal["target_boxes"].append(
+                {
+                    "order": order,
+                    "box": target_box,
+                    "angle": angle,
+                    "score": round(float(yolo_conf), 3),
+                    "source": "yolo",
+                }
+            )
+            target_sizes.append((x2 - x1 + 1, y2 - y1 + 1))
+            continue
         tw = (box[2] - box[0] + 1) * (scale if scale > 0 else 1.0)
         th = (box[3] - box[1] + 1) * (scale if scale > 0 else 1.0)
-        if score < 0.15:
-            tw = box[2] - box[0] + 1
-            th = box[3] - box[1] + 1
-            angle = 0
         aabb = _rotated_aabb(cx, cy, tw, th, angle)
         proposal["target_boxes"].append(
             {
@@ -250,11 +356,29 @@ def propose_boxes(
                 "box": _clamp_box(aabb, width, height),
                 "angle": angle,
                 "score": round(float(score), 3),
+                "source": "match",
             }
         )
         target_sizes.append((tw, th))
 
-    if include_distractors:
+    if include_distractors and yolo_boxes:
+        target_boxes = [b["box"] for b in proposal["target_boxes"]]
+        for index, (x1, y1, x2, y2, conf) in enumerate(yolo_boxes):
+            if index in used_yolo:
+                continue
+            box = _clamp_box([x1, y1, x2, y2], width, height)
+            if any(_iou(box, target) > 0.25 for target in target_boxes):
+                continue
+            if any(_iou(box, existing["box"]) > 0.6 for existing in proposal["glyph_boxes"]):
+                continue
+            proposal["glyph_boxes"].append(
+                {
+                    "box": box,
+                    "score": round(float(conf), 3),
+                    "source": "yolo",
+                }
+            )
+    elif include_distractors:
         try:
             model = _load_proposal_detector()
             if model is not None:

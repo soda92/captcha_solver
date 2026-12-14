@@ -195,6 +195,36 @@ the prompt, so the detector learns all scene glyphs (`glyph`) and matching
 assigns them to prompt order. `trainer/real_data.py` uses the stored prompt and
 target boxes when present (falling back to caption parsing + click points).
 
+### Initial boxes and improving auto-proposals
+
+The Label tab calls `/api/propose` to prefill boxes: prompt glyphs from
+`caption_templates`; after clicks, target boxes snap to the nearest YOLO glyph
+box (falling back to click + `_match_template`); remaining YOLO scene boxes
+become distractors (falling back to the heatmap detector if no YOLO model is
+present). `/api/propose` prefers `clickcaptcha/models/atrust_yolo.pt`, then
+`atrust_yolo_smoke2.pt`, and reloads the model when its mtime changes. The same
+source → target crop row (`PairPreviews.svelte`) is shown on Label and Review.
+
+Human-reviewed boxes close the loop: review all boxes in a sample and mark them
+✓ (partial samples are not treated as clean detector ground truth because
+unreviewed glyphs would become false negatives). Export reviewed samples and
+fine-tune the detector:
+
+```bash
+uv run --extra click python -m clickcaptcha.labeler.export_boxes \
+  --provider atrust --dest /tmp/atrust-yolo-reviewed --reviewed-only
+
+./.venv/bin/yolo detect train data=/tmp/atrust-yolo-reviewed/data.yaml \
+  model=clickcaptcha/models/atrust_yolo_smoke2.pt epochs=20 imgsz=416 \
+  batch=8 device=cpu fliplr=0.0 flipud=0.0 degrees=15.0
+```
+
+Copy the resulting `best.pt` to `clickcaptcha/models/atrust_yolo.pt`; the next
+`/api/propose` call uses it automatically. With only a few fully reviewed
+samples, use them as clean validation or mix reviewed flags into the full
+training set; collect ~50–100+ fully reviewed samples before replacing the
+proposal detector in earnest.
+
 ## Evaluation
 
 ### End-to-end YOLO pipeline
