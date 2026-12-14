@@ -202,11 +202,15 @@
     boxes = boxes.map((item) => ({ ...item, reviewed: true }));
   }
 
-  function toggleHideReviewed(event) {
-    hideReviewed = event.target.checked;
+  function applyHideReviewed(value) {
+    hideReviewed = value;
     if (hideReviewed && selectedItem && selectedItem.reviewed) {
       selectedBox = null;
     }
+  }
+
+  function toggleHideReviewed(event) {
+    applyHideReviewed(event.target.checked);
   }
 
   function cycleBox(direction) {
@@ -226,6 +230,43 @@
     pushHistory();
     const [x1, y1, x2, y2] = selectedItem.box;
     updateBox(selectedItem.id, [x1 + dx, y1 + dy, x2 + dx, y2 + dy]);
+  }
+
+  function resizeSelected(dx, dy) {
+    if (!selectedItem) return;
+    pushHistory();
+    const [x1, y1, x2, y2] = selectedItem.box;
+    updateBox(selectedItem.id, [
+      x1,
+      y1,
+      Math.max(x1 + 2, x2 + dx),
+      Math.max(y1 + 2, y2 + dy),
+    ]);
+  }
+
+  function cycleTargetOrder() {
+    if (!selectedItem || selectedItem.role === "prompt") return;
+    pushHistory();
+    const max = Math.max(pointCount, targetOrderMax, 1);
+    const current = selectedItem.target_order ?? 0;
+    const next = current >= max ? null : current + 1;
+    const nextBox = { ...selectedItem, reviewed: true };
+    if (next === null) {
+      delete nextBox.target_order;
+      delete nextBox.angle;
+    } else {
+      nextBox.target_order = next;
+    }
+    updateBoxObject(nextBox);
+  }
+
+  function cyclePromptOrder() {
+    if (!selectedItem || selectedItem.role !== "prompt") return;
+    pushHistory();
+    const max = Math.max(promptOrderMax, 1);
+    const current = Number(selectedItem.order) || 1;
+    const order = current >= max ? 1 : current + 1;
+    updateBoxObject({ ...selectedItem, order, reviewed: true });
   }
 
   function boxLabel(box) {
@@ -579,7 +620,12 @@
       redo();
       return;
     }
-    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (mod && (key === "s" || event.key === "Enter")) {
+      event.preventDefault();
+      void saveBoxes();
+      return;
+    }
+    if (event.altKey) return;
     if (["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName)) return;
     if (event.key === "Tab" && shownBoxes.length) {
       event.preventDefault();
@@ -592,13 +638,24 @@
       ArrowUp: [0, -1],
       ArrowDown: [0, 1],
     };
-    if (arrows[event.key] && selectedItem) {
-      event.preventDefault();
-      const [dx, dy] = arrows[event.key];
-      const step = event.shiftKey ? 5 : 1;
-      nudgeSelected(dx * step, dy * step);
+    if (arrows[event.key]) {
+      if (mod) {
+        if (!selectedItem) return;
+        event.preventDefault();
+        const [dx, dy] = arrows[event.key];
+        const step = event.shiftKey ? 5 : 1;
+        resizeSelected(dx * step, dy * step);
+        return;
+      }
+      if (selectedItem) {
+        event.preventDefault();
+        const [dx, dy] = arrows[event.key];
+        const step = event.shiftKey ? 5 : 1;
+        nudgeSelected(dx * step, dy * step);
+      }
       return;
     }
+    if (mod) return;
     if (
       (event.key === "Delete" || event.key === "Backspace") &&
       canDeleteSelected
@@ -617,6 +674,14 @@
       toggleRole();
     } else if (key === "r") {
       toggleReviewed();
+    } else if (key === "t") {
+      cycleTargetOrder();
+    } else if (key === "o") {
+      cyclePromptOrder();
+    } else if (key === "a") {
+      markAllReviewed();
+    } else if (key === "h") {
+      applyHideReviewed(!hideReviewed);
     }
   }
 </script>
@@ -770,10 +835,11 @@
         <p class="hint warn dock-line">{boxWarning}</p>
       {/if}
       <p class="dock-hint">
-        Blue = prompt · green = target · gray = glyph. Drag markers/boxes,
-        corner handle resizes. Select a box: Delete removes · arrows nudge
-        (Shift=5px) · Tab next box · P role · R reviewed (✓) · N draw mode ·
-        Ctrl+Z undo. Click Save boxes to persist changes.
+        Blue = prompt · green = target · gray = glyph. Keyboard: Tab/Shift+Tab
+        next box · arrows nudge (Shift=5px) · Ctrl+arrows resize (Shift=5px) ·
+        P prompt/glyph · O prompt order · T target order · R reviewed (✓) ·
+        A mark all reviewed · H hide reviewed · Delete remove · N draw mode ·
+        Ctrl+Z undo · Ctrl+S save. Click Save boxes to persist changes.
       </p>
       <div class="toolbar">
         <button

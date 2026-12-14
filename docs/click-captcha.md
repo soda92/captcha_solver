@@ -89,8 +89,10 @@ boxes/auto boxes/reviewed boxes and an Edit boxes mode that repairs saved boxes
 in place (drag numbered markers to move click points and edit boxes; saves as
 `boxes_source: "review"` without redoing the sample). Edit boxes shows a
 clear EDIT/DRAW mode banner and cursor, toggles draw mode, removes any selected
-box with “− Remove box”/Delete, nudge with arrows (Shift = 5 px), Tab through
-boxes, undo/redo with Ctrl+Z, mark all reviewed, hide/dim reviewed boxes, and
+box with “− Remove box”/Delete, nudge with arrows (Shift = 5 px), resize with
+Ctrl+arrows, cycle prompt/glyph role/order with P/O/T, Tab through boxes
+(Label and Review), Ctrl+Z undo in Review, Ctrl+S save, mark all reviewed (A),
+hide reviewed (H in Review), and
 tracks per-box `reviewed` flags (R key or “Mark reviewed”) shown with ✓; Review
 has an “unreviewed glyphs” filter plus “Next unreviewed” and one-click
 “Mark reviewed” (or `R`) shortcuts that save all boxes reviewed without entering

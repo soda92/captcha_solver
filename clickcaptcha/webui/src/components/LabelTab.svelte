@@ -1,5 +1,5 @@
 <script>
-  import { tick } from "svelte";
+  import { onDestroy, tick } from "svelte";
 
   import HistoryPanel from "./HistoryPanel.svelte";
   import PairPreviews from "./PairPreviews.svelte";
@@ -23,6 +23,7 @@
   export let onSkip = () => {};
   export let onTextSave = () => {};
   export let onBoxesChange = () => {};
+  export let onBoxEditChange = () => {};
 
   let imgEl = null;
   let inputEl = null;
@@ -47,6 +48,8 @@
   let pointsKey = "";
   let proposalSeq = 0;
   $: selectedItem = boxes.find((item) => item.id === selectedBox) || null;
+  $: onBoxEditChange(editBoxes);
+  onDestroy(() => onBoxEditChange(false));
   $: promptBoxCount = boxes.filter((item) => item.role === "prompt").length;
   $: targetBoxCount = boxes.filter((item) => item.target_order != null).length;
   $: distractorCount = boxes.filter(
@@ -327,6 +330,66 @@
     syncBoxes();
   }
 
+  function cycleBox(direction) {
+    if (!boxes.length) return;
+    const current = boxes.findIndex((item) => item.id === selectedBox);
+    const next =
+      current === -1
+        ? direction > 0
+          ? 0
+          : boxes.length - 1
+        : (current + direction + boxes.length) % boxes.length;
+    selectedBox = boxes[next].id;
+  }
+
+  function nudgeSelectedBox(dx, dy) {
+    if (!selectedItem) return;
+    const [x1, y1, x2, y2] = selectedItem.box;
+    updateBox(selectedItem.id, [x1 + dx, y1 + dy, x2 + dx, y2 + dy]);
+    syncBoxes();
+  }
+
+  function resizeSelectedBox(dx, dy) {
+    if (!selectedItem) return;
+    const [x1, y1, x2, y2] = selectedItem.box;
+    updateBox(selectedItem.id, [
+      x1,
+      y1,
+      Math.max(x1 + 2, x2 + dx),
+      Math.max(y1 + 2, y2 + dy),
+    ]);
+    syncBoxes();
+  }
+
+  function cycleTargetOrder() {
+    if (!selectedItem || selectedItem.role === "prompt") return;
+    const max = Math.max(points.length, targetOrderMax, 1);
+    const current = selectedItem.target_order ?? 0;
+    const next = current >= max ? null : current + 1;
+    const nextBox = { ...selectedItem, reviewed: true };
+    if (next === null) {
+      delete nextBox.target_order;
+      delete nextBox.angle;
+    } else {
+      nextBox.target_order = next;
+    }
+    updateBoxObject(nextBox);
+  }
+
+  function cyclePromptOrder() {
+    if (!selectedItem || selectedItem.role !== "prompt") return;
+    const max = Math.max(promptOrderMax, 1);
+    const current = Number(selectedItem.order) || 1;
+    const order = current >= max ? 1 : current + 1;
+    updateBoxObject({ ...selectedItem, order, reviewed: true });
+  }
+
+  function markAllReviewed() {
+    if (!boxes.length) return;
+    boxes = boxes.map((item) => ({ ...item, reviewed: true }));
+    syncBoxes();
+  }
+
   function setPromptOrder(event) {
     if (!selectedItem || selectedItem.role !== "prompt") return;
     const order = Math.max(1, Number(event.target.value) || 1);
@@ -496,9 +559,37 @@
 
   function handleBoxKey(event) {
     if (!editBoxes || !current) return;
-    if (event.metaKey || event.ctrlKey || event.altKey) return;
-    if (["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName)) return;
     const key = event.key.toLowerCase();
+    const mod = event.metaKey || event.ctrlKey;
+    if (event.altKey) return;
+    if (mod && key === "s") {
+      event.preventDefault();
+      syncBoxes();
+      onSave();
+      return;
+    }
+    if (["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName)) return;
+    if (event.key === "Tab" && boxes.length) {
+      event.preventDefault();
+      cycleBox(event.shiftKey ? -1 : 1);
+      return;
+    }
+    const arrows = {
+      ArrowLeft: [-1, 0],
+      ArrowRight: [1, 0],
+      ArrowUp: [0, -1],
+      ArrowDown: [0, 1],
+    };
+    if (arrows[event.key]) {
+      if (!selectedItem) return;
+      event.preventDefault();
+      const [dx, dy] = arrows[event.key];
+      const step = event.shiftKey ? 5 : 1;
+      if (mod) resizeSelectedBox(dx * step, dy * step);
+      else nudgeSelectedBox(dx * step, dy * step);
+      return;
+    }
+    if (mod) return;
     if (
       (event.key === "Delete" || event.key === "Backspace") &&
       canDeleteSelected
@@ -517,6 +608,12 @@
       toggleRole();
     } else if (key === "r") {
       toggleReviewed();
+    } else if (key === "t") {
+      cycleTargetOrder();
+    } else if (key === "o") {
+      cyclePromptOrder();
+    } else if (key === "a") {
+      markAllReviewed();
     }
   }
 
@@ -671,9 +768,10 @@
           <p class="hint warn dock-line">{boxWarning}</p>
         {/if}
         <p class="dock-hint">
-          Blue = prompt · green = target · gray = glyph. Select any box then
-          press Delete or “− Remove box”. N toggles draw mode; P switches role;
-          R marks the selected box reviewed (✓).
+          Blue = prompt · green = target · gray = glyph. Keyboard: Tab next
+          box · arrows nudge (Shift=5px) · Ctrl+arrows resize · P prompt/glyph ·
+          O prompt order · T target order · R reviewed · A all reviewed ·
+          Delete remove · N draw · Ctrl+S save.
         </p>
       {/if}
       <div class="toolbar">

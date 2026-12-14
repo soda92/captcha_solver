@@ -131,6 +131,7 @@ import TrainTab from "./components/TrainTab.svelte";
   let reviewMessage = "";
   let reviewEditSha = "";
   let reviewEditRequest = 0;
+  let boxEditActive = false;
   let prediction = null;
   let predictionLoading = false;
   let predictionError = "";
@@ -188,6 +189,7 @@ import TrainTab from "./components/TrainTab.svelte";
   }
 
   function setTab(next) {
+    boxEditActive = false;
     tab = next;
     try {
       localStorage.setItem("captcha.labeler.tab", next);
@@ -564,6 +566,7 @@ import TrainTab from "./components/TrainTab.svelte";
   }
 
   function handleKey(event) {
+    if (event.defaultPrevented) return;
     if (event.key === "Escape") {
       showHelp = false;
       return;
@@ -576,6 +579,7 @@ import TrainTab from "./components/TrainTab.svelte";
       showHelp = !showHelp;
       return;
     }
+    if (boxEditActive) return;
     if (event.key === "Enter" && mode === "click" && tab === "label") {
       event.preventDefault();
       void savePoints();
@@ -699,6 +703,7 @@ import TrainTab from "./components/TrainTab.svelte";
       onSkip={skip}
       onTextSave={saveText}
       onBoxesChange={setBoxes}
+      onBoxEditChange={(value) => (boxEditActive = value)}
     />
   {:else if tab === "review"}
     <ReviewTab
@@ -756,10 +761,14 @@ import TrainTab from "./components/TrainTab.svelte";
       <p><kbd>←↑↓→</kbd> nudge the last click (Shift = 5 px)</p>
       <p>
         <strong>Review:</strong> <kbd>R</kbd> marks the current sample reviewed ·
-        <strong>Box edit:</strong> <kbd>R</kbd> toggles selected box ·
-        <kbd>N</kbd> draw box · <kbd>P</kbd> prompt/glyph ·
-        <kbd>Tab</kbd> next box · <kbd>←↑↓→</kbd> nudge box ·
-        <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>Delete</kbd> remove box ·
+        <strong>Box edit:</strong> <kbd>Tab</kbd>/<kbd>Shift</kbd>+<kbd>Tab</kbd>
+        next/prev box · <kbd>←↑↓→</kbd> nudge box (Shift = 5 px) ·
+        <kbd>Ctrl</kbd>+<kbd>←↑↓→</kbd> resize box ·
+        <kbd>P</kbd> prompt/glyph · <kbd>O</kbd> prompt order ·
+        <kbd>T</kbd> target order · <kbd>R</kbd> reviewed ·
+        <kbd>A</kbd> mark all reviewed · <kbd>H</kbd> hide reviewed ·
+        <kbd>N</kbd> draw box · <kbd>Delete</kbd> remove box ·
+        <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo (Review) · <kbd>Ctrl</kbd>+<kbd>S</kbd> save ·
         <kbd>Esc</kbd> cancel
       </p>
       <p><kbd>?</kbd> this help · <kbd>Esc</kbd> close</p>
