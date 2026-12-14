@@ -13,6 +13,13 @@ from pathlib import Path
 from flask import Flask, Response, jsonify, request, send_from_directory
 from PIL import Image
 
+from ..trainer.jobs import training_job
+from .boxes import (
+    boxes_from_proposal,
+    normalize_boxes,
+    normalize_prompt_chars,
+    propose_boxes,
+)
 from .config import (
     fetch_records,
     gateway_index,
@@ -28,7 +35,6 @@ from .evaluation import (
     run_evaluation,
 )
 from .fetch import Fetcher
-from ..trainer.jobs import training_job
 from .store import (
     load_index,
     rewrite_index,
@@ -186,6 +192,81 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                 points = payload.get("points") or []
                 if not isinstance(points, list) or not 1 <= len(points) <= 10:
                     return fail(400, "expected 1..10 points")
+                with Image.open(image_path) as opened:
+                    image_width, image_height = opened.size
+                prompt_chars = normalize_prompt_chars(payload.get("prompt_chars") or [])
+                boxes = normalize_boxes(
+                    payload.get("boxes") or [], image_width, image_height
+                )
+                extra: dict = {}
+                proposal_photo_start: int | None = None
+                if boxes:
+                    # A fast Save can arrive before the UI's target-box
+                    # proposal finished, or without prompt boxes: fill only
+                    # the missing prompt/target boxes; keep user edits and
+                    # deliberately removed distractors.
+                    have_targets = {
+                        int(b["target_order"])
+                        for b in boxes
+                        if b.get("target_order") is not None
+                    }
+                    have_prompts = {
+                        int(b.get("order") or 0)
+                        for b in boxes
+                        if b.get("role") == "prompt"
+                    }
+                    if (
+                        len(have_targets) < len(points)
+                        or len(have_prompts) < len(points)
+                    ):
+                        try:
+                            proposal = propose_boxes(image_path, points)
+                            if proposal.get("photo_start"):
+                                proposal_photo_start = int(proposal["photo_start"])
+                            for item in boxes_from_proposal(proposal):
+                                if (
+                                    item["role"] == "prompt"
+                                    and item.get("order") not in have_prompts
+                                ) or (
+                                    item.get("target_order") is not None
+                                    and item["target_order"] not in have_targets
+                                ):
+                                    boxes.append(item)
+                            boxes = normalize_boxes(
+                                boxes, image_width, image_height
+                            )
+                        except Exception:  # noqa: BLE001 - optional
+                            pass
+                    extra["boxes"] = boxes
+                    extra["boxes_source"] = str(
+                        payload.get("boxes_source") or "review"
+                    )
+                    try:
+                        parsed_photo_start = int(payload.get("photo_start") or 0)
+                    except (TypeError, ValueError):
+                        parsed_photo_start = 0
+                    if parsed_photo_start > 0:
+                        extra["photo_start"] = parsed_photo_start
+                    elif proposal_photo_start:
+                        extra["photo_start"] = proposal_photo_start
+                else:
+                    try:
+                        proposal = propose_boxes(image_path, points)
+                        boxes = normalize_boxes(
+                            boxes_from_proposal(proposal),
+                            image_width,
+                            image_height,
+                        )
+                        if boxes:
+                            extra["boxes"] = boxes
+                            extra["boxes_source"] = "auto"
+                            extra["photo_start"] = int(
+                                proposal.get("photo_start") or 0
+                            )
+                    except Exception:  # noqa: BLE001 - proposals are optional
+                        pass
+                if prompt_chars:
+                    extra["prompt_chars"] = prompt_chars
                 saved = save_sample(
                     sample_root=context.sample_root,
                     provider=context.provider,
@@ -194,6 +275,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                     kind="click",
                     points=points,
                     mode="click",
+                    extra=extra,
                 )
             else:
                 code = str(payload.get("code", ""))
@@ -576,6 +658,24 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                 "remaining": len(images),
             }
         )
+
+    @app.post("/api/propose")
+    def api_propose():
+        payload = request.get_json(silent=True) or {}
+        context = current_context(payload)
+        if context.mode != "click":
+            return fail(400, "box proposals are only available in click mode")
+        name = str(payload.get("name", ""))
+        if not name or "/" in name or "\\" in name or name.startswith("."):
+            return fail(400, "invalid file name")
+        image_path = context.inbox / name
+        if not image_path.is_file():
+            return fail(404, "image not found")
+        points = payload.get("points") or []
+        try:
+            return jsonify(propose_boxes(image_path, points))
+        except Exception as exc:  # noqa: BLE001 - cv2/model boundary
+            return fail(503, str(exc))
 
     @app.post("/api/save")
     def api_save():

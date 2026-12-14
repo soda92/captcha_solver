@@ -114,6 +114,9 @@ import TrainTab from "./components/TrainTab.svelte";
 
   let current = null;
   let points = [];
+  let currentBoxes = [];
+  let currentPromptChars = "";
+  let currentPhotoStart = 0;
   let natural = { w: 0, h: 0 };
   let hint = "";
   let message = "";
@@ -172,6 +175,9 @@ import TrainTab from "./components/TrainTab.svelte";
     predictionError = "";
     current = null;
     points = [];
+    currentBoxes = [];
+    currentPromptChars = "";
+    currentPhotoStart = 0;
     await refreshStats();
     await loadNext();
     if (tab === "review") await loadReview();
@@ -189,6 +195,9 @@ import TrainTab from "./components/TrainTab.svelte";
 
   async function loadNext() {
     points = [];
+    currentBoxes = [];
+    currentPromptChars = "";
+    currentPhotoStart = 0;
     message = "";
     hint = "Fetching the next image…";
     if (cooldownTimer) {
@@ -241,10 +250,23 @@ import TrainTab from "./components/TrainTab.svelte";
     persistPoints();
   }
 
+  function setBoxes(boxes, promptChars, photoStart) {
+    currentBoxes = boxes;
+    currentPromptChars = promptChars;
+    currentPhotoStart = photoStart;
+  }
+
   async function savePoints() {
     if (!current || points.length === 0) return;
     try {
-      await api("/api/save", { name: current.name, points });
+      await api("/api/save", {
+        name: current.name,
+        points,
+        boxes: currentBoxes,
+        prompt_chars: currentPromptChars,
+        photo_start: currentPhotoStart,
+        boxes_source: currentBoxes.length ? "review" : "auto",
+      });
       clearPointsDraft(current.name);
       bumpSession();
       await loadNext();
@@ -285,13 +307,25 @@ import TrainTab from "./components/TrainTab.svelte";
   }
 
   function filteredReview(entries = reviewEntries, filter = reviewFilter) {
-    return entries.filter((entry) =>
-      filter === "all"
-        ? true
-        : filter === "verified"
-          ? entry.verified
-          : !entry.verified,
-    );
+    return entries.filter((entry) => {
+      if (filter === "all") return true;
+      if (filter === "verified") return Boolean(entry.verified);
+      if (filter === "unverified") return !entry.verified;
+      const boxes = entry.boxes || [];
+      const points = entry.points || [];
+      const prompts = boxes.filter((box) => box.role === "prompt").length;
+      const targets = boxes.filter((box) => box.target_order != null).length;
+      if (filter === "missing-boxes") {
+        return (
+          !boxes.length ||
+          (entry.kind || "click") === "click" &&
+            (prompts < points.length || targets < points.length)
+        );
+      }
+      if (filter === "auto-boxes") return entry.boxes_source === "auto";
+      if (filter === "reviewed-boxes") return entry.boxes_source === "review";
+      return true;
+    });
   }
 
   $: visibleReview = filteredReview(reviewEntries, reviewFilter);
@@ -523,6 +557,7 @@ import TrainTab from "./components/TrainTab.svelte";
       onSave={savePoints}
       onSkip={skip}
       onTextSave={saveText}
+      onBoxesChange={setBoxes}
     />
   {:else if tab === "review"}
     <ReviewTab
@@ -537,7 +572,11 @@ import TrainTab from "./components/TrainTab.svelte";
       {predictionError}
       message={reviewMessage}
       onPrev={() => { reviewIndex = Math.max(0, reviewIndex - 1); showReview(); }}
-      onNext={() => { reviewIndex = Math.min(reviewEntries.length - 1, reviewIndex + 1); showReview(); }}
+      onNext={() => {
+        const list = filteredReview();
+        reviewIndex = Math.min(list.length - 1, reviewIndex + 1);
+        showReview();
+      }}
       onDelete={() => reviewAction("delete")}
       onRelabel={() => reviewAction("relabel")}
       onCorrect={correctLabel}

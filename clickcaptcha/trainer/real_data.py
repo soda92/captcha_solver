@@ -31,7 +31,10 @@ def _square(image: Image.Image, size: int = SIZE) -> np.ndarray:
     side = max(width, height)
     canvas = Image.new("L", (side, side), 255)
     canvas.paste(image, ((side - width) // 2, (side - height) // 2))
-    return np.asarray(canvas.resize((size, size), Image.BILINEAR), dtype=np.float32) / 255.0
+    return (
+        np.asarray(canvas.resize((size, size), Image.BILINEAR), dtype=np.float32)
+        / 255.0
+    )
 
 
 def _caption_crop(gray: np.ndarray, start: int, box: list[int]) -> np.ndarray:
@@ -50,6 +53,15 @@ def _scene_crop(gray: np.ndarray, point: list[int]) -> np.ndarray:
     return _square(crop)
 
 
+def _box_crop(gray: np.ndarray, box: list[int]) -> np.ndarray:
+    height, width = gray.shape
+    x0 = max(0, min(width - 1, int(box[0])))
+    y0 = max(0, min(height - 1, int(box[1])))
+    x1 = max(x0 + 1, min(width, int(box[2]) + 1))
+    y1 = max(y0 + 1, min(height, int(box[3]) + 1))
+    return _square(Image.fromarray(gray[y0:y1, x0:x1]))
+
+
 def load_real_samples(
     samples_root: Path | None = None,
     provider: str = "atrust",
@@ -64,6 +76,28 @@ def load_real_samples(
         path = Path(entry["_file"])
         image = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
         if image is None:
+            continue
+        boxes = entry.get("boxes") or []
+        prompts = {
+            int(box["order"]): box["box"]
+            for box in boxes
+            if box.get("role") == "prompt" and box.get("order") and box.get("box")
+        }
+        targets = {
+            int(box["target_order"]): box["box"]
+            for box in boxes
+            if box.get("role") == "glyph" and box.get("target_order") and box.get("box")
+        }
+        if all(order in prompts for order in (1, 2, 3)) and all(
+            order in targets for order in (1, 2, 3)
+        ):
+            samples.append(
+                {
+                    "name": path.name,
+                    "anchors": [_box_crop(image, prompts[i]) for i in (1, 2, 3)],
+                    "scenes": [_box_crop(image, targets[i]) for i in (1, 2, 3)],
+                }
+            )
             continue
         start = caption_start(image)
         _, glyphs = caption_templates(image, start)
@@ -83,10 +117,7 @@ def load_real_samples(
                     centers,
                     key=lambda c: (c[0] - point[0]) ** 2 + (c[1] - point[1]) ** 2,
                 )
-                if (
-                    (nearest[0] - point[0]) ** 2 + (nearest[1] - point[1]) ** 2
-                    <= 25**2
-                ):
+                if (nearest[0] - point[0]) ** 2 + (nearest[1] - point[1]) ** 2 <= 25**2:
                     crop_point = [nearest[0], nearest[1]]
             scenes.append(_scene_crop(image, crop_point))
         samples.append(
@@ -140,7 +171,9 @@ class RealPairs:
             )
             scale = self.rng.uniform(0.9, 1.12)
             size = max(8, int(32 * scale))
-            image = image.resize((size, size), Image.BILINEAR).resize((32, 32), Image.BILINEAR)
+            image = image.resize((size, size), Image.BILINEAR).resize(
+                (32, 32), Image.BILINEAR
+            )
             array = np.asarray(image, dtype=np.float32)
             array = array * self.rng.uniform(0.85, 1.15) + self.rng.uniform(-15, 15)
         else:

@@ -2,6 +2,7 @@
   import { tick } from "svelte";
 
   import HistoryPanel from "./HistoryPanel.svelte";
+  import { api } from "../lib/api.js";
 
   export let mode = "click";
   export let provider = "";
@@ -20,6 +21,7 @@
   export let onSave = () => {};
   export let onSkip = () => {};
   export let onTextSave = () => {};
+  export let onBoxesChange = () => {};
 
   let imgEl = null;
   let inputEl = null;
@@ -31,6 +33,50 @@
   const LENS = 150;
   let magnifier = storedMagnifier();
   let lens = { visible: false, left: 0, top: 0, bgX: 0, bgY: 0, w: 0, h: 0 };
+  let boxes = [];
+  let boxSeq = 0;
+  let selectedBox = null;
+  let editBoxes = false;
+  let drawBox = false;
+  let drawing = null;
+  let dragging = null;
+  let promptChars = "";
+  let photoStart = 0;
+  let svgEl = null;
+  let pointsKey = "";
+  let proposalSeq = 0;
+  $: selectedItem = boxes.find((item) => item.id === selectedBox) || null;
+  $: promptBoxCount = boxes.filter((item) => item.role === "prompt").length;
+  $: targetBoxCount = boxes.filter((item) => item.target_order != null).length;
+  $: distractorCount = boxes.filter(
+    (item) => item.role !== "prompt" && item.target_order == null,
+  ).length;
+  $: promptOrderMax = Math.max(
+    0,
+    ...boxes
+      .filter((item) => item.role === "prompt")
+      .map((item) => Number(item.order) || 0),
+  );
+  $: targetOrderMax = Math.max(
+    points.length,
+    ...boxes
+      .filter((item) => item.target_order != null)
+      .map((item) => Number(item.target_order) || 0),
+  );
+  $: pairPreviews = buildPairPreviews(boxes, editBoxes, current, mode);
+  $: boxWarning =
+    editBoxes && current
+      ? targetBoxCount < points.length
+        ? `Target boxes ${targetBoxCount}/${points.length}`
+        : promptBoxCount < points.length
+          ? `Prompt boxes ${promptBoxCount}/${points.length}`
+          : ""
+      : "";
+  $: canDeleteSelected = Boolean(
+    selectedItem &&
+      selectedItem.role === "glyph" &&
+      selectedItem.target_order == null,
+  );
 
   function storedVerify() {
     try {
@@ -111,6 +157,33 @@
     if (mode === "text") {
       tick().then(() => inputEl?.focus());
     }
+    if (mode === "click") {
+      boxes = [];
+      selectedBox = null;
+      editBoxes = false;
+      drawBox = false;
+      drawing = null;
+      dragging = null;
+      promptChars = "";
+      photoStart = 0;
+      pointsKey = points.map((point) => point.join(",")).join(";");
+      lens = { ...lens, visible: false };
+      void loadProposals(points.length > 0);
+    }
+  }
+
+  $: if (mode === "click" && current && current.name === currentName) {
+    const key = points.map((point) => point.join(",")).join(";");
+    if (key !== pointsKey) {
+      pointsKey = key;
+      if (points.length) {
+        void loadProposals(true);
+      } else {
+        proposalSeq += 1;
+        boxes = boxes.filter((item) => item.target_order == null);
+        syncBoxes();
+      }
+    }
   }
 
   $: if (current && current.name === currentName) {
@@ -135,13 +208,13 @@
   }
 
   function handleClick(event) {
-    if (mode !== "click") return;
+    if (mode !== "click" || editBoxes) return;
     const point = naturalPoint(event);
     if (point) onAddPoint([point.x, point.y]);
   }
 
   function handleMove(event) {
-    if (mode !== "click" || !magnifier) return;
+    if (mode !== "click" || !magnifier || editBoxes) return;
     const point = naturalPoint(event);
     if (!point) return;
     const rect = imgEl.getBoundingClientRect();
@@ -163,6 +236,302 @@
 
   function handleLeave() {
     lens = { ...lens, visible: false };
+  }
+
+  function makeBox(raw) {
+    return { id: ++boxSeq, role: "glyph", ...raw };
+  }
+
+  function syncBoxes() {
+    onBoxesChange(boxes, promptChars, photoStart);
+  }
+
+  function baseProposalBoxes(data) {
+    return [
+      ...(data.prompt_boxes || []).map((item) =>
+        makeBox({
+          role: "prompt",
+          order: item.order,
+          box: item.box,
+          source: "caption",
+        }),
+      ),
+      ...(data.glyph_boxes || []).map((item) =>
+        makeBox({
+          role: "glyph",
+          box: item.box,
+          source: item.source || "detector",
+        }),
+      ),
+    ];
+  }
+
+  async function loadProposals(withPoints = false) {
+    if (!current || mode !== "click") return;
+    const name = current.name;
+    const seq = ++proposalSeq;
+    const payload = { name };
+    if (withPoints && points.length) payload.points = points;
+    try {
+      const data = await api("/api/propose", payload);
+      if (!current || current.name !== name || seq !== proposalSeq) return;
+      if (!photoStart) {
+        photoStart = Number(data.photo_start || 0);
+      }
+      if (!withPoints) {
+        boxes = baseProposalBoxes(data);
+        selectedBox = null;
+      } else {
+        const targets = (data.target_boxes || []).map((item) =>
+          makeBox({
+            role: "glyph",
+            target_order: item.order,
+            box: item.box,
+            angle: item.angle,
+            source: "match",
+          }),
+        );
+        const hasBase = boxes.some((item) => item.role === "prompt");
+        const base = hasBase
+          ? boxes.filter((item) => item.target_order == null)
+          : baseProposalBoxes(data);
+        boxes = [...base, ...targets];
+      }
+      syncBoxes();
+    } catch (_) {
+      /* proposals are best-effort */
+    }
+  }
+
+  function boxLabel(item) {
+    if (item.role === "prompt") return `P${item.order ?? ""}`;
+    if (item.target_order != null) return `T${item.target_order}`;
+    return "G";
+  }
+
+  function clampBox(box) {
+    const x1 = Math.max(0, Math.min(natural.w - 2, Math.round(box[0])));
+    const y1 = Math.max(0, Math.min(natural.h - 2, Math.round(box[1])));
+    const x2 = Math.max(x1 + 1, Math.min(natural.w - 1, Math.round(box[2])));
+    const y2 = Math.max(y1 + 1, Math.min(natural.h - 1, Math.round(box[3])));
+    return [x1, y1, x2, y2];
+  }
+
+  function updateBox(id, nextBox) {
+    boxes = boxes.map((item) =>
+      item.id === id ? { ...item, box: clampBox(nextBox) } : item,
+    );
+  }
+
+  function updateBoxObject(next) {
+    boxes = boxes.map((item) => (item.id === next.id ? next : item));
+    syncBoxes();
+  }
+
+  function buildPairPreviews(items, editing, image, currentMode) {
+    if (!editing || !image || currentMode !== "click") return [];
+    const prompts = new Map();
+    const targets = new Map();
+    for (const item of items) {
+      if (item.role === "prompt" && item.order != null) {
+        prompts.set(Number(item.order), item);
+      } else if (item.target_order != null) {
+        targets.set(Number(item.target_order), item);
+      }
+    }
+    const orders = [...new Set([...prompts.keys(), ...targets.keys()])].sort(
+      (a, b) => a - b,
+    );
+    return orders.map((order) => ({
+      order,
+      prompt: prompts.get(order) || null,
+      target: targets.get(order) || null,
+    }));
+  }
+
+  function cropStyle(box) {
+    if (!current || !natural.w || !natural.h || !box) return "";
+    const width = Math.max(1, box[2] - box[0] + 1);
+    const height = Math.max(1, box[3] - box[1] + 1);
+    const scale = Math.min(44 / height, 120 / width);
+    const bgW = natural.w * scale;
+    const bgH = natural.h * scale;
+    return [
+      `width:${Math.max(8, Math.round(width * scale))}px`,
+      `height:${Math.max(8, Math.round(height * scale))}px`,
+      `background-image:url('${current.image}')`,
+      `background-size:${bgW}px ${bgH}px`,
+      `background-position:${-box[0] * scale}px ${-box[1] * scale}px`,
+    ].join(";");
+  }
+
+  function setPromptOrder(event) {
+    if (!selectedItem || selectedItem.role !== "prompt") return;
+    const order = Math.max(1, Number(event.target.value) || 1);
+    updateBoxObject({ ...selectedItem, role: "prompt", order });
+  }
+
+  function setTargetOrder(event) {
+    if (!selectedItem || selectedItem.role === "prompt") return;
+    const value = event.target.value;
+    const next = { ...selectedItem };
+    if (value === "glyph") {
+      delete next.target_order;
+      delete next.angle;
+    } else {
+      next.target_order = Math.max(1, Number(value) || 1);
+    }
+    updateBoxObject(next);
+  }
+
+  function startDrag(event, item) {
+    if (!editBoxes) return;
+    event.stopPropagation();
+    event.preventDefault();
+    selectedBox = item.id;
+    const point = naturalPoint(event);
+    if (!point) return;
+    dragging = {
+      id: item.id,
+      mode: "move",
+      start: point,
+      orig: [...item.box],
+    };
+    svgEl?.setPointerCapture?.(event.pointerId);
+  }
+
+  function startResize(event, item) {
+    if (!editBoxes) return;
+    event.stopPropagation();
+    event.preventDefault();
+    selectedBox = item.id;
+    const point = naturalPoint(event);
+    if (!point) return;
+    dragging = {
+      id: item.id,
+      mode: "resize",
+      start: point,
+      orig: [...item.box],
+    };
+    svgEl?.setPointerCapture?.(event.pointerId);
+  }
+
+  function onSvgDown(event) {
+    if (!editBoxes) return;
+    if (drawBox) {
+      const point = naturalPoint(event);
+      if (!point) return;
+      event.preventDefault();
+      drawing = { x1: point.x, y1: point.y, x2: point.x, y2: point.y };
+      svgEl?.setPointerCapture?.(event.pointerId);
+    } else {
+      selectedBox = null;
+    }
+  }
+
+  function onSvgMove(event) {
+    if (!editBoxes) return;
+    const point = naturalPoint(event);
+    if (!point) return;
+    if (drawing) {
+      drawing = { ...drawing, x2: point.x, y2: point.y };
+      return;
+    }
+    if (!dragging) return;
+    const dx = point.x - dragging.start.x;
+    const dy = point.y - dragging.start.y;
+    const [x1, y1, x2, y2] = dragging.orig;
+    if (dragging.mode === "move") {
+      updateBox(dragging.id, [x1 + dx, y1 + dy, x2 + dx, y2 + dy]);
+    } else {
+      updateBox(dragging.id, [x1, y1, x2 + dx, y2 + dy]);
+    }
+  }
+
+  function onSvgUp(event) {
+    if (drawing) {
+      const box = clampBox([
+        Math.min(drawing.x1, drawing.x2),
+        Math.min(drawing.y1, drawing.y2),
+        Math.max(drawing.x1, drawing.x2),
+        Math.max(drawing.y1, drawing.y2),
+      ]);
+      if (box[2] - box[0] >= 4 && box[3] - box[1] >= 4) {
+        const item = makeBox({ role: "glyph", box, source: "manual" });
+        boxes = [...boxes, item];
+        selectedBox = item.id;
+        syncBoxes();
+      }
+      drawing = null;
+      drawBox = false;
+    }
+    if (dragging) {
+      dragging = null;
+      syncBoxes();
+    }
+    if (svgEl?.hasPointerCapture?.(event.pointerId)) {
+      svgEl.releasePointerCapture(event.pointerId);
+    }
+  }
+
+  function deleteSelected() {
+    if (!canDeleteSelected) return;
+    boxes = boxes.filter((item) => item.id !== selectedBox);
+    selectedBox = null;
+    syncBoxes();
+  }
+
+  function toggleRole() {
+    if (!selectedItem) return;
+    if (selectedItem.role === "prompt") {
+      const next = { ...selectedItem, role: "glyph" };
+      delete next.order;
+      delete next.target_order;
+      delete next.angle;
+      next.source = "manual";
+      updateBoxObject(next);
+    } else {
+      const next = { ...selectedItem, role: "prompt", order: promptOrderMax + 1 };
+      delete next.target_order;
+      delete next.angle;
+      updateBoxObject(next);
+    }
+  }
+
+  function onPromptChars(event) {
+    promptChars = event.target.value;
+    syncBoxes();
+  }
+
+  function toggleEdit() {
+    editBoxes = !editBoxes;
+    drawBox = false;
+    drawing = null;
+    dragging = null;
+    if (editBoxes) lens = { ...lens, visible: false };
+  }
+
+  function handleBoxKey(event) {
+    if (!editBoxes || !current) return;
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName)) return;
+    const key = event.key.toLowerCase();
+    if (
+      (event.key === "Delete" || event.key === "Backspace") &&
+      canDeleteSelected
+    ) {
+      event.preventDefault();
+      deleteSelected();
+    } else if (event.key === "Escape") {
+      selectedBox = null;
+      drawing = null;
+      drawBox = false;
+    } else if (key === "n") {
+      drawBox = true;
+      selectedBox = null;
+    } else if (key === "p") {
+      toggleRole();
+    }
   }
 
   async function acceptSuggestion() {
@@ -193,6 +562,8 @@
   }
 </script>
 
+<svelte:window on:keydown={handleBoxKey} />
+
 <p class="hint">{hint}</p>
 {#if !current}
   <p class="empty">
@@ -204,6 +575,57 @@
     <img bind:this={imgEl} src={current.image} alt="captcha" draggable="false"
          style={`width:${Math.min(natural.w * 2, 860)}px`}
          on:mousemove={handleMove} on:mouseleave={handleLeave} />
+    {#if mode === "click"}
+      <svg
+        bind:this={svgEl}
+        class="box-layer"
+        class:edit={editBoxes}
+        viewBox={`0 0 ${natural.w} ${natural.h}`}
+        preserveAspectRatio="none"
+        on:pointerdown={onSvgDown}
+        on:pointermove={onSvgMove}
+        on:pointerup={onSvgUp}
+      >
+        {#each boxes as item (item.id)}
+          <rect
+            class="box-rect"
+            class:prompt={item.role === "prompt"}
+            class:target={item.target_order != null}
+            class:glyph={item.role === "glyph" && item.target_order == null}
+            class:selected={selectedBox === item.id}
+            x={item.box[0]}
+            y={item.box[1]}
+            width={item.box[2] - item.box[0] + 1}
+            height={item.box[3] - item.box[1] + 1}
+            on:pointerdown={(event) => startDrag(event, item)}
+          />
+          {#if editBoxes}
+            <text class="box-label" x={item.box[0] + 2} y={item.box[1] + 9}>
+              {boxLabel(item)}
+            </text>
+          {/if}
+          {#if editBoxes && selectedBox === item.id}
+            <rect
+              class="box-handle"
+              x={item.box[2] - 4}
+              y={item.box[3] - 4}
+              width="8"
+              height="8"
+              on:pointerdown={(event) => startResize(event, item)}
+            />
+          {/if}
+        {/each}
+        {#if drawing}
+          <rect
+            class="box-drawing"
+            x={Math.min(drawing.x1, drawing.x2)}
+            y={Math.min(drawing.y1, drawing.y2)}
+            width={Math.abs(drawing.x2 - drawing.x1)}
+            height={Math.abs(drawing.y2 - drawing.y1)}
+          />
+        {/if}
+      </svg>
+    {/if}
     {#each points as point, index}
       <span class="marker"
             style={`left:${(point[0] / natural.w) * 100}%;top:${(point[1] / natural.h) * 100}%`}>
@@ -252,6 +674,117 @@
       </label>
       <span class="status">{points.length} point{points.length === 1 ? "" : "s"}</span>
     </div>
+    <div class="toolbar">
+      <button class="secondary" on:click={toggleEdit}>
+        {editBoxes ? "Done boxes" : "Edit boxes"}
+      </button>
+      {#if editBoxes}
+        <button
+          class="secondary"
+          title="Draw a new detractor glyph box (N)"
+          on:click={() => {
+            drawBox = true;
+            selectedBox = null;
+          }}
+        >
+          + Glyph box
+        </button>
+        <button
+          class="secondary"
+          title="Delete the selected distractor glyph (Delete)"
+          on:click={deleteSelected}
+          disabled={!canDeleteSelected}
+        >
+          Delete glyph
+        </button>
+        <button
+          class="secondary"
+          title="Switch prompt / glyph role (P)"
+          on:click={toggleRole}
+          disabled={!selectedItem}
+        >
+          Prompt ⇄ Glyph
+        </button>
+        {#if selectedItem}
+          {#if selectedItem.role === "prompt"}
+            <label class="hint">
+              prompt #
+              <select value={selectedItem.order ?? 1} on:change={setPromptOrder}>
+                {#each Array(Math.max(promptOrderMax, 3)).fill(0) as _, i}
+                  <option value={i + 1}>{i + 1}</option>
+                {/each}
+              </select>
+            </label>
+          {:else}
+            <label class="hint">
+              role
+              <select
+                value={selectedItem.target_order ?? "glyph"}
+                on:change={setTargetOrder}
+              >
+                <option value="glyph">glyph (distractor)</option>
+                {#each Array(Math.max(targetOrderMax, 3)).fill(0) as _, i}
+                  <option value={i + 1}>target {i + 1}</option>
+                {/each}
+              </select>
+            </label>
+          {/if}
+        {/if}
+        <label class="hint">
+          prompt chars
+          <input
+            type="text"
+            value={promptChars}
+            on:input={onPromptChars}
+            placeholder="optional"
+            style="width:120px"
+          />
+        </label>
+        <span class="status">
+          {promptBoxCount} prompt · {targetBoxCount}/{points.length} target ·
+          {distractorCount} glyph
+        </span>
+      {/if}
+    </div>
+    {#if editBoxes}
+      <p class="hint">
+        Blue = prompt (source), green = target, gray = glyph. Drag boxes to
+        move, use the corner handle to resize, draw a new glyph box (N),
+        Delete removes a selected gray box, P switches prompt/glyph role.
+        Prompt chars are optional (for OCR).
+      </p>
+      {#if boxWarning}
+        <p class="hint warn">{boxWarning}</p>
+      {/if}
+      {#if pairPreviews.length}
+        <div class="pair-previews">
+          {#each pairPreviews as pair (pair.order)}
+            <div class="pair-card">
+              <span class="pair-title">#{pair.order}</span>
+              {#if pair.prompt}
+                <div
+                  class="crop"
+                  style={cropStyle(pair.prompt.box)}
+                  title={`prompt ${pair.order}`}
+                ></div>
+              {:else}
+                <div class="crop missing"></div>
+              {/if}
+              <span class="pair-arrow">→</span>
+              {#if pair.target}
+                <div
+                  class="crop"
+                  style={cropStyle(pair.target.box)}
+                  title={`target ${pair.order}`}
+                ></div>
+              {:else}
+                <div class="crop missing"></div>
+              {/if}
+            </div>
+          {/each}
+        </div>
+      {/if}
+    {/if}
   {:else}
     <div class="toolbar">
       <input

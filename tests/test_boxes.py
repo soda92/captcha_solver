@@ -1,0 +1,341 @@
+import importlib.util
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from PIL import Image
+
+from clickcaptcha.labeler import create_app, load_index, save_sample
+from clickcaptcha.labeler.boxes import (
+    backfill_boxes,
+    boxes_from_proposal,
+    export_boxes,
+    normalize_boxes,
+    normalize_prompt_chars,
+)
+
+
+def sample_boxes():
+    return [
+        {"role": "prompt", "order": 1, "box": [5, 82, 15, 92], "source": "caption"},
+        {"role": "prompt", "order": 2, "box": [20, 82, 30, 92], "source": "caption"},
+        {"role": "glyph", "target_order": 1, "box": [10, 10, 30, 30], "angle": 12.0},
+        {"role": "glyph", "target_order": 2, "box": [40, 10, 60, 30], "angle": -5.0},
+        {"role": "glyph", "box": [70, 40, 90, 60], "source": "detector"},
+    ]
+
+
+class BoxHelpersTest(unittest.TestCase):
+    def test_normalize_boxes_clamps_validates_and_dedupes(self):
+        boxes = normalize_boxes(
+            [
+                {
+                    "role": "prompt",
+                    "order": "2",
+                    "box": [-5, 10, 20, 999],
+                    "char": "A",
+                    "source": "caption",
+                },
+                {
+                    "role": "glyph",
+                    "target_order": "1",
+                    "box": [10, 20, 30, 40],
+                    "angle": 12.345,
+                },
+                {"role": "glyph", "box": [10, 20, 30, 40], "source": "detector"},
+                {"role": "glyph", "box": [10, 20, 30, 40], "source": "dup"},
+                {"role": "weird", "box": [1, 2, 3, 4], "source": "manual"},
+                {"role": "glyph", "box": "bad"},
+                "not a dict",
+            ],
+            100,
+            80,
+        )
+        self.assertEqual(len(boxes), 4)
+        self.assertEqual(boxes[0]["box"], [0, 10, 20, 79])
+        self.assertEqual(boxes[0]["order"], 2)
+        self.assertEqual(boxes[0]["char"], "A")
+        self.assertEqual(boxes[1]["target_order"], 1)
+        self.assertEqual(boxes[1]["angle"], 12.3)
+        self.assertEqual(boxes[2]["role"], "glyph")
+        self.assertEqual(boxes[2]["source"], "detector")
+        self.assertEqual(boxes[3]["role"], "glyph")
+        self.assertEqual(boxes[3]["source"], "manual")
+
+    def test_normalize_boxes_accepts_empty_and_caps(self):
+        self.assertEqual(normalize_boxes(None, 50, 50), [])
+        many = [{"role": "glyph", "box": [i, i, i + 5, i + 5]} for i in range(100)]
+        self.assertEqual(len(normalize_boxes(many, 200, 200)), 64)
+
+    def test_prompt_chars(self):
+        self.assertEqual(normalize_prompt_chars(" A b\nC "), ["A", "b", "C"])
+        self.assertEqual(normalize_prompt_chars([" 中 ", "", "文"]), ["中", "文"])
+        self.assertEqual(normalize_prompt_chars(None), [])
+
+    def test_boxes_from_proposal(self):
+        boxes = normalize_boxes(
+            boxes_from_proposal(
+                {
+                    "prompt_boxes": [{"order": 1, "box": [1, 2, 3, 4]}],
+                    "target_boxes": [{"order": 1, "box": [10, 20, 30, 40], "angle": 5}],
+                    "glyph_boxes": [{"box": [50, 60, 70, 80], "source": "detector"}],
+                }
+            ),
+            100,
+            100,
+        )
+        self.assertEqual([item["role"] for item in boxes], ["prompt", "glyph", "glyph"])
+        self.assertEqual(boxes[0]["source"], "caption")
+        self.assertEqual(boxes[1]["target_order"], 1)
+        self.assertEqual(boxes[1]["angle"], 5.0)
+        self.assertEqual(boxes[2]["source"], "detector")
+
+
+class BoxAPITest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.inbox = self.root / "inbox"
+        self.samples = self.root / "samples"
+        self.webui = self.root / "webui"
+        self.inbox.mkdir()
+        self.webui.mkdir()
+        (self.webui / "index.html").write_text("<html>ok</html>", encoding="utf-8")
+        self.image = self.inbox / "one.jpg"
+        Image.new("RGB", (120, 90), "white").save(self.image, format="JPEG")
+        self.app = create_app(
+            inbox=self.inbox,
+            sample_root=self.samples,
+            provider="atrust",
+            mode="click",
+            webui=self.webui,
+            fetcher=None,
+            prefetch=4,
+        )
+        self.client = self.app.test_client()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_save_keeps_reviewed_boxes_and_fills_missing(self):
+        proposal = {
+            "photo_start": 75,
+            "prompt_boxes": [
+                {"order": 1, "box": [1, 76, 8, 84]},
+                {"order": 2, "box": [10, 76, 18, 84]},
+            ],
+            "target_boxes": [
+                {"order": 1, "box": [15, 10, 35, 30], "angle": 4},
+                {"order": 2, "box": [45, 10, 65, 30], "angle": -7},
+            ],
+            "glyph_boxes": [{"box": [80, 50, 95, 70], "source": "detector"}],
+        }
+        payload = {
+            "name": "one.jpg",
+            "points": [[15, 20], [50, 20]],
+            "boxes": [
+                {
+                    "role": "prompt",
+                    "order": 1,
+                    "box": [2, 77, 9, 85],
+                    "source": "caption",
+                },
+                {
+                    "role": "glyph",
+                    "target_order": 1,
+                    "box": [14, 9, 36, 31],
+                    "angle": 4,
+                    "source": "match",
+                },
+                {
+                    "role": "glyph",
+                    "box": [82, 52, 93, 68],
+                    "source": "manual",
+                },
+            ],
+            "prompt_chars": "甲乙",
+            "photo_start": 0,
+            "boxes_source": "review",
+        }
+        with patch(
+            "clickcaptcha.labeler.web.propose_boxes", return_value=proposal
+        ) as propose:
+            response = self.client.post("/api/save", json=payload)
+
+        self.assertEqual(response.status_code, 200)
+        propose.assert_called_once()
+        entries = load_index(self.samples, "atrust")
+        self.assertEqual(len(entries), 1)
+        entry = entries[0]
+        self.assertEqual(entry["boxes_source"], "review")
+        self.assertEqual(entry["photo_start"], 75)
+        self.assertEqual(entry["prompt_chars"], ["甲", "乙"])
+        self.assertEqual(len(entry["boxes"]), 5)
+        prompt1 = [
+            b for b in entry["boxes"] if b["role"] == "prompt" and b["order"] == 1
+        ]
+        self.assertEqual(len(prompt1), 1)
+        self.assertEqual(prompt1[0]["box"], [2, 77, 9, 85])
+        prompt2 = [b for b in entry["boxes"] if b.get("order") == 2]
+        self.assertEqual(len(prompt2), 1)
+        self.assertEqual(prompt2[0]["box"], [10, 76, 18, 84])
+        target1 = [b for b in entry["boxes"] if b.get("target_order") == 1]
+        self.assertEqual(target1[0]["box"], [14, 9, 36, 31])
+        target2 = [b for b in entry["boxes"] if b.get("target_order") == 2]
+        self.assertEqual(target2[0]["box"], [45, 10, 65, 30])
+        manual = [b for b in entry["boxes"] if b.get("source") == "manual"]
+        self.assertEqual(len(manual), 1)
+
+    def test_propose_endpoint_and_errors(self):
+        with patch(
+            "clickcaptcha.labeler.web.propose_boxes",
+            return_value={"prompt_boxes": [], "target_boxes": [], "glyph_boxes": []},
+        ):
+            response = self.client.post(
+                "/api/propose", json={"name": "one.jpg", "points": [[1, 2]]}
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["prompt_boxes"], [])
+        self.assertEqual(
+            self.client.post("/api/propose", json={"name": "../one.jpg"}).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.client.post("/api/propose", json={"name": "missing.jpg"}).status_code,
+            404,
+        )
+
+    def test_backfill_adds_boxes_once(self):
+        image = self.root / "backfill.png"
+        Image.new("RGB", (100, 100), "white").save(image)
+        save_sample(
+            sample_root=self.samples,
+            provider="atrust",
+            image_path=image,
+            gateway="g",
+            kind="click",
+            points=[[10, 20], [40, 20]],
+        )
+        proposal = {
+            "photo_start": 80,
+            "prompt_boxes": [
+                {"order": 1, "box": [5, 82, 15, 92]},
+                {"order": 2, "box": [20, 82, 30, 92]},
+            ],
+            "target_boxes": [
+                {"order": 1, "box": [0, 10, 20, 30]},
+                {"order": 2, "box": [30, 10, 50, 30]},
+            ],
+            "glyph_boxes": [{"box": [70, 40, 90, 60], "source": "detector"}],
+        }
+        with patch(
+            "clickcaptcha.labeler.boxes.propose_boxes", return_value=proposal
+        ) as propose:
+            first = backfill_boxes(self.samples, "atrust", verbose=False)
+            second = backfill_boxes(self.samples, "atrust", verbose=False)
+        self.assertEqual(first["updated"], 1)
+        self.assertEqual(first["failed"], 0)
+        self.assertEqual(second["updated"], 0)
+        self.assertEqual(second["skipped"], 1)
+        self.assertEqual(propose.call_count, 1)
+        entry = load_index(self.samples, "atrust")[0]
+        self.assertEqual(entry["boxes_source"], "auto")
+        self.assertEqual(entry["photo_start"], 80)
+        self.assertEqual(len(entry["boxes"]), 5)
+        self.assertEqual(entry["points"], [[10, 20], [40, 20]])
+
+    def test_export_writes_yolo_and_pairs(self):
+        image = self.root / "export.png"
+        Image.new("RGB", (100, 100), "white").save(image)
+        save_sample(
+            sample_root=self.samples,
+            provider="atrust",
+            image_path=image,
+            gateway="g",
+            kind="click",
+            points=[[20, 20], [50, 20]],
+            extra={
+                "boxes": sample_boxes(),
+                "boxes_source": "review",
+                "photo_start": 80,
+                "prompt_chars": ["中", "文"],
+            },
+        )
+        dest = self.root / "exported"
+        summary = export_boxes(self.samples, dest, "atrust", val_fraction=0.0)
+        self.assertEqual(summary["images"], 1)
+        self.assertEqual(summary["train"], 1)
+        self.assertEqual(summary["val"], 0)
+        self.assertEqual(summary["glyph_boxes"], 3)
+        self.assertEqual(summary["prompt_boxes"], 2)
+        self.assertEqual(summary["pairs"], 2)
+        labels = list((dest / "labels" / "train").glob("*.txt"))
+        self.assertEqual(len(labels), 1)
+        lines = labels[0].read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(lines), 3)
+        for line in lines:
+            parts = line.split()
+            self.assertEqual(parts[0], "0")
+            self.assertEqual(len(parts), 5)
+            values = [float(v) for v in parts[1:]]
+            self.assertTrue(all(0.0 <= v <= 1.0 for v in values))
+        images = list((dest / "images" / "train").glob("*.jpg"))
+        self.assertEqual(len(images), 1)
+        with Image.open(images[0]) as scene:
+            self.assertEqual(scene.size, (100, 80))
+        pairs = [
+            json.loads(line)
+            for line in (dest / "pairs.jsonl").read_text(encoding="utf-8").splitlines()
+        ]
+        self.assertEqual(len(pairs), 2)
+        self.assertEqual(pairs[0]["char"], "中")
+        self.assertEqual(pairs[1]["char"], "文")
+        self.assertEqual(pairs[0]["angle"], 12.0)
+        for pair in pairs:
+            self.assertTrue((dest / pair["source"]).is_file())
+            self.assertTrue((dest / pair["target"]).is_file())
+        boxes = [
+            json.loads(line)
+            for line in (dest / "boxes.jsonl").read_text(encoding="utf-8").splitlines()
+        ]
+        self.assertEqual(len(boxes), 1)
+        self.assertEqual(boxes[0]["photo_start"], 80)
+        self.assertTrue((dest / "data.yaml").is_file())
+
+    @unittest.skipUnless(
+        importlib.util.find_spec("cv2") is not None, "opencv not installed"
+    )
+    def test_real_data_uses_box_crops(self):
+        from clickcaptcha.trainer.real_data import load_real_samples
+
+        image = self.root / "real.png"
+        Image.new("RGB", (100, 100), "white").save(image)
+        boxes = sample_boxes() + [
+            {"role": "prompt", "order": 3, "box": [35, 82, 45, 92]},
+            {"role": "glyph", "target_order": 3, "box": [65, 40, 85, 60]},
+        ]
+        save_sample(
+            sample_root=self.samples,
+            provider="atrust",
+            image_path=image,
+            gateway="g",
+            kind="click",
+            points=[[20, 20], [50, 20], [75, 50]],
+            extra={
+                "boxes": boxes,
+                "boxes_source": "review",
+                "photo_start": 80,
+            },
+        )
+        samples = load_real_samples(self.samples, "atrust")
+        self.assertEqual(len(samples), 1)
+        self.assertEqual(len(samples[0]["anchors"]), 3)
+        self.assertEqual(len(samples[0]["scenes"]), 3)
+        self.assertEqual(samples[0]["anchors"][0].shape, (32, 32))
+        self.assertEqual(samples[0]["scenes"][0].shape, (32, 32))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -25,12 +25,21 @@
         `kind: ${kind}`,
         `verified: ${entry.verified ? "yes" : "no"}`,
         `points: ${JSON.stringify(entry.points || [])}`,
+        `boxes: ${(entry.boxes || []).length} (${entry.boxes_source || "none"})`,
+        `photo_start: ${entry.photo_start ?? ""}`,
+        `prompt_chars: ${(entry.prompt_chars || []).join("")}`,
         `gateway: ${entry.gateway || ""}`,
         `captured: ${entry.captured_at || ""}`,
         `source: ${entry.source || ""}`,
         `sha256: ${entry.image_sha256 || ""}`,
       ].join("\n")
     : "";
+
+  function boxLabel(box) {
+    if (box.role === "prompt") return `P${box.order ?? ""}`;
+    if (box.target_order != null) return `T${box.target_order}`;
+    return "G";
+  }
 
   function imageUrl(item) {
     return (
@@ -56,6 +65,11 @@
     <option value="all">all</option>
     <option value="verified">verified</option>
     <option value="unverified">unverified</option>
+    {#if mode === "click"}
+      <option value="missing-boxes">missing boxes</option>
+      <option value="auto-boxes">auto boxes</option>
+      <option value="reviewed-boxes">reviewed boxes</option>
+    {/if}
   </select>
   <span class="status">{entries.length} shown</span>
 </div>
@@ -67,6 +81,29 @@
   <div class="stage review">
     <img src={imageUrl(entry)} alt="labeled captcha" draggable="false"
          style={`width:${Math.min(natural.w * 2, 860)}px`} />
+    {#if entry.boxes && entry.boxes.length}
+      <svg
+        class="box-layer"
+        viewBox={`0 0 ${natural.w} ${natural.h}`}
+        preserveAspectRatio="none"
+      >
+        {#each entry.boxes as box}
+          <rect
+            class="box-rect"
+            class:prompt={box.role === "prompt"}
+            class:target={box.target_order != null}
+            class:glyph={box.role === "glyph" && box.target_order == null}
+            x={box.box[0]}
+            y={box.box[1]}
+            width={box.box[2] - box.box[0] + 1}
+            height={box.box[3] - box.box[1] + 1}
+          />
+          <text class="box-label" x={box.box[0] + 2} y={box.box[1] + 9}>
+            {boxLabel(box)}
+          </text>
+        {/each}
+      </svg>
+    {/if}
     {#each entry.points || [] as point, i}
       <span class="marker review"
             style={`left:${(point[0] / natural.w) * 100}%;top:${(point[1] / natural.h) * 100}%`}>
@@ -123,7 +160,11 @@
         Use model answer
       </button>
     {/if}
-    <button class="secondary" on:click={onRelabel}>Move back to queue</button>
+    <button
+      class="secondary"
+      on:click={onRelabel}
+      title="Edit points and boxes in the Label tab"
+    >Move back to queue</button>
     <button class="danger" on:click={onDelete}>Delete</button>
   </div>
 {/if}

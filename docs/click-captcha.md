@@ -82,8 +82,11 @@ presents the queue, fetches more on demand (10 s interval + jitter, shared daily
 cap) and writes the same store layout. The labeler can pause/resume fetching,
 keeps label drafts across a refresh, and offers Auto/Dark/Light themes. Click
 mode has a 3× hover magnifier and arrow-key nudging (Shift = 5 px) for precise
-points, Review filters all/verified/unverified, and the accuracy panel can
-export mismatches as CSV.
+points, auto-proposes prompt/target/distractor boxes and has an Edit boxes
+review mode (drag/resize/draw, role/order assignment, source→target crop
+previews, keyboard shortcuts), Review filters all/verified/unverified/missing
+boxes/auto boxes/reviewed boxes, and the accuracy panel can export mismatches
+as CSV.
 
 vpngui writes confirmed answers to
 `~/.config/vpngui/captcha-samples/atrust/` (rejected attempts are kept under
@@ -114,6 +117,64 @@ Each `labels.jsonl` line:
 `points` are pixel coordinates in click order. The three clicked points are the
 ground truth for matching; caption glyph crops can be derived automatically,
 which means the dataset needs no manual labeling beyond using the client.
+
+### Box annotations
+
+Each click record can also carry box annotations alongside `points`:
+
+```json
+{"boxes": [
+   {"role": "prompt", "order": 1, "box": [125, 168, 146, 182], "source": "caption"},
+   {"role": "glyph", "target_order": 1, "box": [195, 12, 227, 40], "angle": -25},
+   {"role": "glyph", "box": [130, 83, 152, 103], "source": "detector"}
+ ],
+ "photo_start": 159, "boxes_source": "review",
+ "prompt_chars": ["中", "文", "字"]}
+```
+
+Boxes are full-image pixel coordinates `[x1, y1, x2, y2]`. A `prompt` box is a
+glyph in the bottom caption strip (ordered 1..3); a `glyph` box with
+`target_order` is the scene glyph clicked for that prompt order (plus the
+template-match `angle`); a plain `glyph` box is a distractor. `photo_start` is
+the top of the caption strip (scene detector crop), `boxes_source` is `auto`
+or `review`, and `prompt_chars` is optional OCR ground truth.
+
+The labeler auto-proposes boxes on `/api/propose` (prompt boxes from
+`caption_templates`, target boxes from click + `_match_template`,
+distractors from `detect_glyphs`); the fast 3-click Save flow stays primary
+and the server fills any missing prompt/target boxes on save. Backfill old
+samples with:
+
+```bash
+uv run --extra click python -m clickcaptcha.labeler.backfill_boxes \
+  --provider atrust --samples datasets
+```
+
+`datasets/atrust/index.jsonl` (166 samples) and the live store are backfilled
+with `boxes_source: "auto"`. Export YOLO labels + matching crops:
+
+```bash
+uv run --extra click python -m clickcaptcha.labeler.export_boxes \
+  --provider atrust --dest /tmp/atrust-boxes
+```
+
+Output:
+
+```
+images/{train,val}/*.jpg       # scene crop above the caption strip
+labels/{train,val}/*.txt       # YOLO class 0 = glyph (targets + distractors)
+data.yaml                      # one class: glyph
+crops/prompt/<sha12>_<order>.png
+crops/target/<sha12>_<order>.png
+pairs.jsonl                    # matching pairs: source, target, order, angle, optional char
+boxes.jsonl                    # boxes + metadata per image
+dataset.json                   # counts/summary
+```
+
+The prompt role is not a YOLO appearance class: target selection is defined by
+the prompt, so the detector learns all scene glyphs (`glyph`) and matching
+assigns them to prompt order. `trainer/real_data.py` uses the stored prompt and
+target boxes when present (falling back to caption parsing + click points).
 
 ## Evaluation
 
@@ -204,8 +265,10 @@ Also: [janzd/awesome-scene-text](https://github.com/janzd/awesome-scene-text) (c
 
 1. Train a small **YOLOv8n** on the public Chinese click dataset (one `char`
    class, or `char` + `target` as in MgArcher).
-2. Turn the 166 aTrust click **centers** into pseudo-boxes (fixed 40–48 px, or
-   connected components/SAM at the click) and fine-tune the detector.
+2. Export the 166 aTrust box annotations with `labeler.export_boxes`
+   (scene crops above the caption strip, `glyph` class) and fine-tune the
+   detector; review auto boxes in the labeler's Edit boxes / Review filters
+   first.
 3. Crop detected glyphs; try **PaddleOCR** (Chinese) or **TrOCR**; if stylized
    glyphs fail OCR, use the caption glyphs as references with a
    Siamese/ArcFace embedder (the trainer’s triplet pipeline).
