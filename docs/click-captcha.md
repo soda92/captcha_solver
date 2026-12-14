@@ -96,7 +96,10 @@ has an “unreviewed glyphs” filter plus “Next unreviewed” and one-click
 “Mark reviewed” (or `R`) shortcuts that save all boxes reviewed without entering
 edit mode, and solver prediction markers are faint dashed rings so they do not
 obscure ground truth.
-The accuracy panel can export mismatches as CSV. Review URLs keep
+The accuracy panel can export mismatches as CSV. The **Gallery** tab shows click-sample thumbnails as a grid with box overlays,
+filters for unreviewed / reviewed / partially reviewed / missing-boxes, one-click
+✓ Mark reviewed, and Edit actions that jump straight into Review's box editor.
+Review URLs keep
 `?provider=...&tab=review&sha=<image_sha256>` in sync (with a **Copy link**
 button) so problematic samples can be shared/reopened directly; a reusable
 `PairPreviews` component shows source prompt crops → target glyph crops on both

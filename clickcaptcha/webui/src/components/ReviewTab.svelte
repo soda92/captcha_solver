@@ -19,6 +19,8 @@
   export let onCorrect = () => {};
   export let onSaveBoxes = async () => false;
   export let onNextUnreviewed = () => {};
+  export let editRequest = 0;
+  export let editSha = "";
 
   let imgEl = null;
   let svgEl = null;
@@ -40,6 +42,7 @@
   let redoStack = [];
   let quickSaving = false;
   let copiedLink = false;
+  let lastEditRequest = -1;
 
   $: entry = entries[index];
   $: kind = entry ? entry.kind || mode : "click";
@@ -56,6 +59,15 @@
     dragging = null;
     selectedBox = null;
     loadBoxesFromEntry(entry);
+  }
+  $: if (
+    editRequest &&
+    editRequest !== lastEditRequest &&
+    entry &&
+    entry.image_sha256 === editSha
+  ) {
+    lastEditRequest = editRequest;
+    if (!editing) startEdit();
   }
   $: selectedItem = boxes.find((item) => item.id === selectedBox) || null;
   $: promptBoxCount = boxes.filter((item) => item.role === "prompt").length;

@@ -519,3 +519,67 @@ button.reviewed-toggle.active {
 .box-layer.edit .box-rect.reviewed:not(.selected) {
   opacity: 0.55;
 }
+
+.gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(205px, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+.gallery-card {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.gallery-thumb {
+  position: relative;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #fff;
+  aspect-ratio: 272 / 192;
+}
+.gallery-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.gallery-thumb .box-layer {
+  z-index: 1;
+}
+.gallery-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.gallery-badges {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.gallery-sha {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 11px;
+}
+.tag.ok-tag {
+  color: #3fb950;
+  border-color: #2ea043;
+}
+.tag.warn-tag {
+  color: var(--msg);
+  border-color: var(--msg);
+}
+.gallery-actions {
+  margin: 0;
+}
+.gallery-actions button {
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.ok-msg { color: #3fb950; }

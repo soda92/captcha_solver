@@ -2,13 +2,14 @@
   import { onDestroy, onMount } from "svelte";
 
   import EvaluateTab from "./components/EvaluateTab.svelte";
+  import GalleryTab from "./components/GalleryTab.svelte";
   import Header from "./components/Header.svelte";
   import LabelTab from "./components/LabelTab.svelte";
   import ReviewTab from "./components/ReviewTab.svelte";
 import TrainTab from "./components/TrainTab.svelte";
   import { api, setProvider } from "./lib/api.js";
 
-  const TABS = ["label", "review", "train", "eval"];
+  const TABS = ["label", "review", "gallery", "train", "eval"];
 
   function storedTab() {
     try {
@@ -128,6 +129,8 @@ import TrainTab from "./components/TrainTab.svelte";
   let visibleReview = [];
   let reviewIndex = 0;
   let reviewMessage = "";
+  let reviewEditSha = "";
+  let reviewEditRequest = 0;
   let prediction = null;
   let predictionLoading = false;
   let predictionError = "";
@@ -192,6 +195,28 @@ import TrainTab from "./components/TrainTab.svelte";
       /* storage unavailable */
     }
     if (next === "review") void loadReview();
+  }
+
+  async function openReviewSample(sha, edit = false) {
+    tab = "review";
+    try {
+      localStorage.setItem("captcha.labeler.tab", "review");
+    } catch (_) {
+      /* storage unavailable */
+    }
+    reviewFilter = "all";
+    reviewMessage = "";
+    await loadReview();
+    const list = filteredReview();
+    const idx = list.findIndex((entry) => entry.image_sha256 === sha);
+    if (idx >= 0) {
+      reviewIndex = idx;
+      showReview();
+      if (edit) {
+        reviewEditSha = sha;
+        reviewEditRequest += 1;
+      }
+    }
   }
 
   async function loadNext() {
@@ -698,6 +723,15 @@ import TrainTab from "./components/TrainTab.svelte";
       onCorrect={correctLabel}
       onSaveBoxes={saveReviewBoxes}
       onNextUnreviewed={nextUnreviewed}
+      editRequest={reviewEditRequest}
+      editSha={reviewEditSha}
+    />
+  {:else if tab === "gallery"}
+    <GalleryTab
+      {provider}
+      onOpen={(sha) => openReviewSample(sha, false)}
+      onEdit={(sha) => openReviewSample(sha, true)}
+      onChanged={refreshStats}
     />
   {:else if tab === "train"}
     <TrainTab />
