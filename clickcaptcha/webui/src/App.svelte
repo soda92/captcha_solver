@@ -671,8 +671,9 @@ import TrainTab from "./components/TrainTab.svelte";
       <p><kbd>S</kbd> skip · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo clicks</p>
       <p><kbd>←↑↓→</kbd> nudge the last click (Shift = 5 px)</p>
       <p>
-        <strong>Box edit:</strong> <kbd>N</kbd> draw box ·
-        <kbd>P</kbd> prompt/glyph · <kbd>R</kbd> reviewed ·
+        <strong>Review:</strong> <kbd>R</kbd> marks the current sample reviewed ·
+        <strong>Box edit:</strong> <kbd>R</kbd> toggles selected box ·
+        <kbd>N</kbd> draw box · <kbd>P</kbd> prompt/glyph ·
         <kbd>Tab</kbd> next box · <kbd>←↑↓→</kbd> nudge box ·
         <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>Delete</kbd> remove box ·
         <kbd>Esc</kbd> cancel

@@ -36,6 +36,7 @@
   let hideReviewed = false;
   let undoStack = [];
   let redoStack = [];
+  let quickSaving = false;
 
   $: entry = entries[index];
   $: kind = entry ? entry.kind || mode : "click";
@@ -46,6 +47,7 @@
     loadedSha = entrySha;
     editing = false;
     saving = false;
+    quickSaving = false;
     drawBox = false;
     drawing = null;
     dragging = null;
@@ -72,6 +74,13 @@
       .map((item) => Number(item.target_order) || 0),
   );
   $: canDeleteSelected = Boolean(selectedItem);
+  $: allBoxesReviewed = boxes.length > 0 && reviewedBoxCount === boxes.length;
+  $: canQuickReview =
+    kind === "click" &&
+    boxes.length > 0 &&
+    !allBoxesReviewed &&
+    promptBoxCount >= pointCount &&
+    targetBoxCount >= pointCount;
   $: shownBoxes = hideReviewed
     ? boxes.filter((item) => !item.reviewed)
     : boxes;
@@ -496,6 +505,28 @@
     }
   }
 
+  async function quickMarkReviewed() {
+    if (!entry || !canQuickReview || quickSaving) return;
+    quickSaving = true;
+    const reviewedBoxes = (entry.boxes || []).map((box) => ({
+      ...box,
+      reviewed: true,
+    }));
+    const result = await onSaveBoxes(
+      entry.image_sha256,
+      reviewedBoxes,
+      (entry.prompt_chars || []).join(""),
+      Number(entry.photo_start || 0),
+      entry.points || [],
+    );
+    quickSaving = false;
+    if (result && typeof result === "object") {
+      loadBoxesFromEntry(result);
+    } else if (result) {
+      boxes = boxes.map((item) => ({ ...item, reviewed: true }));
+    }
+  }
+
   function buildPairPreviews(items, isEditing, image, currentKind) {
     if (!isEditing || !image || currentKind !== "click") return [];
     const prompts = new Map();
@@ -534,9 +565,20 @@
   }
 
   function handleBoxKey(event) {
-    if (!editing || !entry) return;
+    if (!entry) return;
     const key = event.key.toLowerCase();
     const mod = event.metaKey || event.ctrlKey;
+    if (!editing) {
+      if (
+        !mod &&
+        key === "r" &&
+        !["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName)
+      ) {
+        event.preventDefault();
+        void quickMarkReviewed();
+      }
+      return;
+    }
     if (mod && key === "z") {
       event.preventDefault();
       if (event.shiftKey) redo();
@@ -905,6 +947,25 @@
       <div class="toolbar">
         <button class="secondary" on:click={onPrev} disabled={index === 0}>← Previous</button>
         <button class="secondary" on:click={onNext} disabled={index >= entries.length - 1}>Next →</button>
+        {#if kind === "click"}
+          <button
+            class="secondary reviewed-toggle"
+            class:active={allBoxesReviewed}
+            title={canQuickReview
+              ? "Mark all boxes in this sample reviewed and save (R)"
+              : allBoxesReviewed
+                ? "All boxes are reviewed"
+                : "Fix missing prompt/target boxes with Edit first"}
+            on:click={quickMarkReviewed}
+            disabled={!canQuickReview || quickSaving}
+          >
+            {quickSaving
+              ? "Saving…"
+              : allBoxesReviewed
+                ? "✓ Reviewed"
+                : "✓ Mark reviewed"}
+          </button>
+        {/if}
         <span class="status">{index + 1} / {entries.length}</span>
         {#if kind === "text" && prediction?.text && !prediction.exact}
           <button
