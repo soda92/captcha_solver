@@ -38,3 +38,12 @@ dev = [
     "torch<2.3",
     "torchvision<0.18",
 ]
+
+[tool.ruff.lint]
+select = [
+    "E4", "E7", "E9", "F",
+    "C4",   # flake8-comprehensions (更清晰高效的推导式)
+    "UP",   # pyupgrade (升级到项目最低 Python 3.8 支持的写法)
+    "YTT",  # flake8-2020 (防范 sys.version 比较漏洞)
+    "PIE",  # flake8-pie (精简冗余结构)
+]

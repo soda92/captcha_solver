@@ -81,12 +81,12 @@ class ONNXSolver:
 
         # Select Vocabulary based on Injected Type
         if VOCAB_TYPE == "math":
-            self.chars = sorted(list("012345678+-=?"))
+            self.chars = sorted("012345678+-=?")
         else:
-            self.chars = sorted(list("23456789ABCDEFGHJKLMNPQRSTUVWXYZ"))
+            self.chars = sorted("23456789ABCDEFGHJKLMNPQRSTUVWXYZ")
 
         self.classes = ["-"] + self.chars
-        self.idx_to_char = {i: c for i, c in enumerate(self.classes)}
+        self.idx_to_char = dict(enumerate(self.classes))
 
         try:
             self.ort_session = ort.InferenceSession(model_source)

@@ -6,7 +6,6 @@ from torchvision import transforms
 from pathlib import Path
 from solver.ml_solver import MLSolver
 from solver.utils import ImgUtil
-import os
 
 # Training Configuration
 OVERSAMPLE = 5
@@ -71,63 +70,6 @@ class MathCaptchaDataset(Dataset):
         if self.transform:
             img = self.transform(img)
         return img, label
-
-
-def train():
-    # Strong augmentation
-    train_transform = transforms.Compose(
-        [
-            transforms.RandomAffine(
-                degrees=10, translate=(0.1, 0.1), scale=(0.9, 1.1), shear=10
-            ),
-            transforms.ToTensor(),
-        ]
-    )
-
-    if not os.path.exists(DATA_DIR):
-        print(f"Error: {DATA_DIR} not found.")
-        return
-
-    dataset = MathCaptchaDataset(DATA_DIR, transform=train_transform)
-    if len(dataset) == 0:
-        print("No data.")
-        return
-
-    print(f"Oversampling dataset {OVERSAMPLE} times...")
-    dataset = torch.utils.data.ConcatDataset([dataset] * OVERSAMPLE)
-
-    dataloader = DataLoader(dataset, batch_size=32, shuffle=True)
-
-    # Model
-    solver = MLSolver(model_path="", vocab_type="math")
-    model = solver.model
-    device = torch.device("cpu")
-    model.to(device)
-    model.train()
-
-    print(f"Training Math CRNN for {EPOCHS} epochs...")
-
-    for epoch in range(EPOCHS):
-        for images, targets in dataloader:
-            images = images.to(device)
-            targets = targets.to(device)
-
-            # targets is 1D tensor for CTCLoss? No, we passed (B, L) tensors in list?
-            # DataLoader collates them. Since labels have VARIABLE length (e.g. "8-5" is 3, "10+5" is 4),
-            # default collate might fail if not padded.
-            # But math captchas here seem to be single digit +/- single digit -> length 3 usually.
-            # If lengths vary, default collate fails.
-            # We should use a custom collate_fn to pad targets.
-
-            # Check dataset:
-            # If filenames are all "X+Y", length is 3.
-            # If "10+2", length is 4.
-            # Let's assume variable length and fix collate.
-
-            pass  # See fix below
-
-        # Re-implement loop with proper collation
-        pass
 
 
 # Fix Collate

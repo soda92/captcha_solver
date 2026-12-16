@@ -6,7 +6,7 @@ from solver.utils import ImgUtil
 
 class CRNN(nn.Module):
     def __init__(self, num_classes):
-        super(CRNN, self).__init__()
+        super().__init__()
         # Input: 1 x 32 x 100
         self.conv1 = nn.Conv2d(1, 32, kernel_size=3, padding=1)
         self.bn1 = nn.BatchNorm2d(32)
@@ -92,9 +92,9 @@ class MLSolver:
         # Define vocabulary
         if vocab_type == "math":
             # 0-8, +, -, =, ? (No 9)
-            self.chars = sorted(list("012345678+-=?"))
+            self.chars = sorted("012345678+-=?")
         else:  # Default Alphanumeric
-            self.chars = sorted(list("23456789ABCDEFGHJKLMNPQRSTUVWXYZ"))
+            self.chars = sorted("23456789ABCDEFGHJKLMNPQRSTUVWXYZ")
 
         self.classes = ["-"] + self.chars  # Blank at 0
         self.char_to_idx = {c: i for i, c in enumerate(self.classes)}

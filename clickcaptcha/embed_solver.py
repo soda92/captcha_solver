@@ -63,10 +63,7 @@ def solve_image(
         raise ValueError(f"detector found only {len(centers)} candidates")
     anchor_emb = _embed(embedder, anchors)
     if shift_radius > 0:
-        shifts = [
-            dx
-            for dx in range(-shift_radius, shift_radius + 1, shift_radius)
-        ]
+        shifts = list(range(-shift_radius, shift_radius + 1, shift_radius))
         columns = []
         for x, y, _ in centers:
             patches = [

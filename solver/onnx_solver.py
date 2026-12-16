@@ -12,12 +12,12 @@ class ONNXSolver:
 
         if vocab_type == "math":
             # 0-8, +, -, =, ? (No 9)
-            self.chars = sorted(list("012345678+-=?"))
+            self.chars = sorted("012345678+-=?")
         else:  # Default Alphanumeric
-            self.chars = sorted(list("23456789ABCDEFGHJKLMNPQRSTUVWXYZ"))
+            self.chars = sorted("23456789ABCDEFGHJKLMNPQRSTUVWXYZ")
 
         self.classes = ["-"] + self.chars
-        self.idx_to_char = {i: c for i, c in enumerate(self.classes)}
+        self.idx_to_char = dict(enumerate(self.classes))
 
         if os.path.exists(model_path):
             self.ort_session = ort.InferenceSession(model_path)

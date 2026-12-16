@@ -124,7 +124,6 @@ class SyntheticTriplets:
             )
         else:
             # Glyph bigger than the canvas: scale the whole render down.
-            canvas = Image.new("L", (SIZE, SIZE), 0)
             resized = glyph.resize((SIZE, SIZE), Image.BILINEAR)
             mask = np.asarray(resized, dtype=np.float32) / 255.0
             patch = patch * (1.0 - mask) + 255.0 * mask

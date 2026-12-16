@@ -168,7 +168,7 @@ class VoneVerificationTest(unittest.TestCase):
 
     def test_wrong_captcha_is_rejected(self):
         fetcher, session = self.fetcher_with(
-            '{"ErrMsg":"验证码输入错误/Verification code input error","user_err_num":"0","Ret":-40018}'.encode()
+            '{"ErrMsg":"验证码输入错误/Verification code input error","user_err_num":"0","Ret":-40018}'
         )
         result = fetcher.verify_code("AAAA")
         self.assertFalse(result["accepted"])
@@ -176,7 +176,7 @@ class VoneVerificationTest(unittest.TestCase):
 
     def test_non_captcha_error_means_captcha_accepted(self):
         fetcher, session = self.fetcher_with(
-            '{"ErrMsg":"user not found","user_err_num":"1","Ret":-40010}'.encode()
+            '{"ErrMsg":"user not found","user_err_num":"1","Ret":-40010}'
         )
         result = fetcher.verify_code("1aV4")
         self.assertTrue(result["accepted"])

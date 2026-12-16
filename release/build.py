@@ -23,7 +23,7 @@ def inject_model(task):
         return
 
     # Read script content
-    with open(source_script, "r") as f:
+    with open(source_script) as f:
         script_content = f.read()
 
     # Read model bytes

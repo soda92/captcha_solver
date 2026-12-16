@@ -6,8 +6,6 @@ importing torch. Keep in sync with the copy in ``solver/vone_standalone.py``.
 
 from __future__ import annotations
 
-import numpy as np
-
 
 def ctc_prefix_beam_decode(log_probs, blank=0, beam=16, max_len=None, top_k=1):
     """CTC prefix beam search with an optional hard output-length cap.

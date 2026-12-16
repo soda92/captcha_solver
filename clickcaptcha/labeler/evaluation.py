@@ -236,7 +236,7 @@ def calibrate(samples_root: Path, provider: str) -> dict:
     lines = [f"calibration samples: {len(results)}", ""]
     table = []
     best = None
-    for step in range(0, 20):
+    for step in range(20):
         threshold = step / 20
         accepted = [ok for confidence, ok in results if confidence >= threshold]
         coverage = len(accepted) / len(results)
