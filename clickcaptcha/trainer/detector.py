@@ -1,4 +1,4 @@
-"""Tiny heatmap detector for glyph centers."""
+"""用于字形中心的轻量热力图检测器。"""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ def _block(in_channels: int, out_channels: int) -> nn.Sequential:
 
 
 class GlyphDetector(nn.Module):
-    """Input 1x96x136 -> one-channel center heatmap (96x136)."""
+    """输入 1x96x136 -> 单通道中心热力图 (96x136)。"""
 
     def __init__(self):
         super().__init__()

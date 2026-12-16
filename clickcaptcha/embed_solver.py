@@ -1,4 +1,4 @@
-"""End-to-end click solver: heatmap detector + embedding assignment.
+"""端到端点击验证码求解器：热力图检测器 + 嵌入向量匹配。
 
     python -m clickcaptcha.embed_solver --detector ... --embedder ... \
         --evaluate --tolerance 20
@@ -80,7 +80,7 @@ def solve_image(
 
     indices = list(range(len(centers)))
     if candidate_limit and len(indices) > candidate_limit:
-        # Rank by the best similarity any anchor has to the candidate.
+        # 按任意锚点与该候选点的最高相似度排序。
         best_per_candidate = similarity.max(axis=0)
         indices = sorted(indices, key=lambda i: -best_per_candidate[i])[
             :candidate_limit
@@ -141,7 +141,7 @@ def evaluate(
                 detector_weight=detector_weight,
                 shift_radius=shift_radius,
             )
-        except Exception:  # noqa: BLE001 - detector/parser failure
+        except Exception:  # noqa: BLE001 - 检测器/解析器失败
             failures += 1
             continue
         expected = entry["points"]

@@ -22,7 +22,7 @@
       const value = Number(localStorage.getItem("captcha.history.limit"));
       if ([25, 50, 100].includes(value)) return value;
     } catch (_) {
-      /* storage unavailable */
+      /* 存储不可用 */
     }
     return 25;
   }
@@ -168,7 +168,7 @@
             try {
               localStorage.setItem("captcha.history.limit", String(limit));
             } catch (_) {
-              /* storage unavailable */
+              /* 存储不可用 */
             }
             data = null;
             void load();

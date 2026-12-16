@@ -14,7 +14,7 @@ def inject_model(task):
 
     source_script = "solver/standalone.py"
 
-    # Create dist dir
+    # 创建 dist 目录
     if not os.path.exists("dist"):
         os.makedirs("dist")
 
@@ -22,15 +22,15 @@ def inject_model(task):
         print(f"Error: Model file {model_path} not found.")
         return
 
-    # Read script content
+    # 读取脚本内容
     with open(source_script) as f:
         script_content = f.read()
 
-    # Read model bytes
+    # 读取模型字节数据
     with open(model_path, "rb") as f:
         model_bytes = f.read()
 
-    # Replace placeholders
+    # 替换占位符
     script_content = script_content.replace(
         "MODEL_BYTES = None", f"MODEL_BYTES = {repr(model_bytes)}"
     )
@@ -39,7 +39,7 @@ def inject_model(task):
         'VOCAB_TYPE = "alphanumeric"', f'VOCAB_TYPE = "{vocab_type}"'
     )
 
-    # Write to dist
+    # 写入 dist
     with open(output_path, "w") as f:
         f.write(script_content)
 

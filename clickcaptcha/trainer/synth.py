@@ -1,9 +1,9 @@
-"""Synthetic caption/scene triplets for embedding training.
+"""用于嵌入训练的合成字幕/场景三元组。
 
-Anchor: a caption-like glyph (black on white, upright).
-Positive: the same character rendered scene-like (white with a dark outline,
-rotated and scaled) pasted onto a photo/noise background.
-Negative: a different character with the same scene augmentation.
+锚点：类似字幕中的字形（白底黑字，正立）。
+正样本：同一个字符按场景风格渲染（白色字形配深色描边，经过旋转和缩放）
+后粘贴到照片/噪声背景上。
+负样本：经过相同场景增强的另一个字符。
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ def available_fonts() -> list[str]:
 
 
 class Backgrounds:
-    """Photo crops used as scene backgrounds, plus synthetic fallbacks."""
+    """用作场景背景的照片裁剪图，以及合成后备图像。"""
 
     def __init__(
         self,
@@ -58,13 +58,13 @@ class Backgrounds:
             source = self.sources[self.rng.randrange(len(self.sources))]
             max_y = source.shape[0] - self.size
             max_x = source.shape[1] - self.size
-            # Prefer the photo area (upper part) when the source is a captcha.
+            # 当来源是验证码时，优先取照片区域（上半部分）。
             y = self.rng.randrange(0, max(1, int(max_y * 0.75))) if max_y > 0 else 0
             x = self.rng.randrange(0, max(1, max_x)) if max_x > 0 else 0
             patch = source[y : y + self.size, x : x + self.size]
             if patch.shape == (self.size, self.size):
                 return patch.copy()
-        # Synthetic fallback: smooth noise with a random mean.
+        # 合成后备：带随机均值的平滑噪声。
         mean = self.rng.uniform(40, 200)
         noise = np.asarray(
             Image.effect_noise((self.size, self.size), self.rng.uniform(8, 40))
@@ -90,7 +90,7 @@ class SyntheticTriplets:
         return canvas
 
     def anchor(self, char: str) -> np.ndarray:
-        """Caption-like: black glyph on white, upright."""
+        """类字幕风格：白底黑字，正立。"""
         size = self.rng.randint(18, 26)
         glyph = self._glyph(char, size)
         mask = np.asarray(glyph, dtype=np.float32) / 255.0
@@ -101,7 +101,7 @@ class SyntheticTriplets:
         return np.asarray(image, dtype=np.float32) / 255.0
 
     def scene(self, char: str) -> np.ndarray:
-        """Scene-like: white outlined glyph, rotated/scaled onto a photo crop."""
+        """类场景风格：带描边的白色字形，经过旋转/缩放后放到照片裁剪图上。"""
         background = self.backgrounds.crop()
         size = self.rng.randint(20, 34)
         font = self._font(size)
@@ -128,7 +128,7 @@ class SyntheticTriplets:
                 region * (1.0 - mask) + 255.0 * mask
             )
         else:
-            # Glyph bigger than the canvas: scale the whole render down.
+            # 字形比画布还大：将整个渲染结果按比例缩小。
             resized = glyph.resize((SIZE, SIZE), Image.BILINEAR)
             mask = np.asarray(resized, dtype=np.float32) / 255.0
             patch = patch * (1.0 - mask) + 255.0 * mask

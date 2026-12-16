@@ -1,4 +1,4 @@
-"""Backfill auto prompt/target/distractor boxes for existing click samples.
+"""为已有的点击样本回填自动生成的提示框/目标框/干扰框。
 
 uv run --extra click python -m clickcaptcha.labeler.backfill_boxes --provider atrust
 """

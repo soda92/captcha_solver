@@ -1,16 +1,15 @@
-"""Template-matching baseline for aTrust "click the characters in order" CAPTCHAs.
+"""aTrust“按顺序点击字符”验证码的模板匹配基线。
 
-Pipeline (see docs/click-captcha.md):
+流程（见 docs/click-captcha.md）：
 
-1. Detect the caption strip at the bottom of the image (bright rows).
-2. Group caption glyph strokes; quoted glyphs (between quote marks) are the
-   characters to click, in left-to-right order.
-3. Match each caption glyph against the photo area with rotation and scale
-   search (the scene copies are the same font, rotated and larger).
+1. 检测图像底部的字幕条（较亮的行）。
+2. 合并字幕字形的笔画碎片；带引号的字形（引号之间的字符）就是需要点击的
+   字符，按从左到右的顺序排列。
+3. 对每个字幕字形在照片区域中进行旋转和缩放搜索匹配（场景中的副本使用
+   相同字体，但经过旋转且更大）。
 
-Experimental: the score is a template correlation, not a calibrated
-probability. Use ``--min-confidence`` / the returned ``confidence`` to reject
-uncertain answers and fall back to a human.
+实验性说明：得分是模板相关性，并非经过校准的概率。可以使用
+``--min-confidence`` / 返回的 ``confidence`` 拒绝不确定的答案，并转交人工处理。
 """
 
 from __future__ import annotations
@@ -42,27 +41,26 @@ def _components(mask: np.ndarray, min_px: int = 3) -> list[list[int]]:
     return boxes
 
 
-#: aTrust captions use a bottom strip of roughly 17% of the image height.
+#: aTrust 验证码底部字幕条约占图像高度的 17%。
 CAPTION_BAND_RATIO = 0.17
 CAPTION_BAND_MIN_PX = 32
-#: Observed gateways always ask for three characters, left to right.
+#: 观察到的网关总是要求按从左到右顺序点击三个字符。
 REQUESTED_GLYPHS = 3
 
 
 def caption_start(gray: np.ndarray) -> int:
-    """First row of the bottom caption strip."""
+    """底部字幕条的第一行。"""
     height = len(gray)
     band = max(CAPTION_BAND_MIN_PX, int(round(height * CAPTION_BAND_RATIO)))
     return max(0, height - band)
 
 
 def _is_quote(box: list[int]) -> bool:
-    """Return True for the tiny quote-tick strokes around prompted glyphs.
+    """对于提示字形周围的微小引号笔画返回 True。
 
-    Captions often render each requested character inside quotation marks.
-    Each mark is two tiny vertical ticks (1-2 px wide, 5-6 px tall); if left
-    in the component list they merge into the glyph group and expand its box
-    left/right, contaminating the caption template crop.
+    字幕通常会把每个需要点击的字符放在引号内。每个引号是两根细小的竖直短划
+    （宽 1-2 像素，高 5-6 像素）；如果留在连通域列表中，它们会合并进字形组并
+    把边界框向左右撑大，从而污染字幕模板的裁剪结果。
     """
     width = box[2] - box[0] + 1
     height = box[3] - box[1] + 1
@@ -70,7 +68,7 @@ def _is_quote(box: list[int]) -> bool:
 
 
 def _group(parts: list[list[int]]) -> list[list[int]]:
-    """Merge stacked stroke fragments into one glyph; never merge chain letters."""
+    """把上下堆叠的笔画碎片合并为一个字形；不要合并相邻的字符。"""
     parts = [list(p) for p in parts]
     changed = True
     while changed:
@@ -101,18 +99,16 @@ def _group(parts: list[list[int]]) -> list[list[int]]:
 def caption_templates(
     gray: np.ndarray, start: int
 ) -> tuple[np.ndarray, list[list[int]]]:
-    """Return the caption area and the requested glyph boxes, left to right.
+    """返回字幕区域以及需要点击的字形框，按从左到右排列。
 
-    The caption reads "Click in order \"A\" \"B\" \"C\"" (or the Chinese
-    equivalent). Instruction words are either narrower than a CJK glyph or merge
-    into wide groups, so glyph-sized components in the caption are, from the
-    right, exactly the requested characters in click order.
+    字幕内容形如“按顺序点击 "A" "B" "C"”（或对应的英文表述）。提示词要么
+    比 CJK 字形更窄，要么会合并成较宽的组，因此字幕中字形大小的连通域从右往左
+    数，恰好就是按点击顺序排列的目标字符。
     """
     caption = gray[start:]
     mask = caption < 140
-    # Drop quote ticks before grouping so they neither form nor merge into a
-    # requested-glyph box.  The three requested glyphs are the rightmost
-    # glyph-sized components in the caption.
+    # 在合并连通域之前先丢弃引号短划，避免它们单独形成或合并进目标字形框。
+    # 字幕中最右侧的三个字形大小的连通域就是需要点击的三个字符。
     parts = [box for box in _components(mask) if not _is_quote(box)]
     groups = []
     for box in _group(parts):
@@ -128,10 +124,9 @@ def caption_templates(
 def _match_template(
     scene: np.ndarray, template: np.ndarray, used: list[tuple[int, int]] | None = None
 ) -> tuple[float, int, int, float, int]:
-    """Best correlation for one caption glyph: (score, cx, cy, scale, angle).
+    """单个字幕字形的最佳相关性：(score, cx, cy, scale, angle)。
 
-    ``used`` suppresses peaks that would reuse a location already assigned to
-    another requested character.
+    ``used`` 用于抑制那些会重复使用已分配给其他目标字符位置的峰值。
     """
     best = (-9.0, 0, 0, 0.0, 0)
     for scale in np.arange(MIN_SCALE, MAX_SCALE + 1e-6, SCALE_STEP):
@@ -153,7 +148,7 @@ def _match_template(
             )
             if rotated.shape[0] >= scene.shape[0] or rotated.shape[1] >= scene.shape[1]:
                 continue
-            # Scene glyphs are bright; caption glyphs are dark.
+            # 场景中的字形是亮色，字幕中的字形是暗色。
             feature = (255.0 - rotated).astype(np.float32)
             result = cv2.matchTemplate(scene, feature, cv2.TM_CCOEFF_NORMED)
             for used_x, used_y in used or ():
@@ -176,7 +171,7 @@ def _match_template(
 
 
 def solve_image(source) -> dict:
-    """Solve one image (path or bytes) and return the answer payload."""
+    """求解单张图像（路径或字节）并返回答案载荷。"""
     if isinstance(source, (bytes, bytearray)):
         data = np.frombuffer(source, dtype=np.uint8)
         image = cv2.imdecode(data, cv2.IMREAD_COLOR)
@@ -238,7 +233,7 @@ def main(argv=None) -> int:
             payload = solve_image(sys.stdin.buffer.read())
         else:
             payload = solve_image(args.image)
-    except Exception as exc:  # noqa: BLE001 - CLI boundary
+    except Exception as exc:  # noqa: BLE001 - 命令行边界
         print(f"click solver: {exc}", file=sys.stderr)
         return 1
 
@@ -253,7 +248,7 @@ def main(argv=None) -> int:
 
 
 def calibration_threshold() -> float:
-    """Threshold produced by `python -m clickcaptcha.labeler` calibration, if any."""
+    """`python -m clickcaptcha.labeler` 校准产生的阈值（如果有）。"""
     try:
         payload = json.loads((Path(__file__).with_name("calibration.json")).read_text())
         return float(payload.get("threshold", 0.0))

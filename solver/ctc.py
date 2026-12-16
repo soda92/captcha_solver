@@ -1,20 +1,19 @@
-"""Torch-free CTC prefix beam search (numpy only).
+"""不依赖 PyTorch 的 CTC 前缀集束搜索（仅使用 numpy）。
 
-Kept separate from ``ml_solver`` so the ONNX sidecar can decode answers without
-importing torch. Keep in sync with the copy in ``solver/vone_standalone.py``.
+单独放在这里，是为了让 ONNX 推理端无需导入 torch 也能解码答案。
+请与 ``solver/vone_standalone.py`` 中的副本保持同步。
 """
 
 from __future__ import annotations
 
 
 def ctc_prefix_beam_decode(log_probs, blank=0, beam=16, max_len=None, top_k=1):
-    """CTC prefix beam search with an optional hard output-length cap.
+    """带可选硬性输出长度上限的 CTC 前缀集束搜索。
 
-    ``log_probs`` is a (time, classes) array of log probabilities. Returns
-    ``(prefix_indices, log_probability)``. The beam is grouped by prefix length,
-    so candidates of every length survive pruning and ``max_len`` can force a
-    fixed-length answer even when the greedy decode drops characters (the main
-    VONE failure mode).
+    ``log_probs`` 是形状为 (时间步, 类别数) 的对数概率数组。返回
+    ``(prefix_indices, log_probability)``。集束按前缀长度分组，因此各种长度
+    的候选都能在剪枝后保留，而 ``max_len`` 可以强制得到固定长度的答案，
+    即使贪心解码漏掉字符（这是 VONE 的主要失败模式）。
     """
     import numpy as np
 

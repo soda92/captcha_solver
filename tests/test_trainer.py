@@ -17,9 +17,7 @@ class ThreeWayAccuracyTest(unittest.TestCase):
 
     def test_partial_matching(self):
         anchors = np.array([[1.0, 0.0], [0.0, 1.0]])
-        scenes = np.array(
-            [[1.0, 0.0], [1.0, 0.0]]
-        )  # second anchor also prefers scene 0
+        scenes = np.array([[1.0, 0.0], [1.0, 0.0]])  # 第二个锚点也更倾向于场景 0
         accuracy, exact = three_way_accuracy(anchors, scenes)
         self.assertEqual(accuracy, 0.5)
         self.assertEqual(exact, 0.0)
@@ -74,7 +72,7 @@ class EmbedderTest(unittest.TestCase):
 
         model = CRNNBiLSTM(63)
         output = model(torch.rand(2, 1, 60, 200))
-        # (T, B, classes): 200 wide -> T=50, 63 = blank + 62 characters.
+        # (T, B, classes)：宽度 200 -> T=50，63 = blank + 62 个字符。
         self.assertEqual(tuple(output.shape), (50, 2, 63))
 
     def test_triplet_loss(self):

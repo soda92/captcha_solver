@@ -1,4 +1,4 @@
-"""Detector inference: heatmap -> glyph-center candidates."""
+"""检测器推理：热力图 -> 字形中心候选点。"""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ def detect_glyphs(
     min_distance: int = 14,
     max_peaks: int = 14,
 ) -> list[tuple[int, int, float]]:
-    """Return candidate centers (x, y, score) in the original image."""
+    """返回原图中的候选中心点 (x, y, score)。"""
     height, width = gray.shape
     photo = gray[: int(height * PHOTO_RATIO), :]
     resized = cv2.resize(photo, (WIDTH, HEIGHT), interpolation=cv2.INTER_AREA)

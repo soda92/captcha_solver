@@ -21,7 +21,7 @@ from trainer.train_math import train_fixed, MODEL_OUT, MathCaptchaDataset, colla
 from trainer.export_math import export
 from solver.ml_solver import MLSolver
 
-# Stylesheet
+# 样式表
 STYLESHEET = """
 QMainWindow {
     background-color: #f0f0f0;
@@ -54,7 +54,7 @@ QPushButton#stopBtn:hover {
 
 
 class TrainingThread(QThread):
-    progress_signal = Signal(int, float, float)  # epoch, loss, accuracy
+    progress_signal = Signal(int, float, float)  # 轮次、损失、准确率
     log_signal = Signal(str)
     finished_signal = Signal()
 
@@ -64,7 +64,7 @@ class TrainingThread(QThread):
         self.solver_helper = MLSolver(model_path="", vocab_type="math")
         self.idx_to_char = self.solver_helper.idx_to_char
 
-        # Prepare Test Loader
+        # 准备测试数据加载器
         test_dir = "num_test_images"
         if not os.path.exists(test_dir):
             test_dir = "num_captchas"
@@ -161,7 +161,7 @@ class TrainingWindow(QMainWindow):
         self.setCentralWidget(central_widget)
         layout = QVBoxLayout(central_widget)
 
-        # Chart Setup
+        # 图表设置
         self.chart = QtCharts.QChart()
         self.chart.setTitle("Training Metrics")
         self.chart.setAnimationOptions(QtCharts.QChart.SeriesAnimations)
@@ -176,7 +176,7 @@ class TrainingWindow(QMainWindow):
         self.acc_series.setColor(Qt.green)
         self.chart.addSeries(self.acc_series)
 
-        # Axes
+        # 坐标轴
         self.axis_x = QtCharts.QValueAxis()
         self.axis_x.setTitleText("Epoch")
         self.axis_x.setLabelFormat("%d")
@@ -203,12 +203,12 @@ class TrainingWindow(QMainWindow):
         self.chart_view.setRenderHint(QPainter.Antialiasing)
         layout.addWidget(self.chart_view)
 
-        # Log
+        # 日志
         self.log_label = QLabel("Ready")
         self.log_label.setAlignment(Qt.AlignCenter)
         layout.addWidget(self.log_label)
 
-        # Controls (Bottom)
+        # 控件（底部）
         controls_layout = QHBoxLayout()
         controls_layout.addStretch()
 
@@ -236,8 +236,8 @@ class TrainingWindow(QMainWindow):
 
         self.loss_series.clear()
         self.acc_series.clear()
-        self.axis_x.setRange(0, 10)  # Initial range
-        self.axis_y_loss.setRange(0, 5)  # Initial range
+        self.axis_x.setRange(0, 10)  # 初始范围
+        self.axis_y_loss.setRange(0, 5)  # 初始范围
 
         self.thread.start()
 
@@ -265,16 +265,16 @@ class TrainingWindow(QMainWindow):
         self.loss_series.append(epoch, loss)
         self.acc_series.append(epoch, acc)
 
-        # Adjust axes
+        # 调整坐标轴
         self.axis_x.setRange(0, epoch + 1)
 
-        # Auto-scale Loss Y-Axis
+        # 自动缩放损失 Y 轴
         current_max = self.axis_y_loss.max()
         if loss > current_max:
             self.axis_y_loss.setRange(0, loss * 1.1)
         elif current_max > 5 and loss < current_max * 0.5:
-            # Zoom in if loss drops significantly
-            # Find max in recent history ideally, but simple approach:
+            # 如果损失明显下降则放大显示
+            # 理想情况下应查找最近历史中的最大值，但这里采用简单做法：
             pass
 
     def update_log(self, message):
@@ -286,7 +286,7 @@ class TrainingWindow(QMainWindow):
             self.thread.request_stop()
             self.thread.wait()
 
-        # Ensure export happens on close if data exists
+        # 如果存在数据，确保关闭时执行导出
         if os.path.exists(MODEL_OUT):
             self.export_model()
 

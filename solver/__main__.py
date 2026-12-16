@@ -1,8 +1,7 @@
-"""Command-line entry point: ``python -m solver [--model PATH] [IMAGE|-]``.
+"""命令行入口：``python -m solver [--model PATH] [IMAGE|-]``。
 
-Reads an image file or stdin, prints only the decoded answer on stdout, and
-exits non-zero when the model is missing or the answer is unusable, so it can
-be used directly as a CAPTCHA solver command.
+从图像文件或标准输入读取图像，只在标准输出打印解码后的答案；当模型缺失
+或答案不可用时以非零状态码退出，因此可以直接作为验证码求解命令使用。
 """
 
 import argparse

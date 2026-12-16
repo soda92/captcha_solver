@@ -38,7 +38,7 @@
       const value = localStorage.getItem("captcha.gallery.filter");
       if (FILTER_VALUES.includes(value)) return value;
     } catch (_) {
-      /* storage unavailable */
+      /* 存储不可用 */
     }
     return "unreviewed";
   }
@@ -48,7 +48,7 @@
     try {
       localStorage.setItem("captcha.gallery.filter", value);
     } catch (_) {
-      /* storage unavailable */
+      /* 存储不可用 */
     }
   }
 
@@ -78,7 +78,7 @@
         return value;
       }
     } catch (_) {
-      /* storage unavailable */
+      /* 存储不可用 */
     }
     return "medium";
   }
@@ -88,7 +88,7 @@
     try {
       localStorage.setItem("captcha.gallery.size", value);
     } catch (_) {
-      /* storage unavailable */
+      /* 存储不可用 */
     }
   }
 

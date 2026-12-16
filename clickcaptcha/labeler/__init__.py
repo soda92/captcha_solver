@@ -1,12 +1,11 @@
-"""Local labeling app for fetched CAPTCHAs.
+"""用于抓取到的验证码的本地标注应用。
 
-The Flask app (``create_app``) lives in :mod:`clickcaptcha.labeler.web`, the
-gateway fetcher in :mod:`clickcaptcha.labeler.fetch`, dataset handling in
-:mod:`clickcaptcha.labeler.store`/:mod:`clickcaptcha.labeler.evaluation`, and
-the CLI in :mod:`clickcaptcha.labeler.cli`.
+Flask 应用（``create_app``）位于 :mod:`clickcaptcha.labeler.web`，
+网关抓取器位于 :mod:`clickcaptcha.labeler.fetch`，数据集处理位于
+:mod:`clickcaptcha.labeler.store`/:mod:`clickcaptcha.labeler.evaluation`，
+命令行入口位于 :mod:`clickcaptcha.labeler.cli`。
 
-Run it with ``python -m clickcaptcha.labeler`` after building
-``clickcaptcha/webui``.
+构建 ``clickcaptcha/webui`` 后，可用 ``python -m clickcaptcha.labeler`` 启动。
 """
 
 from .config import app_config_dir, default_inbox, default_samples, load_profile

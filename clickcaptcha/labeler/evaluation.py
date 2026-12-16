@@ -1,4 +1,4 @@
-"""Dataset export, solver evaluation and confidence calibration."""
+"""数据集导出、求解器评估和置信度校准。"""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ def compare_points(
     predicted: list[list[int]],
     tolerance: float = EVAL_TOLERANCE,
 ) -> dict:
-    """Per-point distances and whether the prediction is acceptable."""
+    """计算每个点的距离，并判断预测结果是否可接受。"""
     if len(expected) != len(predicted):
         return {"errors": [], "exact": False}
     errors = [round(math.dist(p, q), 1) for p, q in zip(predicted, expected)]
@@ -50,14 +50,14 @@ def compare_points(
 
 
 def _load_solver():
-    """Import the OpenCV solver lazily so labeling works without the extra."""
+    """延迟导入 OpenCV 求解器，使标注功能在没有安装该可选依赖时也能使用。"""
     from clickcaptcha.solver import solve_image
 
     return solve_image
 
 
 def predict_sample(image_path: Path, expected: list[list[int]]) -> dict:
-    """Run the solver on one labeled sample and compare it to the saved points."""
+    """对单个已标注样本运行求解器，并与保存的点进行比较。"""
     solve = _load_solver()
     result = solve(image_path)
     comparison = compare_points(expected, result.get("coordinates") or [])
@@ -89,10 +89,10 @@ _TEXT_MODEL_CACHE: dict = {}
 
 
 def _load_text_model():
-    """Load (and cache) the VONE checkpoint; reload when the file changes."""
+    """加载（并缓存）VONE 检查点；文件发生变化时重新加载。"""
     try:
         import torch
-    except ImportError as exc:  # pragma: no cover - training extra
+    except ImportError as exc:  # pragma: no cover - 训练可选依赖
         raise ImportError("torch not installed (uv sync --extra click)") from exc
     from solver.ml_solver import build_crnn
     from solver.utils import ImgUtil
@@ -116,11 +116,11 @@ def _load_text_model():
 
 
 def predict_text_sample(image_path: Path, label: str = "") -> dict:
-    """Run the trained VONE CRNN on one text sample (case-insensitive)."""
+    """对单个文本样本运行训练好的 VONE CRNN（不区分大小写）。"""
     try:
         import numpy as np
         import torch
-    except ImportError as exc:  # pragma: no cover - training extra
+    except ImportError as exc:  # pragma: no cover - 训练可选依赖
         raise ImportError("torch not installed (uv sync --extra click)") from exc
 
     from solver.ml_solver import ctc_prefix_beam_decode
@@ -150,7 +150,7 @@ def predict_text_sample(image_path: Path, label: str = "") -> dict:
 
 
 def export_click_dataset(samples_root: Path, provider: str, dest: Path) -> int:
-    """Write an evaluator dataset (images/ + labels.jsonl); returns sample count."""
+    """写出评估器数据集（images/ + labels.jsonl）；返回样本数量。"""
     entries = [
         e
         for e in load_index(samples_root, provider)
@@ -207,7 +207,7 @@ def run_pipeline_evaluation(
     *,
     split: str = "val",
 ) -> str:
-    """Run the YOLO detector + template matcher end-to-end evaluation."""
+    """运行 YOLO 检测器 + 模板匹配器的端到端评估。"""
     from clickcaptcha.pipeline import evaluate_pipeline, format_report
 
     result = evaluate_pipeline(samples_root, provider, split=split)
@@ -215,7 +215,7 @@ def run_pipeline_evaluation(
 
 
 def calibrate(samples_root: Path, provider: str) -> dict:
-    from clickcaptcha.solver import solve_image  # needs the optional cv2 extra
+    from clickcaptcha.solver import solve_image  # 需要可选的 cv2 依赖
 
     entries = [
         e
@@ -229,7 +229,7 @@ def calibrate(samples_root: Path, provider: str) -> dict:
     for entry in entries:
         try:
             payload = solve_image(Path(entry["_file"]))
-        except Exception:  # noqa: BLE001 - a broken sample must not abort calibration
+        except Exception:  # noqa: BLE001 - 单个损坏样本不应中断校准
             results.append((0.0, False))
             continue
         comparison = compare_points(entry["points"], payload["coordinates"])

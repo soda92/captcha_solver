@@ -220,7 +220,7 @@ class VoneBackoffTest(unittest.TestCase):
             self.assertEqual(fetcher._failures, 1)
             first = fetcher.retry_after()
             self.assertIsNone(fetcher._session)
-            fetcher._backoff_until = 0  # simulate waiting past the backoff
+            fetcher._backoff_until = 0  # 模拟已经等待超过退避时间
             with self.assertRaises(requests.exceptions.ConnectionError):
                 fetcher.fetch()
             self.assertEqual(fetcher._failures, 2)

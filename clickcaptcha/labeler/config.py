@@ -1,4 +1,4 @@
-"""Paths, profiles and small persisted state for the labeler."""
+"""标注器的路径、配置档案和少量持久化状态。"""
 
 from __future__ import annotations
 
@@ -79,7 +79,7 @@ def save_fetch_state(inbox: Path, state: dict) -> None:
 
 
 def load_profile(ref: str, config_dir: Path) -> tuple[str, object]:
-    """Resolve a vpngui profile to (gateway, requests verify argument)."""
+    """将 vpngui 配置档案解析为 (gateway, requests verify 参数)。"""
     raw = json.loads((config_dir / "profiles.json").read_text(encoding="utf-8"))
     items = raw if isinstance(raw, list) else raw.get("profiles", raw)
     if isinstance(items, dict):

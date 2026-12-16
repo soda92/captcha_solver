@@ -1,35 +1,34 @@
-"""Character sets and index mappings used by the text CAPTCHA models.
+"""文本验证码模型使用的字符集与索引映射。
 
-A CTC model predicts an integer class index at every time step, so we need a
-stable, fixed ordering of all characters.  Index ``0`` is always reserved for
-CTC's special "blank" symbol.  Keeping the vocabulary definitions in one place
-prevents training, PyTorch inference, and ONNX inference from silently using
-different class orders.
+CTC 模型会在每个时间步预测一个整数类别索引，因此我们需要为所有字符维护
+一个稳定且固定的顺序。索引 ``0`` 始终保留给 CTC 的特殊“空白”符号。把词表
+定义集中在一处，可以避免训练、PyTorch 推理和 ONNX 推理在不知不觉中使用
+不同的类别顺序。
 """
 
 from __future__ import annotations
 
-# Digits + uppercase letters, excluding visually ambiguous characters.
-# (EasyConnect / PHIS style CAPTCHAs use this alphabet.)
+# 数字 + 大写字母，排除容易混淆的字符。
+# （EasyConnect / PHIS 风格的验证码使用这个字符表。）
 ALPHANUMERIC_CHARSET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 
-# Math CAPTCHA expressions such as "8-5=?" or "3+4=?".
-# Note: ``sorted()`` determines the final index order, not the order written
-# here.  The blank class is prepended afterwards as index 0.
+# 数学验证码表达式，例如 "8-5=?" 或 "3+4=?"。
+# 注意：最终的索引顺序由 ``sorted()`` 决定，而不是这里书写的顺序。
+# 空白类随后会作为索引 0 添加到最前面。
 MATH_CHARSET = "0123456789+-=?"
 
-# Special label stored at index 0. It never appears in the final answer; CTC
-# uses it to separate repeated characters (e.g. blank between two "A"s).
+# 存储在索引 0 的特殊标签。它永远不会出现在最终答案中；CTC 用它来分隔
+# 重复字符（例如两个 "A" 之间的空白）。
 BLANK_CHAR = "-"
 
 
 def build_vocab(vocab_type: str = "alphanumeric"):
-    """Return ``(classes, char_to_idx, idx_to_char)`` for a vocabulary type.
+    """返回指定词表类型的 ``(classes, char_to_idx, idx_to_char)``。
 
-    ``classes`` is a list where position ``i`` is the character represented by
-    model output index ``i``.  The first entry is always the CTC blank.
+    ``classes`` 是一个列表，位置 ``i`` 处的字符对应模型输出索引 ``i``。
+    第一项始终是 CTC 空白类。
 
-    Examples
+    示例
     --------
     >>> classes, char_to_idx, idx_to_char = build_vocab("math")
     >>> char_to_idx["+"] == classes.index("+")

@@ -1,11 +1,11 @@
-"""Bundle the local vpngui sample stores into datasets/ (sanitized).
+"""将本地 vpngui 样本存储打包到 datasets/（已脱敏）。
 
     uv run --no-dev python -m scripts.bundle_samples
     uv run --no-dev python -m scripts.bundle_samples --provider vone
 
-Gateway URLs/IPs, profile names and cgid values are removed so the result can
-be committed to a public repository. Images are copied next to a fresh
-index.jsonl in the same layout as ~/.config/vpngui/captcha-samples/<provider>/.
+网关 URL/IP、配置名称和 cgid 值会被移除，以便结果可以
+提交到公开仓库。图片会复制到全新的 index.jsonl 旁边，
+目录布局与 ~/.config/vpngui/captcha-samples/<provider>/ 相同。
 """
 
 from __future__ import annotations

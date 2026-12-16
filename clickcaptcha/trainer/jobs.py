@@ -1,4 +1,4 @@
-"""Background training job used by the labeler's Train tab."""
+"""标注器“训练”标签页使用的后台训练任务。"""
 
 from __future__ import annotations
 

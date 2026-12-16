@@ -1,12 +1,11 @@
-"""Train the glyph embedder on synthetic triplets and evaluate on real labels.
+"""在合成三元组上训练字形嵌入器，并在真实标注上评估。
 
     uv sync --group train
     uv run --group train python -m clickcaptcha.trainer.train --steps 800
 
-The synthetic generator learns "same glyph under rotation/scale/background" from
-caption-like anchors and scene-like positives. Evaluation is the honest part:
-for each real labeled image, the three caption glyphs must match their own
-clicked scene patch among the three (no detector involved).
+合成数据生成器从类字幕锚点和类场景正样本中学习“同一字形在旋转/缩放/背景下”
+的特征。评估部分保持真实：对每张真实标注图像，三个字幕字形必须能在三者中
+匹配到各自被点击的场景图像块（不涉及检测器）。
 """
 
 from __future__ import annotations
@@ -163,7 +162,7 @@ def main(argv=None) -> int:
 
                 detector = load_detector(detector_path)
                 print(f"aligning real positives to {detector_path.name}", flush=True)
-            except Exception:  # noqa: BLE001 - optional alignment
+            except Exception:  # noqa: BLE001 - 可选的对齐处理
                 detector = None
         real_samples = load_real_samples(args.samples, args.provider, detector=detector)
         if len(real_samples) < 5:

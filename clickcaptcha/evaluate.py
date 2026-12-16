@@ -1,12 +1,11 @@
-"""Evaluate the click-CAPTCHA baseline on an exported dataset.
+"""在导出的数据集上评估点击验证码基线。
 
-The dataset is the one produced by vpngui's
-``scripts/captcha/export_click.py``: a ``labels.jsonl`` next to an ``images/``
-directory, with pixel-space points in click order.
+数据集由 vpngui 的 ``scripts/captcha/export_click.py`` 生成：
+``labels.jsonl`` 与 ``images/`` 目录位于同一级，点坐标以像素为单位并按点击顺序排列。
 
-A sample succeeds when the solver returns the same number of points and every
-prediction lies within ``--tolerance`` pixels of its ground-truth point (order
-included). Rejected samples (``rejected: true``) are skipped by default.
+当求解器返回的点数与真值点数相同，且每个预测点都在其真值点的
+``--tolerance`` 像素范围内（包含顺序）时，该样本视为成功。
+默认跳过已拒绝的样本（``rejected: true``）。
 """
 
 from __future__ import annotations
@@ -60,7 +59,7 @@ def main(argv=None) -> int:
         image = args.dataset / record["image"]
         try:
             payload = solve_image(image)
-        except Exception as exc:  # noqa: BLE001 - evaluation boundary
+        except Exception as exc:  # noqa: BLE001 - 评估边界
             print(f"{image.name}: solver error: {exc}")
             total += 1
             continue

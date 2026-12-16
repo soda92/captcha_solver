@@ -1,4 +1,4 @@
-"""Synthetic full scenes with glyph-center heatmaps for detector training."""
+"""用于检测器训练的带字形中心热力图的合成完整场景。"""
 
 from __future__ import annotations
 
@@ -22,11 +22,11 @@ class SceneBackgrounds:
         for path in image_paths:
             try:
                 image = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
-            except Exception:  # noqa: BLE001 - unreadable sample
+            except Exception:  # noqa: BLE001 - 无法读取的样本
                 continue
             if image is None:
                 continue
-            # Photo area only (the caption strip is the bottom ~17%).
+            # 仅照片区域（底部约 17% 是字幕条）。
             photo = image[: int(image.shape[0] * 0.82), :]
             if photo.shape[0] < HEIGHT or photo.shape[1] < WIDTH:
                 continue

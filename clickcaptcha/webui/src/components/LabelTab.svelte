@@ -91,7 +91,7 @@
     try {
       localStorage.setItem("captcha.verify", verifyChecked ? "1" : "0");
     } catch (_) {
-      /* storage unavailable */
+      /* 存储不可用 */
     }
   }
 
@@ -108,7 +108,7 @@
     try {
       localStorage.setItem("captcha.magnifier", magnifier ? "1" : "0");
     } catch (_) {
-      /* storage unavailable */
+      /* 存储不可用 */
     }
   }
   $: canVerify = verifyEnabled && Boolean(current && current.verifiable);
@@ -146,7 +146,7 @@
         localStorage.removeItem(draftKey(current.name));
       }
     } catch (_) {
-      /* storage unavailable */
+      /* 存储不可用 */
     }
   }
 
@@ -299,7 +299,7 @@
       }
       syncBoxes();
     } catch (_) {
-      /* proposals are best-effort */
+      /* 框提议为尽力而为 */
     }
   }
 

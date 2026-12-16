@@ -1,1 +1,1 @@
-"""Experimental click (graph) CAPTCHA solver for aTrust gateways."""
+"""aTrust 网关的实验性点击（图形）验证码求解器。"""

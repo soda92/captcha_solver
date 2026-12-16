@@ -1,4 +1,4 @@
-"""Argument parsing and server startup for `python -m clickcaptcha.labeler`."""
+"""`python -m clickcaptcha.labeler` 的参数解析与服务器启动。"""
 
 from __future__ import annotations
 

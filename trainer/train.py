@@ -9,7 +9,7 @@ from pathlib import Path
 from solver.ml_solver import MLSolver
 from solver.utils import ImgUtil
 
-# Training Configuration
+# 训练配置
 OVERSAMPLE = 10
 EPOCHS = 70
 
@@ -21,7 +21,7 @@ class CaptchaDataset(Dataset):
         self.samples = []
         self.util = ImgUtil()
 
-        # Get char map from MLSolver helper
+        # 从 MLSolver 辅助对象获取字符映射表
         self.solver = MLSolver(model_path="")
         self.char_to_idx = self.solver.char_to_idx
 
@@ -29,16 +29,16 @@ class CaptchaDataset(Dataset):
         print(f"Loading {len(files)} images from {root_dir}...")
 
         for f in files:
-            # Handle suffixes: ABCD_1.jpeg -> ABCD
+            # 处理后缀：ABCD_1.jpeg -> ABCD
             label_str = f.stem.split("_")[0].upper()
             if len(label_str) != 4:
                 continue
 
             try:
-                # Preprocess full image (No segmentation)
+                # 预处理整张图片（不做分割）
                 img = self.util.preprocess(f)
 
-                # Convert label to indices
+                # 将标签转换为索引
                 label_indices = [
                     self.char_to_idx[c] for c in label_str if c in self.char_to_idx
                 ]
@@ -62,7 +62,7 @@ class CaptchaDataset(Dataset):
 
 
 def train():
-    # Strong augmentation for rotation/shear as requested
+    # 按需求进行较强的旋转/错切增强
     train_transform = transforms.Compose(
         [
             transforms.RandomAffine(
@@ -77,23 +77,23 @@ def train():
         print("No data.")
         return
 
-    # Oversample small dataset to ensure convergence
+    # 对小数据集进行过采样，以确保模型收敛
     print(f"Oversampling dataset {OVERSAMPLE} times...")
     dataset = torch.utils.data.ConcatDataset([dataset] * OVERSAMPLE)
 
     dataloader = DataLoader(dataset, batch_size=32, shuffle=True)
 
-    # Model
+    # 模型
     solver = MLSolver(model_path="")
     model = solver.model
     device = torch.device("cpu")
     model.to(device)
     model.train()
 
-    # CTC loss compares the model's per-column predictions with the label
-    # string without requiring character-level bounding boxes. ``blank=0``
-    # tells it which class is the special separator. ``zero_infinity=True``
-    # avoids NaN/infinite gradients when a label is longer than the sequence.
+    # CTC 损失会将模型的逐列预测与标签字符串进行比较，
+    # 不需要字符级的边界框。``blank=0`` 指定哪一类是
+    # 特殊分隔符。``zero_infinity=True`` 可在标签长度超过
+    # 序列长度时避免出现 NaN/无穷大梯度。
     criterion = nn.CTCLoss(blank=0, zero_infinity=True)
     optimizer = optim.Adam(model.parameters(), lr=0.001)
 
@@ -106,14 +106,14 @@ def train():
             images = images.to(device)
             targets = targets.to(device)
 
-            # Forward pass -> (T, B, C): one class distribution per time step.
+            # 前向传播 -> (T, B, C)：每个时间步给出一个类别分布。
             preds = model(images)
 
-            # CTC needs to know how many time steps each prediction has and how
-            # many characters each ground-truth label has.
+            # CTC 需要知道每个预测有多少个时间步，以及
+            # 每个真实标签有多少个字符。
             batch_size = images.size(0)
             input_lengths = torch.full((batch_size,), preds.size(0), dtype=torch.long)
-            # targets is (B, 4). CTCLoss expects targets as 1D concatenated tensor, OR (B, 4) if lengths are provided.
+            # targets 的形状为 (B, 4)。CTCLoss 要求 targets 是一维拼接张量，或者在提供长度时也可以是 (B, 4)。
             target_lengths = torch.full((batch_size,), 4, dtype=torch.long)
 
             loss = criterion(preds, targets, input_lengths, target_lengths)

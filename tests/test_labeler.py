@@ -49,7 +49,7 @@ class SaveSampleTest(unittest.TestCase):
         self.assertEqual(record["points"], [[10, 20], [30, 40]])
         self.assertEqual(record["image_sha256"][:12], saved.stem.split("_")[-1])
 
-        # Same image again is a duplicate, not a second file.
+        # 再次保存同一张图片会被视为重复项，而不是生成第二个文件。
         self.image.write_bytes(saved.read_bytes())
         again = save_sample(
             sample_root=self.root / "samples",

@@ -1,15 +1,15 @@
 import argparse
 import sys
 
-# Training
+# 训练
 from trainer.train import train as train_alphanumeric
 from trainer.train_math import train_fixed as train_math
 
-# Export
+# 导出
 from trainer.export import export as export_alphanumeric
 from trainer.export_math import export as export_math
 
-# Evaluation
+# 评估
 from trainer.evaluate import evaluate as evaluate_alphanumeric
 from trainer.evaluate_math import evaluate as evaluate_math
 
@@ -17,7 +17,7 @@ from trainer.evaluate_math import evaluate as evaluate_math
 def main():
     parser = argparse.ArgumentParser(description="Captcha Trainer CLI")
 
-    # We use optional arguments so you can do --train and --eval in one command
+    # 使用可选参数，这样可以在一条命令里同时执行 --train 和 --eval
     parser.add_argument(
         "--train", choices=["alphanumeric", "math"], help="Train the model"
     )
@@ -31,7 +31,7 @@ def main():
         parser.print_help()
         sys.exit(1)
 
-    # 1. Training Phase
+    # 1. 训练阶段
     if args.train == "alphanumeric":
         print("\n=== Training Alphanumeric Model ===")
         train_alphanumeric()
@@ -39,7 +39,7 @@ def main():
         print("\n=== Training Math Model ===")
         train_math()
 
-    # 2. Evaluation Phase (Export -> Evaluate)
+    # 2. 评估阶段（导出 -> 评估）
     if args.eval == "alphanumeric":
         print("\n=== Exporting Alphanumeric Model ===")
         export_alphanumeric()

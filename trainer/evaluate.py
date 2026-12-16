@@ -39,7 +39,7 @@ def evaluate(test_dir="test_images", model_path="model.onnx"):
         filename = f.name
         label = f.stem.upper()
 
-        # Skip if filename isn't 4 chars (might be a different naming scheme, but we assume label=filename)
+        # 如果文件名不是 4 个字符则跳过（可能是其他命名方式，但这里假设标签就是文件名）
         if len(label) != 4:
             print(f"{filename:<15} | {'?':<8} | {'?':<8} | SKIPPED (Name len != 4)")
             continue

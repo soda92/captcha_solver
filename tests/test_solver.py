@@ -23,8 +23,8 @@ class CaptionTests(unittest.TestCase):
         for x in (20, 60, 100):
             image[start + 9 : start + 24, x : x + 15] = 40
             glyph_boxes.append([x, 9, x + 14, 23])
-            # Tiny quote ticks immediately left/right of the glyph; they
-            # would merge into the box if not filtered before grouping.
+            # 字形紧邻左右两侧的微小引号刻度；如果不在分组前
+            # 过滤掉，它们会并入边界框。
             image[start + 9 : start + 14, x - 3] = 40
             image[start + 9 : start + 14, x + 17] = 40
         _, glyphs = caption_templates(image, start)

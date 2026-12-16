@@ -16,7 +16,7 @@ import TrainTab from "./components/TrainTab.svelte";
       const value = localStorage.getItem("captcha.labeler.tab");
       if (TABS.includes(value)) return value;
     } catch (_) {
-      /* storage unavailable */
+      /* 存储不可用 */
     }
     return "label";
   }
@@ -26,7 +26,7 @@ import TrainTab from "./components/TrainTab.svelte";
       const value = localStorage.getItem("captcha.labeler.theme");
       if (["auto", "light", "dark"].includes(value)) return value;
     } catch (_) {
-      /* storage unavailable */
+      /* 存储不可用 */
     }
     return "dark";
   }
@@ -63,7 +63,7 @@ import TrainTab from "./components/TrainTab.svelte";
     try {
       localStorage.setItem("captcha.labeler.theme", next);
     } catch (_) {
-      /* storage unavailable */
+      /* 存储不可用 */
     }
   }
 
@@ -99,7 +99,7 @@ import TrainTab from "./components/TrainTab.svelte";
         localStorage.removeItem(draftKey(current.name));
       }
     } catch (_) {
-      /* storage unavailable */
+      /* 存储不可用 */
     }
   }
 
@@ -107,7 +107,7 @@ import TrainTab from "./components/TrainTab.svelte";
     try {
       localStorage.removeItem(draftKey(name));
     } catch (_) {
-      /* storage unavailable */
+      /* 存储不可用 */
     }
   }
 
@@ -145,7 +145,7 @@ import TrainTab from "./components/TrainTab.svelte";
     try {
       stats = await api("/api/stats");
     } catch (_) {
-      /* server restarting */
+      /* 服务器正在重启 */
     }
   }
 
@@ -163,7 +163,7 @@ import TrainTab from "./components/TrainTab.svelte";
     try {
       localStorage.setItem("captcha.labeler.provider", name);
     } catch (_) {
-      /* storage unavailable */
+      /* 存储不可用 */
     }
     try {
       const state = await api("/api/state");
@@ -171,7 +171,7 @@ import TrainTab from "./components/TrainTab.svelte";
       mode = state.mode;
       verifyEnabled = Boolean(state.verify);
     } catch (_) {
-      /* server restarting */
+      /* 服务器正在重启 */
     }
     reviewEntries = [];
     reviewIndex = 0;
@@ -194,7 +194,7 @@ import TrainTab from "./components/TrainTab.svelte";
     try {
       localStorage.setItem("captcha.labeler.tab", next);
     } catch (_) {
-      /* storage unavailable */
+      /* 存储不可用 */
     }
     if (next === "review") void loadReview();
   }
@@ -204,7 +204,7 @@ import TrainTab from "./components/TrainTab.svelte";
     try {
       localStorage.setItem("captcha.labeler.tab", "review");
     } catch (_) {
-      /* storage unavailable */
+      /* 存储不可用 */
     }
     reviewFilter = "all";
     reviewMessage = "";
@@ -381,7 +381,7 @@ import TrainTab from "./components/TrainTab.svelte";
         window.history.replaceState(null, "", url.toString());
       }
     } catch (_) {
-      /* history unavailable */
+      /* 历史记录不可用 */
     }
   }
 
@@ -630,7 +630,7 @@ import TrainTab from "./components/TrainTab.svelte";
       try {
         localStorage.setItem("captcha.labeler.tab", urlTab);
       } catch (_) {
-        /* storage unavailable */
+        /* 存储不可用 */
       }
     }
     const state = await api("/api/state");

@@ -1,30 +1,29 @@
-"""CTC decoding shared by the PyTorch and ONNX solvers."""
+"""PyTorch 与 ONNX 求解器共用的 CTC 解码。"""
 
 import numpy as np
 
 
 def decode_ctc(log_probs, idx_to_char, blank=0):
-    """Greedy CTC decode with a conservative confidence score.
+    """带保守置信度的贪心 CTC 解码。
 
-    CTC (Connectionist Temporal Classification) lets a model output one class
-    per image column while the answer only has a few characters.  Greedy
-    decoding converts the per-column scores into text:
+    CTC（Connectionist Temporal Classification，连接时序分类）允许模型为图像
+    的每一列输出一个类别，而最终答案只有几个字符。贪心解码按下面的步骤把
+    每列的分数转换成文本：
 
-    * pick the highest-scoring class at every time step;
-    * collapse adjacent duplicates (``A, A`` -> ``A``);
-    * drop blanks (class 0) — blanks both separate repeated characters and
-      provide "no character here" padding.
+    * 在每个时间步选出得分最高的类别；
+    * 合并相邻的重复类别（``A, A`` -> ``A``）；
+    * 去掉空白类（第 0 类）——空白既用于分隔重复字符，也充当
+      “此处没有字符”的填充。
 
-    For example ``[blank, A, A, blank, B]`` decodes to ``"AB"`` while
-    ``[A, blank, A]`` decodes to ``"AA"``.
+    例如 ``[blank, A, A, blank, B]`` 解码为 ``"AB"``，而
+    ``[A, blank, A]`` 解码为 ``"AA"``。
 
-    ``log_probs`` is the model output: ``(T, B, C)`` or ``(T, C)`` of
-    log-probabilities. Only the first batch item is decoded.
+    ``log_probs`` 是模型输出：形状为 ``(T, B, C)`` 或 ``(T, C)`` 的对数概率。
+    只解码批次中的第一个样本。
 
-    Confidence is the *minimum* per-character probability of the emitted
-    characters: a single uncertain character makes the whole answer unreliable,
-    which is what callers want when deciding whether to submit it.
-    Returns ``(text, confidence)`` with confidence in [0, 1] (0 for no output).
+    置信度取所有已输出字符中每个字符概率的*最小值*：只要有一个字符不确定，
+    整个答案就不可靠，调用方在决定是否提交答案时正需要这样的信号。
+    返回 ``(text, confidence)``，其中 confidence 位于 [0, 1]（无输出时为 0）。
     """
     scores = np.asarray(log_probs, dtype=np.float64)
     if scores.ndim == 3:
@@ -38,7 +37,7 @@ def decode_ctc(log_probs, idx_to_char, blank=0):
     previous = blank
     for step, index in enumerate(indices):
         index = int(index)
-        # Skip blanks and repeated predictions next to the same character.
+        # 跳过空白类，以及与上一个字符相同的重复预测。
         if index != blank and index != previous:
             chars.append(idx_to_char[index])
             confidences.append(float(np.exp(scores[step, index])))

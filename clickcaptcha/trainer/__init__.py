@@ -1,1 +1,1 @@
-"""Click-CAPTCHA training: synthetic triplets, embedder, evaluation."""
+"""点击验证码训练：合成三元组、嵌入器与评估。"""

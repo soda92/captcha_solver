@@ -7,7 +7,7 @@ from pathlib import Path
 from solver.ml_solver import MLSolver
 from solver.utils import ImgUtil
 
-# Training Configuration
+# 训练配置
 OVERSAMPLE = 5
 EPOCHS = 100
 MODEL_OUT = "model_math.pth"
@@ -21,7 +21,7 @@ class MathCaptchaDataset(Dataset):
         self.samples = []
         self.util = ImgUtil()
 
-        # Get math char map
+        # 获取数学字符映射表
         self.solver = MLSolver(model_path="", vocab_type="math")
         self.char_to_idx = self.solver.char_to_idx
 
@@ -29,20 +29,20 @@ class MathCaptchaDataset(Dataset):
         print(f"Loading {len(files)} images from {root_dir}...")
 
         for f in files:
-            # Handle suffixes: 8-5_1.jpeg -> 8-5
+            # 处理后缀：8-5_1.jpeg -> 8-5
             label_str = f.stem.split("_")[0]
 
-            # The filenames might be like '8-5', '3+4'.
-            # We treat the filename as the ground truth.
+            # 文件名可能类似 '8-5'、'3+4'。
+            # 我们将文件名视为真实标签。
 
-            # Append =? to label because images contain it
+            # 在标签后追加 =?，因为图片中包含它
             label_str += "=?"
 
             try:
-                # Preprocess full image
+                # 预处理整张图片
                 img = self.util.preprocess(f)
 
-                # Convert label to indices
+                # 将标签转换为索引
                 label_indices = []
                 valid = True
                 for c in label_str:
@@ -72,21 +72,21 @@ class MathCaptchaDataset(Dataset):
         return img, label
 
 
-# Custom collate function: default DataLoader collation cannot stack labels of
-# different lengths, so concatenate them into one 1-D tensor and keep a
-# separate lengths tensor for CTC.
+# 自定义 collate 函数：默认的 DataLoader 合并方式无法堆叠
+# 长度不同的标签，因此将它们拼接成一个一维张量，并保留一个
+# 单独的长度张量供 CTC 使用。
 def collate_fn(batch):
     images, labels = zip(*batch)
     images = torch.stack(images, 0)
 
     target_lengths = torch.tensor([len(t) for t in labels], dtype=torch.long)
-    targets = torch.cat(labels)  # Flattened 1D tensor for CTCLoss
+    targets = torch.cat(labels)  # 供 CTCLoss 使用的一维扁平张量
 
     return images, targets, target_lengths
 
 
 def train_fixed(progress_callback=None):
-    # Strong augmentation
+    # 较强的数据增强
     train_transform = transforms.Compose(
         [
             transforms.RandomAffine(
@@ -110,8 +110,8 @@ def train_fixed(progress_callback=None):
     model.to(device)
     model.train()
 
-    # CTC aligns the variable-length expression (e.g. "8-5=?") with the
-    # model's fixed number of horizontal time steps. Blank is class 0.
+    # CTC 将变长表达式（例如 "8-5=?"）与模型固定的
+    # 水平时间步数对齐。空白类别是类别 0。
     criterion = nn.CTCLoss(blank=0, zero_infinity=True)
     optimizer = optim.Adam(model.parameters(), lr=0.001)
 
@@ -125,11 +125,11 @@ def train_fixed(progress_callback=None):
                 images = images.to(device)
                 targets = targets.to(device)
 
-                # (T, B, C): scores for every horizontal slice of the image.
+                # (T, B, C)：图像每个水平切片的得分。
                 preds = model(images)
 
-                # Label lengths vary ("8-5" vs "10+2"), so CTC needs both
-                # prediction length and target length for each sample.
+                # 标签长度各不相同（"8-5" 与 "10+2"），因此 CTC 需要每个样本的
+                # 预测长度和目标长度。
                 batch_size = images.size(0)
                 input_lengths = torch.full(
                     (batch_size,), preds.size(0), dtype=torch.long

@@ -1,15 +1,14 @@
-# Build the VONE text solver sidecar for Windows.
+# 为 Windows 构建 VONE 文本求解器 sidecar。
 #
-# 1) Export the ONNX model (on any machine with torch + onnx):
+# 1) 导出 ONNX 模型（在任意装有 torch + onnx 的机器上）：
 #      uv run python -m solver.export_vone --out dist\vone.onnx
-#    That writes dist\vone.onnx and dist\vone.onnx.json.
+#    这会写出 dist\vone.onnx 和 dist\vone.onnx.json。
 #
-# 2) On Windows (Python 3.9+):
+# 2) 在 Windows 上（Python 3.9+）：
 #      pip install pyinstaller onnxruntime numpy pillow
 #      .\scripts\package_vone_solver.ps1
 #
-# The result is a small one-file solver plus the model metadata; torch is NOT
-# needed on the worker.
+# 结果是一个小型单文件求解器加上模型元数据；worker 上不需要 torch。
 
 param(
     [string]$Out = "dist\vone-solver"

@@ -1,4 +1,4 @@
-"""Train the synthetic glyph detector and measure recall on real labels.
+"""训练合成字形检测器，并在真实标注上测量召回率。
 
 uv run --no-dev python -m clickcaptcha.trainer.train_detector --steps 600
 """
@@ -69,7 +69,7 @@ def evaluate_detector(
 def real_target(
     gray: np.ndarray, points: list, flip: bool
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Photo crop resized to the detector input plus center heatmap."""
+    """调整为检测器输入尺寸的照片裁剪图，以及中心热力图。"""
     photo = gray[: int(gray.shape[0] * PHOTO_RATIO), :]
     height, width = photo.shape
     image = cv2.resize(photo, (WIDTH, HEIGHT), interpolation=cv2.INTER_AREA)

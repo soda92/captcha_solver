@@ -4,19 +4,19 @@ import numpy as np
 
 from solver.decoder import decode_ctc
 
-# blank, A, B
+# blank、A、B
 IDX_TO_CHAR = {0: "-", 1: "A", 2: "B"}
 
 
 def log_probs(rows):
-    """Build a (T, 1, C) log-prob array from [[p_blank, p_A, p_B], ...]."""
+    """根据 [[p_blank, p_A, p_B], ...] 构建 (T, 1, C) 的对数概率数组。"""
     data = np.log(np.maximum(np.asarray(rows, dtype=np.float64), 1e-12))
     return data.reshape(len(rows), 1, 3)
 
 
 class DecodeCTCTest(unittest.TestCase):
     def test_decodes_sequence_and_collapses_repeats(self):
-        # blank, A, A, B -> "AB"
+        # blank、A、A、B -> "AB"
         text, confidence = decode_ctc(
             log_probs(
                 [
@@ -32,7 +32,7 @@ class DecodeCTCTest(unittest.TestCase):
         self.assertAlmostEqual(confidence, 0.90, places=6)
 
     def test_blank_separated_repeats_are_kept(self):
-        # A, blank, A -> "AA"
+        # A、blank、A -> "AA"
         text, _ = decode_ctc(
             log_probs(
                 [

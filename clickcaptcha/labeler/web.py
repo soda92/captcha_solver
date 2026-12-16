@@ -1,4 +1,4 @@
-"""Flask app factory, JSON APIs and SPA static serving."""
+"""Flask 应用工厂、JSON API 以及 SPA 静态资源服务。"""
 
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ from .store import (
 
 @dataclass
 class LabelerContext:
-    """One provider's inbox, sample store and gateway fetcher."""
+    """单个服务商的收件箱、样本库和网关抓取器。"""
 
     provider: str
     mode: str
@@ -97,7 +97,7 @@ def create_app(
     fetcher: Fetcher | None = None,
     prefetch: int = 4,
 ):
-    """Back-compatible single-provider app factory (used by tests)."""
+    """向后兼容的单服务商应用工厂（供测试使用）。"""
     return create_site(
         [
             LabelerContext(
@@ -114,7 +114,7 @@ def create_app(
 
 
 def create_site(contexts: list[LabelerContext], webui: Path):
-    """Serve several providers from one app; select with ``?provider=``."""
+    """在同一个应用中服务多个服务商；通过 ``?provider=`` 选择。"""
     if not contexts:
         raise ValueError("at least one provider context is required")
     by_name: dict[str, LabelerContext] = {}
@@ -204,10 +204,9 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                 extra: dict = {}
                 proposal_photo_start: int | None = None
                 if boxes:
-                    # A fast Save can arrive before the UI's target-box
-                    # proposal finished, or without prompt boxes: fill only
-                    # the missing prompt/target boxes; keep user edits and
-                    # deliberately removed distractors.
+                    # 快速保存可能在界面的目标框提议完成之前到达，或者缺少提示框：
+                    # 只补全缺失的提示框/目标框；保留用户编辑以及
+                    # 用户有意删除的干扰框。
                     have_targets = {
                         int(b["target_order"])
                         for b in boxes
@@ -235,7 +234,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                                 ):
                                     boxes.append(item)
                             boxes = normalize_boxes(boxes, image_width, image_height)
-                        except Exception:  # noqa: BLE001 - optional
+                        except Exception:  # noqa: BLE001 - 可选
                             pass
                     extra["boxes"] = boxes
                     extra["boxes_source"] = str(payload.get("boxes_source") or "review")
@@ -259,7 +258,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                             extra["boxes"] = boxes
                             extra["boxes_source"] = "auto"
                             extra["photo_start"] = int(proposal.get("photo_start") or 0)
-                    except Exception:  # noqa: BLE001 - proposals are optional
+                    except Exception:  # noqa: BLE001 - 框提议为可选
                         pass
                 if prompt_chars:
                     extra["prompt_chars"] = prompt_chars
@@ -307,7 +306,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                             "suggestion_model": model_tag(),
                             "assisted": bool(payload.get("used_suggestion")),
                         }
-                except Exception:  # noqa: BLE001 - the model is optional
+                except Exception:  # noqa: BLE001 - 模型为可选
                     extra = {}
                 saved = save_sample(
                     sample_root=context.sample_root,
@@ -320,7 +319,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                     verified=verified,
                     extra=extra,
                 )
-        except Exception as exc:  # noqa: BLE001 - storage boundary
+        except Exception as exc:  # noqa: BLE001 - 存储边界
             return fail(500, str(exc))
         return jsonify(
             {
@@ -429,7 +428,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
             and entry.get("label")
             and entry.get("_file")
         ]
-        text.reverse()  # newest first
+        text.reverse()  # 最新的排在前面
         model_key = text_model_key()
         tag = model_tag()
         with history_lock:
@@ -461,7 +460,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                             prediction = predict_text_sample(
                                 Path(entry["_file"]), label
                             )
-                        except Exception:  # noqa: BLE001 - model optional
+                        except Exception:  # noqa: BLE001 - 模型可选
                             prediction = None
                         else:
                             history_cache[key] = prediction
@@ -579,7 +578,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
             if retry_after <= 0 and fetcher.daily_allowed():
                 try:
                     fetcher.fetch()
-                except Exception as exc:  # noqa: BLE001 - gateway/network
+                except Exception as exc:  # noqa: BLE001 - 网关/网络
                     app.logger.warning("fetch failed: %s", exc)
                     fetch_error = str(exc)
                     retry_after = max(60, math.ceil(fetcher.retry_after()))
@@ -607,7 +606,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
             with Image.open(path) as image:
                 width, height = image.size
             data = path.read_bytes()
-        except Exception as exc:  # noqa: BLE001 - corrupt fetch
+        except Exception as exc:  # noqa: BLE001 - 抓取数据损坏
             path.rename(path.with_suffix(path.suffix + ".bad"))
             return fail(500, f"cannot read {path.name}: {exc}")
         suffix = (
@@ -633,7 +632,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                     }
             except (OSError, ImportError, ValueError):
                 suggestion = None
-            except Exception:  # noqa: BLE001 - model is optional
+            except Exception:  # noqa: BLE001 - 模型为可选
                 suggestion = None
         return jsonify(
             {
@@ -663,7 +662,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
         points = payload.get("points") or []
         try:
             return jsonify(propose_boxes(image_path, points))
-        except Exception as exc:  # noqa: BLE001 - cv2/model boundary
+        except Exception as exc:  # noqa: BLE001 - cv2/模型边界
             return fail(503, str(exc))
 
     @app.post("/api/save")
@@ -709,7 +708,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
         try:
             with Image.open(image_path) as image:
                 width, height = image.size
-        except Exception as exc:  # noqa: BLE001 - corrupt/missing image
+        except Exception as exc:  # noqa: BLE001 - 损坏/缺失的图像
             return fail(404, f"cannot read sample image: {exc}")
         boxes = normalize_boxes(payload.get("boxes") or [], width, height)
         if not boxes:
@@ -810,7 +809,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                 return fail(503, "solver extra not installed (uv sync --extra click)")
             except FileNotFoundError as exc:
                 return fail(503, str(exc))
-            except Exception as exc:  # noqa: BLE001 - solver boundary
+            except Exception as exc:  # noqa: BLE001 - 求解器边界
                 return fail(500, str(exc))
             predictions[key] = prediction
             return jsonify(prediction)
@@ -824,7 +823,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
             return jsonify(
                 {"output": run_evaluation(context.sample_root, context.provider)}
             )
-        except Exception as exc:  # noqa: BLE001 - CLI boundary
+        except Exception as exc:  # noqa: BLE001 - 命令行边界
             return fail(500, str(exc))
         finally:
             work_lock.release()
@@ -846,7 +845,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                     )
                 }
             )
-        except Exception as exc:  # noqa: BLE001 - model/CLI boundary
+        except Exception as exc:  # noqa: BLE001 - 模型/命令行边界
             return fail(500, str(exc))
         finally:
             work_lock.release()
@@ -858,7 +857,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
             return fail(409, "another evaluation/calibration is running")
         try:
             return jsonify(calibrate(context.sample_root, context.provider))
-        except Exception as exc:  # noqa: BLE001 - CLI boundary
+        except Exception as exc:  # noqa: BLE001 - 命令行边界
             return fail(500, str(exc))
         finally:
             work_lock.release()

@@ -1,4 +1,4 @@
-"""Small embedding CNN and triplet loss for glyph matching."""
+"""用于字形匹配的小型嵌入 CNN 与三元组损失。"""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import torch.nn.functional as F
 
 
 class Embedder(nn.Module):
-    """32x32 grayscale glyph -> L2-normalised embedding."""
+    """32x32 灰度字形 -> L2 归一化嵌入向量。"""
 
     def __init__(self, embedding_dim: int = 128):
         super().__init__()
@@ -43,7 +43,7 @@ def triplet_loss(
     negative: torch.Tensor,
     margin: float = 0.3,
 ) -> torch.Tensor:
-    """Cosine-distance triplet loss (embeddings are already normalised)."""
+    """余弦距离三元组损失（嵌入向量已经归一化）。"""
     distance_positive = 1.0 - (anchor * positive).sum(dim=1)
     distance_negative = 1.0 - (anchor * negative).sum(dim=1)
     return F.relu(distance_positive - distance_negative + margin).mean()

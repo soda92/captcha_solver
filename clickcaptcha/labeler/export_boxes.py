@@ -1,10 +1,10 @@
-"""Export click-box annotations as YOLO labels and source/target crops.
+"""将点击框标注导出为 YOLO 标签以及源/目标裁剪图。
 
     uv run --extra click python -m clickcaptcha.labeler.export_boxes \\
         --provider atrust --dest /tmp/atrust-boxes
 
-Writes images/{train,val}, labels/{train,val}, data.yaml, crops/{prompt,target},
-pairs.jsonl, boxes.jsonl and dataset.json.
+写入 images/{train,val}、labels/{train,val}、data.yaml、crops/{prompt,target}、
+pairs.jsonl、boxes.jsonl 和 dataset.json。
 """
 
 from __future__ import annotations

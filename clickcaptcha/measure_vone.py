@@ -1,13 +1,12 @@
-"""Measure live VONE solver acceptance against the gateway.
+"""测量 VONE 求解器在真实网关上的通过率。
 
-For each iteration: fetch a fresh CAPTCHA anonymously, solve it with the
-current ``vone.pth`` (beam-4), then submit the answer with the throwaway
-``captcha-verify`` account. The gateway validates the CAPTCHA before the
-credentials, so ``accepted`` means the solver was right.
+每次迭代：匿名获取一张新的验证码，用当前的 ``vone.pth``（beam-4）求解，
+然后用一次性的 ``captcha-verify`` 账号提交答案。网关会先校验验证码再校验
+凭据，因此 ``accepted`` 为真表示求解器答对了。
 
-Polite by default: 30 samples, 12 s interval + jitter, one at a time. Each
-submission is a login attempt; do not run this in a tight loop. It writes one
-JSON line per iteration to ``--out`` and prints a summary at the end.
+默认保持礼貌频率：30 个样本，间隔 12 秒加随机抖动，逐个串行执行。每次提交
+都是一次登录尝试，请勿在紧凑循环中运行。脚本每轮向 ``--out`` 写入一行 JSON，
+并在最后打印汇总结果。
 
     uv run --extra click python -m clickcaptcha.measure_vone --count 30
 """
@@ -95,7 +94,7 @@ def main(argv=None) -> int:
             for _attempt in range(6):
                 try:
                     path = fetcher.fetch()
-                except Exception as exc:  # noqa: BLE001 - gateway/network
+                except Exception as exc:  # noqa: BLE001 - 网关/网络
                     print(f"{index}: fetch error: {exc}", flush=True)
                     time.sleep(60)
                     continue
@@ -118,7 +117,7 @@ def main(argv=None) -> int:
             cgid = fetch_records(inbox).get(path.name, {}).get("cgid")
             try:
                 result = fetcher.verify_code(code, cgid)
-            except Exception as exc:  # noqa: BLE001 - gateway/network
+            except Exception as exc:  # noqa: BLE001 - 网关/网络
                 errors += 1
                 record = {
                     "i": index,
@@ -177,7 +176,7 @@ def main(argv=None) -> int:
                         verified=True,
                         extra=extra,
                     )
-                except Exception as exc:  # noqa: BLE001 - storage boundary
+                except Exception as exc:  # noqa: BLE001 - 存储边界
                     print(f"saved sample failed: {exc}", flush=True)
                 else:
                     if saved:

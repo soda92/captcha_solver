@@ -12,12 +12,12 @@ def evaluate():
         return
 
     if not os.path.exists(test_dir):
-        # Fallback to num_captchas for demo
+        # 演示时回退使用 num_captchas
         test_dir = "num_captchas"
 
     print(f"Evaluating model '{model_path}' on '{test_dir}'...")
 
-    # Use 'math' vocab
+    # 使用 'math' 词表
     solver = ONNXSolver(model_path, vocab_type="math")
 
     files = sorted(
@@ -34,14 +34,14 @@ def evaluate():
     print("-" * 65)
 
     for f in files:
-        expected = f.stem.split("_")[0]  # e.g. 8-5
+        expected = f.stem.split("_")[0]  # 例如 8-5
 
         pred_expr = solver.solve(str(f))
 
         expr = ""
-        # Calculate result
+        # 计算结果
         try:
-            # Clean expression (remove =?)
+            # 清理表达式（去掉 =?）
             expr = pred_expr.replace("=", "").replace("?", "")
             if expr:
                 val = eval(expr)

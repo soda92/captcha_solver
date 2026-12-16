@@ -1,4 +1,4 @@
-"""Sample store: labels, index.jsonl handling and saving."""
+"""样本存储：标签、index.jsonl 处理以及保存逻辑。"""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from PIL import Image
 
 
 def label_from_points(points: list[list[int]]) -> str:
-    """Filename-safe label, mirroring pkg/captchasamples clickLabel."""
+    """可安全用作文件名的标签，对应 pkg/captchasamples 的 clickLabel。"""
     parts = []
     for x, y in points:
         parts.append(f"x{int(x)}y{int(y)}")
@@ -87,7 +87,7 @@ def rewrite_index(samples_root: Path, provider: str, drop_sha: str) -> None:
 def update_label(
     samples_root: Path, provider: str, sha: str, label: str
 ) -> Path | None:
-    """Rewrite a sample's label in the index (and rename its image)."""
+    """重写索引中某个样本的标签（并重命名其图像文件）。"""
     directory = provider_dir(samples_root, provider)
     path = directory / "index.jsonl"
     try:
@@ -134,7 +134,7 @@ def save_sample(
     verified: bool = False,
     extra: dict | None = None,
 ) -> Path | None:
-    """Store one labeled sample in the vpngui captchasamples layout."""
+    """按 vpngui captchasamples 的目录结构保存一个已标注样本。"""
     image_path = Path(image_path)
     data = image_path.read_bytes()
     if not data:
@@ -195,7 +195,7 @@ def update_boxes(
     photo_start: int | None = None,
     points: list[list[int]] | None = None,
 ) -> dict | None:
-    """Update a saved click sample's boxes and optional click points in place."""
+    """原地更新已保存的点击样本的框以及可选的点击点。"""
     directory = provider_dir(samples_root, provider)
     path = directory / "index.jsonl"
     try:

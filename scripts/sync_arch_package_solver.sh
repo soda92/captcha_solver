@@ -1,6 +1,6 @@
 #!/bin/sh
-# Refresh the Arch package's VONE sidecar + ONNX model from the current
-# captcha_solver checkout. Run after retraining, then bump pkgrel and rebuild:
+# 从当前的 captcha_solver 检出目录刷新 Arch 包中的 VONE sidecar 和 ONNX 模型。
+# 重新训练后运行，然后递增 pkgrel 并重新构建：
 #
 #   scripts/sync_arch_package_solver.sh
 #   (cd ../vpn-gui/packaging/arch-wails && sed -i 's/^pkgrel=.*/pkgrel=N/' PKGBUILD)

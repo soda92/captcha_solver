@@ -17,14 +17,14 @@ def check_distribution():
     char_counts = Counter()
 
     for f in files:
-        # Filename format: label_suffix.ext or label.ext
-        # e.g. 8-5_1.jpeg -> 8-5
-        # e.g. 3+4.jpeg -> 3+4
+        # 文件名格式为：label_suffix.ext 或 label.ext
+        # 例如：8-5_1.jpeg -> 8-5
+        # 例如：3+4.jpeg -> 3+4
         label = f.stem.split("_")[0]
 
-        # We also need to consider that the math dataset appends ' =?' during training
-        # But here we just want to see the distribution of the "input" characters
-        # present in the filenames.
+        # 数学数据集在训练时还会在标签末尾追加 ' =?'，
+        # 这里也需要考虑这一点，但这里我们只想查看文件名中出现的
+        # “输入”字符分布。
 
         for char in label:
             char_counts[char] += 1
@@ -35,7 +35,7 @@ def check_distribution():
         print(f"'{char}': {count}")
     print("-" * 30)
 
-    # Plotting
+    # 绘图
     chars = sorted(char_counts.keys())
     counts = [char_counts[c] for c in chars]
 
@@ -46,7 +46,7 @@ def check_distribution():
     plt.title("Training Data Character Distribution")
     plt.grid(axis="y", linestyle="--", alpha=0.7)
 
-    # Add counts on top of bars
+    # 在柱子顶部添加计数
     for i, count in enumerate(counts):
         plt.text(i, count + 1, str(count), ha="center", va="bottom")
 

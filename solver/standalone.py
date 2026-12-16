@@ -10,7 +10,7 @@ VOCAB_TYPE = "alphanumeric"
 
 
 def decode_ctc(log_probs, idx_to_char, blank=0):
-    """Greedy CTC decode; confidence is the weakest emitted character."""
+    """贪心 CTC 解码；置信度取已输出字符中最弱的那个概率。"""
     scores = np.asarray(log_probs, dtype=np.float64)
     if scores.ndim == 3:
         scores = scores[:, 0, :]
@@ -31,36 +31,36 @@ def decode_ctc(log_probs, idx_to_char, blank=0):
 
 class ImgUtil:
     def __init__(self, img_size=(100, 32)):
-        self.img_size = img_size  # (W, H)
+        self.img_size = img_size  # (宽, 高)
 
     def preprocess(self, img_source):
         """
-        Standardize image: Grayscale -> Adaptive Threshold -> Resize (Preserving Aspect Ratio).
+        对图像做标准化处理：灰度化 -> 自适应阈值 -> 缩放（保持宽高比）。
         """
         img = Image.open(img_source).convert("L")
 
-        # Adaptive Thresholding
+        # 自适应阈值
         hist = img.histogram()
         bg_color = hist.index(max(hist))
         threshold = max(bg_color - 10, 50)
 
         img = img.point(lambda p: 255 if p > threshold else 0)
 
-        # Resize preserving aspect ratio
+        # 保持宽高比缩放
         target_w, target_h = self.img_size
         w, h = img.size
 
-        # Scale to fixed height
+        # 缩放到固定高度
         scale = target_h / h
         new_w = int(w * scale)
         new_h = target_h
 
         img = img.resize((new_w, new_h), Image.Resampling.NEAREST)
 
-        # Create canvas
-        new_img = Image.new("L", (target_w, target_h), 255)  # White background
+        # 创建画布
+        new_img = Image.new("L", (target_w, target_h), 255)  # 白色背景
 
-        # Paste (Center)
+        # 粘贴（居中）
         if new_w > target_w:
             img = img.resize((target_w, target_h), Image.Resampling.NEAREST)
             new_img.paste(img, (0, 0))
@@ -75,11 +75,11 @@ class ONNXSolver:
     def __init__(self, model_source="model.onnx"):
         self.util = ImgUtil()
 
-        # Use injected bytes if available
+        # 如果注入了模型字节，则优先使用
         if MODEL_BYTES is not None:
             model_source = MODEL_BYTES
 
-        # Select Vocabulary based on Injected Type
+        # 根据注入的类型选择词表
         if VOCAB_TYPE == "math":
             self.chars = sorted("012345678+-=?")
         else:
@@ -99,24 +99,24 @@ class ONNXSolver:
         if not self.ort_session:
             return "ERROR_MODEL_NOT_LOADED", 0.0
 
-        # Preprocess full image (100x32)
+        # 预处理完整图像（100x32）
         img = self.util.preprocess(img_source)
 
-        # Prepare input
+        # 准备输入
         img_np = np.array(img, dtype=np.float32)
         img_np /= 255.0
-        # (1, 1, 32, 100)
+        # 形状为 (1, 1, 32, 100)
         img_np = img_np.reshape(1, 1, 32, 100)
 
-        # Inference
+        # 推理
         outputs = self.ort_session.run(None, {self.input_name: img_np})
         result_str, confidence = decode_ctc(outputs[0], self.idx_to_char)
 
         if VOCAB_TYPE == "math":
             try:
-                # Clean expression
+                # 清理表达式
                 expr = result_str.replace("=", "").replace("?", "")
-                # Simple and safe eval (only allow 0-9, +, -)
+                # 简单且安全的 eval（只允许 0-9、+、-）
                 allowed = set("0123456789+-")
                 if all(c in allowed for c in expr):
                     return str(eval(expr)), confidence
@@ -132,7 +132,7 @@ class ONNXSolver:
 
 def solve(source):
     """
-    Top-level helper to solve captcha from path (str) or bytes.
+    顶层辅助函数：从路径（str）或字节数据求解验证码。
     """
     if isinstance(source, bytes):
         source = io.BytesIO(source)

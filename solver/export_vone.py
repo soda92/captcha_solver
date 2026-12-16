@@ -1,10 +1,10 @@
-"""Export a VONE checkpoint to ONNX plus a JSON metadata sidecar (no training).
+"""将 VONE 检查点导出为 ONNX，并附带 JSON 元数据 sidecar（不涉及训练）。
 
     uv run --no-dev python -m solver.export_vone \
         --checkpoint clickcaptcha/models/vone.pth --out dist/vone.onnx
 
-The sidecar (``vone.onnx.json``) records the alphabet, image size and arch so
-``vone_standalone.py`` can decode without PyTorch.
+sidecar（``vone.onnx.json``）记录字符表、图像尺寸和网络架构，使
+``vone_standalone.py`` 无需 PyTorch 也能解码。
 """
 
 from __future__ import annotations

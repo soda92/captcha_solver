@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""CI smoke test: the released model must keep solving a small image set.
+"""CI 冒烟测试：发布版模型必须能持续解出一个小型图片集。
 
-Fails when accuracy drops below MIN_ACCURACY or when a confidence score is out
-of range, catching preprocessing/decode regressions even though the model file
-itself lives in GitHub Releases rather than in git.
+当准确率低于 MIN_ACCURACY 或置信度分数超出范围时测试失败，
+从而即使在模型文件本身存放于 GitHub Releases 而非 git 仓库中时，
+也能捕获预处理/解码回归。
 """
 
 import sys

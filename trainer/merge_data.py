@@ -28,28 +28,28 @@ def merge_data():
         filename = src_path.name
         dst_path = os.path.join(DST_DIR, filename)
 
-        # Handle collisions
+        # 处理文件名冲突
         if os.path.exists(dst_path):
             base_full = filename
-            # Check if filename already has an extension
+            # 检查文件名是否已经带有扩展名
             base, ext = os.path.splitext(base_full)
 
-            # If the base already ends with _number, we might want to increment that
-            # But simpler logic: just append _counter
+            # 如果主文件名已经以 _数字 结尾，我们也许可以递增这个数字
+            # 但更简单的逻辑是：直接追加 _counter
 
             counter = 1
             while os.path.exists(dst_path):
-                # Try to preserve format like 8-5_1.jpeg -> 8-5_2.jpeg if possible?
-                # Or just 8-5_1_1.jpeg
+                # 如果可能，尝试保留 8-5_1.jpeg -> 8-5_2.jpeg 这样的格式？
+                # 或者直接生成 8-5_1_1.jpeg
 
-                # Check if it ends with _d
+                # 检查是否以 _数字 结尾
                 import re
 
                 match = re.search(r"_(\d+)$", base)
                 if match:
-                    # It has a number suffix, verify if we can increment it
-                    # But simpler and safer to just append new suffix to avoid logical complexity
-                    # creating 8-5_1_1.jpeg is fine
+                    # 它带有数字后缀，检查是否可以将其递增
+                    # 但更简单、更安全的做法是直接追加新后缀，避免逻辑过于复杂
+                    # 生成 8-5_1_1.jpeg 也没问题
                     new_filename = f"{base}_{counter}{ext}"
                 else:
                     new_filename = f"{base}_{counter}{ext}"

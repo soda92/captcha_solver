@@ -1,10 +1,8 @@
-"""Real-label data for evaluating a glyph embedder.
+"""用于评估字形嵌入器的真实标注数据。
 
-Uses the caption parser (three trailing glyphs) and the clicked points: for
-each image the three caption glyphs are anchors and the three patches around
-the clicked points are their scene matches. The matching task is deliberately
-small but honest — it measures whether the embedding can tell the three
-requested characters apart, without needing a glyph detector.
+使用字幕解析器（末尾三个字形）和点击点：对每张图像，三个字幕字形作为锚点，
+围绕点击点的三个图像块则作为它们在场景中的匹配项。该匹配任务刻意设计得规模
+虽小但真实——它衡量嵌入向量能否区分这三个目标字符，而无需字形检测器。
 """
 
 from __future__ import annotations
@@ -67,7 +65,7 @@ def load_real_samples(
     provider: str = "atrust",
     detector=None,
 ) -> list[dict]:
-    """Return [{'name', 'anchors': [32x32], 'scenes': [32x32]}] per usable image."""
+    """对每张可用图像返回 [{'name', 'anchors': [32x32], 'scenes': [32x32]}]。"""
     root = samples_root or default_samples()
     samples = []
     for entry in load_index(root, provider):
@@ -131,7 +129,7 @@ def load_real_samples(
 
 
 def pixel_baseline(sample: dict) -> tuple[float, float]:
-    """Raw-pixel cosine baseline for the same three-way task."""
+    """同一三向任务上的原始像素余弦基线。"""
     anchors = np.stack([a.reshape(-1) for a in sample["anchors"]])
     scenes = np.stack([s.reshape(-1) for s in sample["scenes"]])
     anchors = anchors / (np.linalg.norm(anchors, axis=1, keepdims=True) + 1e-8)
@@ -140,13 +138,12 @@ def pixel_baseline(sample: dict) -> tuple[float, float]:
 
 
 class RealPairs:
-    """Augmented triplets sampled from labeled images.
+    """从已标注图像中采样的增强三元组。
 
-    Anchor: caption glyph (slightly rotated/blurred).
-    Positive: the clicked scene patch for that glyph, shifted/scaled/contrasted
-    to simulate click-position and rendering variance.
-    Negative: another requested glyph from the same image, or a random scene
-    patch from another image.
+    锚点：字幕字形（略微旋转/模糊）。
+    正样本：该字形对应的被点击场景图像块，经过平移/缩放/对比度调整，
+    以模拟点击位置和渲染差异。
+    负样本：同一图像中的另一个目标字形，或另一张图像中的随机场景图像块。
     """
 
     def __init__(
@@ -192,7 +189,7 @@ class RealPairs:
             other = self.rng.choice(self.samples)
             candidates.append(other["scenes"][self.rng.randrange(3)])
         if self.backgrounds and self.rng.random() < self.background_prob:
-            # Teach the embedding that plain photo texture is not a glyph.
+            # 让嵌入模型学会普通照片纹理不是字形。
             negative_patch = self.rng.choice(self.backgrounds)
         else:
             negative_patch = self.rng.choice(candidates)

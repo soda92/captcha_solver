@@ -1,4 +1,4 @@
-"""Anonymous gateway fetching with pacing, session refresh and a daily cap."""
+"""带请求间隔控制、会话刷新和每日上限的匿名网关抓取。"""
 
 from __future__ import annotations
 
@@ -19,14 +19,14 @@ from .config import image_suffix, load_fetch_state, save_fetch_state
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
-# The gateway's anonymous sid expires after a couple of minutes; refresh well
-# before that and retry once if a request still comes back as "会话无效".
+# 网关的匿名 sid 会在几分钟后过期；提前刷新，并且如果请求仍返回
+# "会话无效"，则重试一次。
 SESSION_TTL = 60.0
 FAILURE_BACKOFF = 30.0
 
 
 class BaseFetcher:
-    """Shared pacing, daily cap and persistence; subclasses fetch bytes."""
+    """共用的请求间隔控制、每日上限和持久化逻辑；子类负责抓取字节数据。"""
 
     def __init__(
         self,
@@ -75,10 +75,10 @@ class BaseFetcher:
         raise NotImplementedError
 
     def _on_fetch_failure(self) -> None:
-        """Hook for subclasses; called before the error is re-raised."""
+        """供子类重写的钩子；在重新抛出异常之前调用。"""
 
     def _metadata(self) -> dict:
-        """Extra index fields for the fetched image (e.g. a bound cgid)."""
+        """抓取图像的额外索引字段（例如绑定的 cgid）。"""
         return {}
 
     def fetch(self) -> Path | None:
@@ -135,7 +135,7 @@ class BaseFetcher:
 
 
 class AtrustFetcher(BaseFetcher):
-    """aTrust graph/check CAPTCHA via the anonymous authConfig + checkCode."""
+    """通过匿名 authConfig + checkCode 接口抓取 aTrust 图形/校验验证码。"""
 
     def _open_session(self) -> None:
         session = self._session_factory()
@@ -194,7 +194,7 @@ class AtrustFetcher(BaseFetcher):
 
 
 class LegacyTLSAdapter(requests.adapters.HTTPAdapter):
-    """VONE gateways still negotiate TLS 1.0 with weak ciphers."""
+    """VONE 网关仍使用弱加密套件协商 TLS 1.0。"""
 
     def init_poolmanager(self, connections, maxsize, block=False, **kwargs):
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
@@ -214,19 +214,19 @@ class LegacyTLSAdapter(requests.adapters.HTTPAdapter):
 
 
 class VoneFetcher(BaseFetcher):
-    """TopSec VONE text CAPTCHA: anonymous /vone/login/gid, 200x60 PNG."""
+    """TopSec VONE 文本验证码：匿名访问 /vone/login/gid，返回 200x60 PNG。"""
 
     def _open_session(self) -> None:
         session = self._session_factory()
-        session.trust_env = False  # the legacy gateway is reachable directly
+        session.trust_env = False  # 旧版网关可直连访问
         session.mount("https://", LegacyTLSAdapter())
         session.headers["User-Agent"] = "vpngui-captcha-labeler/1.0"
         self._session = session
         self._session_at = time.time()
 
     def _on_fetch_failure(self) -> None:
-        # A dropped connection usually means the gateway is throttling or the
-        # TLS session went stale; start fresh next time.
+        # 连接中断通常意味着网关正在限流，或者 TLS 会话已经失效；
+        # 下次重新建立新会话。
         self._session = None
 
     def _fetch_image(self) -> bytes:
@@ -262,7 +262,7 @@ class VoneFetcher(BaseFetcher):
             ret = int(match.group(1)) if match else 0
             message = re.search(r'ErrMsg\s*[:=]\s*"([^"]*)"', text)
             return ret, message.group(1) if message else ""
-        # (unreachable)
+        # （不可达）
 
     def _session_with_cgid(self, cgid: str):
         session = self._session_factory()
@@ -274,13 +274,11 @@ class VoneFetcher(BaseFetcher):
         return session
 
     def verify_code(self, code: str, cgid: str | None = None) -> dict:
-        """Check a CAPTCHA answer against the live gateway.
+        """向真实网关校验验证码答案。
 
-        Uses a throwaway account: the gateway validates the CAPTCHA before the
-        credentials, so a *captcha* error (Ret=-40018 / 验证码输入错误) means the
-        answer is wrong, while any other authentication error means the answer
-        was accepted. Only valid for the most recently fetched image, because
-        the session's cgid is bound to it.
+        使用一次性账号：网关会先校验验证码再校验凭据，因此 *captcha* 错误
+        （Ret=-40018 / 验证码输入错误）表示答案错误，而其他任何认证错误都表示
+        答案被接受。该结果仅对最近抓取的图像有效，因为会话的 cgid 与它绑定。
         """
         session = self._session_with_cgid(cgid) if cgid else self._session
         if session is None:
@@ -308,7 +306,7 @@ class VoneFetcher(BaseFetcher):
         }
 
 
-#: Backwards-compatible name used by the aTrust tests/embedders.
+#: 向后兼容的名称，供 aTrust 测试/嵌入器使用。
 Fetcher = AtrustFetcher
 
 

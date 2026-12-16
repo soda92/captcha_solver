@@ -1,16 +1,14 @@
-"""Auto box proposals, validation, backfill and export for aTrust click labels.
+"""aTrust 点击标注的自动框提议、校验、回填和导出。
 
-The existing click label stores three target *points*.  YOLO and matching
-models also need boxes:
+现有的点击标签只保存三个目标*点*。YOLO 和匹配模型还需要框：
 
-- prompt (source) glyph boxes from ``caption_templates``;
-- target (clicked scene glyph) boxes from the click point + template match
-  scale/angle;
-- distractor (scene glyph) candidates from the heatmap detector.
+- 提示（源）字形框：来自 ``caption_templates``；
+- 目标（被点击的场景字形）框：由点击点 + 模板匹配的缩放/角度得到；
+- 干扰项（场景字形）候选框：来自热力图检测器。
 
-``propose_boxes`` produces those for one image; ``normalize_boxes`` validates
-what the labeler sends; ``backfill_boxes`` fills old samples and ``export_boxes``
-writes YOLO labels + source/target crops.
+``propose_boxes`` 为单张图像生成这些框；``normalize_boxes`` 校验标注器发送的
+数据；``backfill_boxes`` 为旧样本回填框；``export_boxes`` 写出 YOLO 标签以及
+源/目标裁剪图。
 """
 
 from __future__ import annotations
@@ -40,7 +38,7 @@ def _clamp_box(box, width: int, height: int) -> list[int]:
 
 
 def normalize_boxes(boxes, width: int, height: int) -> list[dict]:
-    """Validate UI/backfill box annotations; returns a clean list."""
+    """校验界面/回填的框标注；返回清理后的列表。"""
     result: list[dict] = []
     seen: set[tuple] = set()
     for item in (boxes or [])[:64]:
@@ -183,7 +181,7 @@ def _load_proposal_detector():
             try:
                 _DETECTOR_CACHE.clear()
                 _DETECTOR_CACHE[key] = load_detector(path)
-            except Exception as exc:  # noqa: BLE001 - bad checkpoint
+            except Exception as exc:  # noqa: BLE001 - 损坏的检查点
                 logger.debug("could not load %s: %s", path, exc)
                 continue
         return _DETECTOR_CACHE.get(key)
@@ -194,7 +192,7 @@ _YOLO_CACHE: dict[str, object] = {}
 
 
 def _load_proposal_yolo():
-    """Load the trained YOLO glyph detector if one is available."""
+    """如果已有训练好的 YOLO 字形检测器，则加载它。"""
     try:
         from ultralytics import YOLO
     except ImportError:
@@ -209,7 +207,7 @@ def _load_proposal_yolo():
             try:
                 _YOLO_CACHE.clear()
                 _YOLO_CACHE[key] = YOLO(str(path))
-            except Exception as exc:  # noqa: BLE001 - bad checkpoint
+            except Exception as exc:  # noqa: BLE001 - 损坏的检查点
                 logger.debug("could not load YOLO %s: %s", path, exc)
                 continue
         return _YOLO_CACHE.get(key)
@@ -219,7 +217,7 @@ def _load_proposal_yolo():
 def _detect_yolo_boxes(
     model, scene_bgr, *, conf: float = 0.15, imgsz: int = 416
 ) -> list[tuple[float, float, float, float, float]]:
-    """Run YOLO on the scene crop and return boxes sorted by confidence."""
+    """在场景裁剪图上运行 YOLO，并按置信度排序返回框。"""
     if scene_bgr.size == 0:
         return []
     result = model.predict(
@@ -263,8 +261,8 @@ def _nearest_yolo_box(
         if index in used:
             continue
         distance = _point_box_distance(point[0], point[1], box)
-        # Boxes are confidence-sorted, so a strict improvement keeps the
-        # highest-confidence containing box when distances tie at zero.
+        # 框已按置信度排序，因此当距离同样为零时，严格改进会保留
+        # 置信度最高的包含框。
         if distance < best_distance:
             best_distance = distance
             best_index = index
@@ -276,7 +274,7 @@ def propose_boxes(
     points: list[list[int]] | None = None,
     include_distractors: bool = True,
 ) -> dict:
-    """Propose prompt/target/distractor boxes for one click image."""
+    """为单张点击图像提议提示框/目标框/干扰框。"""
     try:
         import cv2
         import numpy as np
@@ -312,7 +310,7 @@ def propose_boxes(
         yolo_model = _load_proposal_yolo()
         if yolo_model is not None:
             yolo_boxes = _detect_yolo_boxes(yolo_model, image[:start])
-    except Exception as exc:  # noqa: BLE001 - proposals are best-effort
+    except Exception as exc:  # noqa: BLE001 - 框提议为尽力而为
         logger.debug("YOLO proposals failed: %s", exc)
     used_yolo: set[int] = set()
     target_sizes: list[tuple[float, float]] = []
@@ -430,7 +428,7 @@ def propose_boxes(
                             "source": "detector",
                         }
                     )
-        except Exception as exc:  # noqa: BLE001 - proposals are best-effort
+        except Exception as exc:  # noqa: BLE001 - 框提议为尽力而为
             logger.debug("distractor proposals failed: %s", exc)
     return proposal
 
@@ -445,7 +443,7 @@ def backfill_boxes(
     limit: int | None = None,
     verbose: bool = True,
 ) -> dict:
-    """Add auto boxes to existing click samples (keeps points/labels)."""
+    """为已有的点击样本添加自动框（保留点和标签）。"""
     directory = provider_dir(sample_root, provider)
     index_path = directory / "index.jsonl"
     try:
@@ -489,7 +487,7 @@ def backfill_boxes(
             proposal = propose_boxes(
                 image, entry.get("points"), include_distractors=include_distractors
             )
-        except Exception as exc:  # noqa: BLE001 - skip unreadable/unsupported
+        except Exception as exc:  # noqa: BLE001 - 跳过不可读/不支持的样本
             counts["failed"] += 1
             if verbose:
                 print(f"skip {entry.get('label')}: {exc}")
@@ -564,10 +562,10 @@ def export_boxes(
     padding: int = 2,
     reviewed_only: bool = False,
 ) -> dict:
-    """Export YOLO scene boxes + prompt/target crops + pairs.jsonl.
+    """导出 YOLO 场景框 + 提示/目标裁剪图 + pairs.jsonl。
 
-    With ``reviewed_only=True`` only samples whose stored boxes are all marked
-    reviewed are exported, for clean-data ablations and final training.
+    设置 ``reviewed_only=True`` 时，只导出其存储的所有框都已标记为已审核的样本，
+    用于干净数据消融实验和最终训练。
     """
     from PIL import Image
 

@@ -3,19 +3,19 @@ from solver.ml_solver import CRNN, MLSolver
 
 
 def export():
-    # 1. Load Model
+    # 1. 加载模型
     model_path = "model_math.pth"
-    solver = MLSolver(model_path, vocab_type="math")  # Helper to get class count
+    solver = MLSolver(model_path, vocab_type="math")  # 用于获取类别数量的辅助对象
     num_classes = len(solver.classes)
     model = CRNN(num_classes)
     model.load_state_dict(torch.load(model_path, map_location="cpu"))
     model.eval()
 
-    # 2. Create Dummy Input
-    # Input shape: (Batch=1, Channel=1, Height=32, Width=100)
+    # 2. 创建虚拟输入
+    # 输入形状：(Batch=1, Channel=1, Height=32, Width=100)
     dummy_input = torch.randn(1, 1, 32, 100)
 
-    # 3. Export
+    # 3. 导出
     output_path = "model_math.onnx"
     torch.onnx.export(
         model,

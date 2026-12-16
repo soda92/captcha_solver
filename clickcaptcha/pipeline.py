@@ -1,14 +1,13 @@
-"""End-to-end aTrust evaluation: YOLO glyph detector + template matching.
+"""端到端 aTrust 评估：YOLO 字形检测器 + 模板匹配。
 
-The YOLO detector proposes scene glyph boxes; each prompt glyph from the
-corrected caption strip is matched against the local scene around every
-candidate box with the existing rotation/scale template matcher, and the best
-one-to-one assignment (in prompt order) gives the predicted click centers.
+YOLO 检测器给出场景中的字形候选框；校正后的字幕条中每个提示字形都会用现有
+的旋转/缩放模板匹配器，与每个候选框周围的局部场景进行匹配，再按提示顺序取
+最优的一一对应关系，得到预测的点击中心。
 
     python -m clickcaptcha.pipeline --evaluate --provider atrust --split val
 
-This evaluates the whole pipeline, not just detector mAP: candidate recall,
-matching point accuracy, exact click accuracy and localization error.
+这里评估的是整条流水线，而不仅仅是检测器 mAP：候选召回率、匹配点准确率、
+精确点击准确率和定位误差。
 """
 
 from __future__ import annotations
@@ -43,7 +42,7 @@ def default_model_path() -> Path:
 def load_yolo(path: Path | str):
     try:
         from ultralytics import YOLO
-    except ImportError as exc:  # pragma: no cover - optional dependency
+    except ImportError as exc:  # pragma: no cover - 可选依赖
         raise RuntimeError(
             "ultralytics not installed; install it or use the existing model"
         ) from exc
@@ -62,7 +61,7 @@ def detect_boxes(
     device: str = "cpu",
     max_candidates: int = 14,
 ) -> list[tuple[float, float, float, float, float]]:
-    """Run YOLO on the scene crop; return [(x1, y1, x2, y2, confidence)]."""
+    """在场景裁剪图上运行 YOLO；返回 [(x1, y1, x2, y2, confidence)]。"""
     if scene_bgr.size == 0:
         return []
     result = model.predict(
@@ -127,7 +126,7 @@ def match_candidates(
     glyph_boxes: list[list[int]],
     candidate_boxes: list[tuple[float, float, float, float, float]],
 ) -> dict:
-    """Match prompt glyphs to YOLO candidates and return predicted centers."""
+    """将提示字形与 YOLO 候选框匹配，并返回预测的中心点。"""
     if len(glyph_boxes) != 3:
         raise ValueError(f"expected 3 caption glyphs, got {len(glyph_boxes)}")
     if len(candidate_boxes) < 3:
@@ -270,7 +269,7 @@ def evaluate_pipeline(
                 imgsz=imgsz,
                 device=device,
             )
-        except Exception:  # noqa: BLE001 - inference boundary
+        except Exception:  # noqa: BLE001 - 推理边界
             failures += 1
             continue
         candidate_counts.append(len(boxes))
@@ -284,7 +283,7 @@ def evaluate_pipeline(
                 detector_hits += 1
         try:
             result = match_candidates(gray, start, caption, glyph_boxes, boxes)
-        except Exception:  # noqa: BLE001 - caption/matcher failure
+        except Exception:  # noqa: BLE001 - 字幕/匹配器失败
             failures += 1
             continue
         predicted = result["coordinates"]

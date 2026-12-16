@@ -8,7 +8,7 @@
       const value = Number(localStorage.getItem("captcha.trainer.steps"));
       if (Number.isFinite(value) && value > 0) return value;
     } catch (_) {
-      /* storage unavailable */
+      /* 存储不可用 */
     }
     return 800;
   }
@@ -62,7 +62,7 @@
     try {
       metrics = await api("/api/train/metrics");
     } catch (_) {
-      /* no metrics yet */
+      /* 暂无指标 */
     }
   }
 
@@ -72,7 +72,7 @@
     try {
       localStorage.setItem("captcha.trainer.steps", String(steps));
     } catch (_) {
-      /* storage unavailable */
+      /* 存储不可用 */
     }
     try {
       await api("/api/train", {

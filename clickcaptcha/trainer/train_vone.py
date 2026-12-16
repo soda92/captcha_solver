@@ -1,13 +1,13 @@
-"""Train a CRNN solver for TopSec VONE text CAPTCHAs.
+"""为 TopSec VONE 文本验证码训练 CRNN 求解器。
 
-Samples come from the vpngui sample store (``captcha-samples/vone``, kind
-``text``) or any directory laid out the same way. PHIS/EasyConnect captures are
-deliberately not mixed in: their alphabet and font differ.
+样本来自 vpngui 样本库（``captcha-samples/vone``，类型为 ``text``），或任何采用
+相同目录结构的目录。PHIS/EasyConnect 的抓取样本被有意排除在外：它们的字符集
+和字体不同。
 
     uv run --no-dev python -m clickcaptcha.trainer.train_vone --epochs 60
 
-The alphabet defaults to digits + ASCII letters (case-sensitive); override with
-``--charset``. Labels containing other characters are skipped.
+字符集默认为数字 + ASCII 字母（区分大小写）；可用 ``--charset`` 覆盖。
+包含其他字符的标签会被跳过。
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ def decode(indices, idx_to_char) -> str:
     previous = 0
     for index in indices:
         index = int(index)
-        # Greedy CTC decode: drop blanks (0) and collapse consecutive repeats.
+        # 贪婪 CTC 解码：去掉空白符（0）并合并连续重复字符。
         if index != 0 and index != previous:
             output.append(idx_to_char[index])
         previous = index
@@ -53,7 +53,7 @@ def decode(indices, idx_to_char) -> str:
 
 
 class VoneDataset(Dataset):
-    """Preprocess VONE images once and convert labels into class indices."""
+    """一次性预处理 VONE 图像，并将标签转换为类别索引。"""
 
     def __init__(
         self,
@@ -92,7 +92,7 @@ class VoneDataset(Dataset):
                 if augment:
                     image = self._augment(image)
                 array = np.asarray(image, dtype=np.float32) / 255.0
-            except Exception:  # noqa: BLE001 - unreadable sample
+            except Exception:  # noqa: BLE001 - 无法读取的样本
                 skipped += 1
                 continue
             self.items.append((torch.from_numpy(array)[None, :, :], target))
@@ -118,7 +118,7 @@ class VoneDataset(Dataset):
 
 
 def collate(batch):
-    """Stack images and flatten variable-length CTC targets."""
+    """堆叠图像并展平变长的 CTC 目标序列。"""
     images = torch.stack([item[0] for item in batch])
     targets = [torch.tensor(item[1], dtype=torch.long) for item in batch]
     lengths = torch.tensor([len(t) for t in targets], dtype=torch.long)

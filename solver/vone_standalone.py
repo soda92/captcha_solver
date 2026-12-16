@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Read a VONE CAPTCHA PNG on stdin and print the 4-character answer.
+"""从标准输入读取 VONE 验证码 PNG，并打印 4 个字符的答案。
 
-No PyTorch: it runs the ONNX model with onnxruntime. The metadata sidecar
-(``<model>.json``) supplies the alphabet and image size.
+无需 PyTorch：使用 onnxruntime 运行 ONNX 模型。元数据 sidecar
+（``<model>.json``）提供字符表和图像尺寸。
 
     python vone_standalone.py < captcha.png
     python vone_standalone.py --json < captcha.png   # {"text","confidence"}
 
-Model lookup: --model, else ``vone.onnx`` next to this script/executable. The
-metadata defaults to ``<model>.json``. Installed with
-``pip install onnxruntime numpy pillow`` (no torch needed).
+模型查找顺序：优先使用 --model，否则使用本脚本/可执行文件旁边的
+``vone.onnx``。元数据默认为 ``<model>.json``。安装依赖：
+``pip install onnxruntime numpy pillow``（不需要 torch）。
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from PIL import Image
 
 
 def preprocess(image: Image.Image, width: int, height: int) -> np.ndarray:
-    """Grayscale -> background threshold -> resize to height -> centre pad."""
+    """灰度化 -> 背景阈值分割 -> 缩放到目标高度 -> 居中补边。"""
     gray = image.convert("L")
     histogram = gray.histogram()
     background = histogram.index(max(histogram))
@@ -44,13 +44,12 @@ def preprocess(image: Image.Image, width: int, height: int) -> np.ndarray:
 
 
 def ctc_prefix_beam_decode(log_probs, blank=0, beam=16, max_len=None, top_k=1):
-    """CTC prefix beam search with an optional hard output-length cap.
+    """带可选硬性输出长度上限的 CTC 前缀集束搜索。
 
-    ``log_probs`` is a (time, classes) array of log probabilities. Returns
-    ``(prefix_indices, log_probability)``. The beam is grouped by prefix length,
-    so candidates of every length survive pruning and ``max_len`` can force a
-    fixed-length answer even when the greedy decode drops characters (the main
-    VONE failure mode).
+    ``log_probs`` 是形状为 (时间步, 类别数) 的对数概率数组。返回
+    ``(prefix_indices, log_probability)``。集束按前缀长度分组，因此各种长度
+    的候选都能在剪枝后保留，而 ``max_len`` 可以强制得到固定长度的答案，
+    即使贪心解码漏掉字符（这是 VONE 的主要失败模式）。
     """
     import numpy as np
 
@@ -168,7 +167,7 @@ def main(argv=None) -> int:
         return 2
     try:
         image = Image.open(io.BytesIO(data))
-    except Exception as exc:  # noqa: BLE001 - bad input
+    except Exception as exc:  # noqa: BLE001 - 输入有误
         print(f"vone-solve: cannot read image: {exc}", file=sys.stderr)
         return 2
 
