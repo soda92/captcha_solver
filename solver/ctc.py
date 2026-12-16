@@ -64,10 +64,7 @@ def ctc_prefix_beam_decode(log_probs, blank=0, beam=16, max_len=None, top_k=1):
     if not beams:
         return [], float(neg_inf) if top_k > 1 else ((), float(neg_inf))
     ranked = sorted(
-        (
-            (float(np.logaddexp(pb, pnb)), prefix)
-            for prefix, (pb, pnb) in beams.items()
-        ),
+        ((float(np.logaddexp(pb, pnb)), prefix) for prefix, (pb, pnb) in beams.items()),
         key=lambda item: item[0],
         reverse=True,
     )

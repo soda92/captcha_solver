@@ -369,7 +369,9 @@ def propose_boxes(
             box = _clamp_box([x1, y1, x2, y2], width, height)
             if any(_iou(box, target) > 0.25 for target in target_boxes):
                 continue
-            if any(_iou(box, existing["box"]) > 0.6 for existing in proposal["glyph_boxes"]):
+            if any(
+                _iou(box, existing["box"]) > 0.6 for existing in proposal["glyph_boxes"]
+            ):
                 continue
             proposal["glyph_boxes"].append(
                 {

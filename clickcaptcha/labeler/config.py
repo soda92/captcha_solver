@@ -36,9 +36,7 @@ def inbox_images(inbox: Path) -> list[Path]:
     if not inbox.is_dir():
         return []
     images = [
-        p
-        for p in inbox.iterdir()
-        if p.is_file() and p.suffix.lower() in IMAGE_SUFFIXES
+        p for p in inbox.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_SUFFIXES
     ]
     return sorted(images)
 
@@ -61,8 +59,7 @@ def fetch_records(inbox: Path) -> dict[str, dict]:
 
 def gateway_index(inbox: Path) -> dict[str, str]:
     return {
-        name: record.get("gateway", "")
-        for name, record in fetch_records(inbox).items()
+        name: record.get("gateway", "") for name, record in fetch_records(inbox).items()
     }
 
 
@@ -108,5 +105,3 @@ def image_suffix(data: bytes) -> str | None:
     if data[:8] == b"\x89PNG\r\n\x1a\n":
         return "png"
     return None
-
-

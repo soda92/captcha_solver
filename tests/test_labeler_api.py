@@ -98,9 +98,15 @@ class LabelerAPITest(unittest.TestCase):
                 "details": [{"score": 0.55}],
             }
 
-        with patch("clickcaptcha.labeler.evaluation._load_solver", return_value=fake_solve):
-            first = self.client.post("/api/labeled/predict", json={"sha": sha}).get_json()
-            second = self.client.post("/api/labeled/predict", json={"sha": sha}).get_json()
+        with patch(
+            "clickcaptcha.labeler.evaluation._load_solver", return_value=fake_solve
+        ):
+            first = self.client.post(
+                "/api/labeled/predict", json={"sha": sha}
+            ).get_json()
+            second = self.client.post(
+                "/api/labeled/predict", json={"sha": sha}
+            ).get_json()
 
         self.assertEqual(first["coordinates"], [[12, 22], [80, 80]])
         self.assertEqual(first["errors"], [2.8, 64.0])
@@ -226,9 +232,7 @@ class LabelerAPITest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         corrected = load_index(self.samples, "atrust")[0]
         self.assertEqual(corrected["label"], "ZZZZ")
-        self.assertTrue(
-            (self.samples / "atrust" / f"ZZZZ_{sha[:12]}.png").is_file()
-        )
+        self.assertTrue((self.samples / "atrust" / f"ZZZZ_{sha[:12]}.png").is_file())
 
         verified_image = self.inbox / "two.jpg"
         Image.new("RGB", (100, 30), "white").save(verified_image, format="JPEG")
@@ -267,9 +271,7 @@ class LabelerAPITest(unittest.TestCase):
             "distance": 1,
             "characters": 4,
         }
-        with patch(
-            "clickcaptcha.labeler.web.predict_text_sample", return_value=fake
-        ):
+        with patch("clickcaptcha.labeler.web.predict_text_sample", return_value=fake):
             data = self.client.post(
                 "/api/labeled/predict", json={"sha": sha}
             ).get_json()
@@ -473,7 +475,9 @@ class LabelerAPITest(unittest.TestCase):
             [item["provider"] for item in state["providers"]], ["atrust", "vone"]
         )
         self.assertEqual(state["provider"], "atrust")
-        self.assertEqual(client.get("/api/state?provider=vone").get_json()["mode"], "text")
+        self.assertEqual(
+            client.get("/api/state?provider=vone").get_json()["mode"], "text"
+        )
 
         self.assertEqual(
             client.get("/api/next?provider=vone").get_json()["name"], "v.png"

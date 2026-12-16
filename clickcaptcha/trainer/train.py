@@ -83,7 +83,9 @@ def main(argv=None) -> int:
     parser.add_argument("--provider", default="atrust")
     parser.add_argument("--out", type=Path, default=default_model_path())
     parser.add_argument("--init", type=Path, help="start from a checkpoint")
-    parser.add_argument("--real-steps", type=int, default=0, help="fine-tune steps on real pairs")
+    parser.add_argument(
+        "--real-steps", type=int, default=0, help="fine-tune steps on real pairs"
+    )
     parser.add_argument("--real-lr", type=float, default=2e-4)
     parser.add_argument("--val-fraction", type=float, default=0.2)
     parser.add_argument("--eval-every", type=int, default=100)
@@ -152,7 +154,9 @@ def main(argv=None) -> int:
     real_metrics = {}
     if args.real_steps > 0:
         detector = None
-        detector_path = Path(__file__).resolve().parent.parent / "models" / "detector_ft.pt"
+        detector_path = (
+            Path(__file__).resolve().parent.parent / "models" / "detector_ft.pt"
+        )
         if detector_path.is_file():
             try:
                 from clickcaptcha.detect import load_detector
@@ -195,13 +199,19 @@ def main(argv=None) -> int:
                     np.stack([item[2][None, :, :] for item in batch])
                 ).float()
                 loss = triplet_loss(
-                    model(anchors), model(positives), model(negatives), margin=args.margin
+                    model(anchors),
+                    model(positives),
+                    model(negatives),
+                    margin=args.margin,
                 )
                 fine_optimizer.zero_grad()
                 loss.backward()
                 fine_optimizer.step()
                 if step % 25 == 0 or step == args.real_steps:
-                    print(f"real step {step}/{args.real_steps} loss {float(loss):.4f}", flush=True)
+                    print(
+                        f"real step {step}/{args.real_steps} loss {float(loss):.4f}",
+                        flush=True,
+                    )
                 if step % args.eval_every == 0 or step == args.real_steps:
                     current = evaluate(model, validation)
                     if current["model_point_accuracy"] > best_accuracy:

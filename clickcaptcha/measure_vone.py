@@ -71,7 +71,9 @@ def main(argv=None) -> int:
     results: list[dict] = []
     errors = 0
     saved_count = 0
-    model_path = Path(__file__).resolve().parents[1] / "clickcaptcha" / "models" / "vone.pth"
+    model_path = (
+        Path(__file__).resolve().parents[1] / "clickcaptcha" / "models" / "vone.pth"
+    )
     try:
         stat = model_path.stat()
         model_tag = f"{stat.st_mtime}:{stat.st_size}"
@@ -107,7 +109,10 @@ def main(argv=None) -> int:
             prediction = predict_text_sample(path, "")
             code = str(prediction.get("text") or "")
             if not code:
-                print(f"{index}: empty model answer; skipping (no login attempt)", flush=True)
+                print(
+                    f"{index}: empty model answer; skipping (no login attempt)",
+                    flush=True,
+                )
                 time.sleep(args.interval)
                 continue
             cgid = fetch_records(inbox).get(path.name, {}).get("cgid")

@@ -51,9 +51,7 @@ class DecodeCTCTest(unittest.TestCase):
         self.assertEqual(confidence, 0.0)
 
     def test_batch_dimension_is_ignored(self):
-        text, _ = decode_ctc(
-            log_probs([[0.05, 0.90, 0.05]]), IDX_TO_CHAR
-        )
+        text, _ = decode_ctc(log_probs([[0.05, 0.90, 0.05]]), IDX_TO_CHAR)
         self.assertEqual(text, "A")
 
     def test_confidence_is_the_weakest_character(self):

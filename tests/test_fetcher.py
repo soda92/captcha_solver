@@ -117,7 +117,7 @@ class FakeVoneSession:
 
     def post(self, url, **_kwargs):
         if url.endswith("/vone/login/auth_param"):
-            return FakeResponse(b"gid:\"on\"")
+            return FakeResponse(b'gid:"on"')
         return FakeResponse(self.login_response)
 
 

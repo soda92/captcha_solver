@@ -98,7 +98,9 @@ def _group(parts: list[list[int]]) -> list[list[int]]:
     return parts
 
 
-def caption_templates(gray: np.ndarray, start: int) -> tuple[np.ndarray, list[list[int]]]:
+def caption_templates(
+    gray: np.ndarray, start: int
+) -> tuple[np.ndarray, list[list[int]]]:
     """Return the caption area and the requested glyph boxes, left to right.
 
     The caption reads "Click in order \"A\" \"B\" \"C\"" (or the Chinese
@@ -191,9 +193,7 @@ def solve_image(source) -> dict:
     if not glyphs:
         raise ValueError("no quoted characters in the caption")
 
-    scene = cv2.GaussianBlur(
-        gray[:start].astype(np.float32), (3, 3), 0
-    )
+    scene = cv2.GaussianBlur(gray[:start].astype(np.float32), (3, 3), 0)
     coordinates = []
     scores = []
     details = []
@@ -216,7 +216,9 @@ def solve_image(source) -> dict:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("image", nargs="?", default="-", help="image path or - for stdin")
+    parser.add_argument(
+        "image", nargs="?", default="-", help="image path or - for stdin"
+    )
     parser.add_argument(
         "--min-confidence",
         type=float,
@@ -224,9 +226,7 @@ def main(argv=None) -> int:
         help="exit non-zero when the weakest match score is below this value "
         "(default: clickcaptcha/calibration.json, else 0)",
     )
-    parser.add_argument(
-        "--pretty", action="store_true", help="indent the JSON output"
-    )
+    parser.add_argument("--pretty", action="store_true", help="indent the JSON output")
     args = parser.parse_args(argv)
 
     threshold = args.min_confidence
@@ -244,8 +244,7 @@ def main(argv=None) -> int:
 
     if payload["confidence"] < threshold:
         print(
-            f"click solver: confidence {payload['confidence']:.3f} < "
-            f"{threshold:.3f}",
+            f"click solver: confidence {payload['confidence']:.3f} < {threshold:.3f}",
             file=sys.stderr,
         )
         return 1

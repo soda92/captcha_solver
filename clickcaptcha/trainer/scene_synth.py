@@ -87,8 +87,7 @@ class SceneSynth:
                 y = self.rng.randint(0, HEIGHT - gh)
                 cx, cy = x + gw // 2, y + gh // 2
                 if all(
-                    abs(cx - ox) > 22 or abs(cy - oy) > 22
-                    for ox, oy, _ in occupied
+                    abs(cx - ox) > 22 or abs(cy - oy) > 22 for ox, oy, _ in occupied
                 ):
                     region = canvas[y : y + gh, x : x + gw]
                     canvas[y : y + gh, x : x + gw] = region * (1 - mask) + 255.0 * mask

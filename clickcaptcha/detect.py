@@ -37,7 +37,9 @@ def detect_glyphs(
     tensor = torch.from_numpy(resized.astype(np.float32) / 255.0)[None, None, :, :]
     with torch.no_grad():
         heatmap = model(tensor)[0, 0].numpy()
-    heatmap = cv2.resize(heatmap, (photo.shape[1], photo.shape[0]), interpolation=cv2.INTER_LINEAR)
+    heatmap = cv2.resize(
+        heatmap, (photo.shape[1], photo.shape[0]), interpolation=cv2.INTER_LINEAR
+    )
 
     local_max = cv2.dilate(heatmap, np.ones((2 * min_distance // 2 + 1,) * 2, np.uint8))
     peaks = (heatmap >= local_max - 1e-6) & (heatmap >= threshold)
@@ -48,7 +50,9 @@ def detect_glyphs(
     )
     selected: list[tuple[int, int, float]] = []
     for x, y, score in candidates:
-        if all((x - sx) ** 2 + (y - sy) ** 2 > min_distance**2 for sx, sy, _ in selected):
+        if all(
+            (x - sx) ** 2 + (y - sy) ** 2 > min_distance**2 for sx, sy, _ in selected
+        ):
             selected.append((x, y, score))
         if len(selected) >= max_peaks:
             break

@@ -59,7 +59,9 @@ class LabelerContext:
     paused: bool = False
 
 
-def stats(samples_root: Path, provider: str, inbox: Path, fetcher, prefetch: int) -> dict:
+def stats(
+    samples_root: Path, provider: str, inbox: Path, fetcher, prefetch: int
+) -> dict:
     entries = load_index(samples_root, provider)
     default_kind = "text" if provider == "vone" else "click"
 
@@ -162,8 +164,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
             "pattern": "click" if context.mode == "click" else "text",
             "remaining": len(inbox_images(context.inbox)),
             "verify": bool(
-                context.fetcher is not None
-                and hasattr(context.fetcher, "verify_code")
+                context.fetcher is not None and hasattr(context.fetcher, "verify_code")
             ),
             "paused": context.paused,
         }
@@ -217,9 +218,8 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                         for b in boxes
                         if b.get("role") == "prompt"
                     }
-                    if (
-                        len(have_targets) < len(points)
-                        or len(have_prompts) < len(points)
+                    if len(have_targets) < len(points) or len(have_prompts) < len(
+                        points
                     ):
                         try:
                             proposal = propose_boxes(image_path, points)
@@ -234,15 +234,11 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                                     and item["target_order"] not in have_targets
                                 ):
                                     boxes.append(item)
-                            boxes = normalize_boxes(
-                                boxes, image_width, image_height
-                            )
+                            boxes = normalize_boxes(boxes, image_width, image_height)
                         except Exception:  # noqa: BLE001 - optional
                             pass
                     extra["boxes"] = boxes
-                    extra["boxes_source"] = str(
-                        payload.get("boxes_source") or "review"
-                    )
+                    extra["boxes_source"] = str(payload.get("boxes_source") or "review")
                     try:
                         parsed_photo_start = int(payload.get("photo_start") or 0)
                     except (TypeError, ValueError):
@@ -262,9 +258,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                         if boxes:
                             extra["boxes"] = boxes
                             extra["boxes_source"] = "auto"
-                            extra["photo_start"] = int(
-                                proposal.get("photo_start") or 0
-                            )
+                            extra["photo_start"] = int(proposal.get("photo_start") or 0)
                     except Exception:  # noqa: BLE001 - proposals are optional
                         pass
                 if prompt_chars:
@@ -290,8 +284,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                     if not cgid and getattr(fetcher, "last_image", "") != name:
                         return fail(
                             409,
-                            "this image predates verification support; "
-                            "fetch it again",
+                            "this image predates verification support; fetch it again",
                         )
                     result = fetcher.verify_code(code, cgid or None)
                     if not result["accepted"]:
@@ -308,9 +301,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                         extra = {
                             "suggestion": predicted["text"],
                             "suggestion_exact": bool(predicted.get("exact")),
-                            "suggestion_distance": int(
-                                predicted.get("distance") or 0
-                            ),
+                            "suggestion_distance": int(predicted.get("distance") or 0),
                             "suggestion_confidence": predicted.get("confidence"),
                             "suggestion_margin": predicted.get("margin"),
                             "suggestion_model": model_tag(),
@@ -358,9 +349,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
             rewrite_index(context.sample_root, context.provider, sha)
         except OSError as exc:
             return fail(500, str(exc))
-        return jsonify(
-            {"ok": True, "remaining": len(inbox_images(context.inbox))}
-        )
+        return jsonify({"ok": True, "remaining": len(inbox_images(context.inbox))})
 
     @app.get("/api/state")
     def api_state():
@@ -495,9 +484,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
         total = len(rows)
         exact_count = sum(1 for row in rows if row["exact"])
         char_total = sum(len(row["label"]) for row in rows)
-        char_ok = sum(
-            max(0, len(row["label"]) - row["distance"]) for row in rows
-        )
+        char_ok = sum(max(0, len(row["label"]) - row["distance"]) for row in rows)
         unassisted = [row for row in rows if not row["assisted"]]
         buckets = {
             "high": {"rows": 0, "exact": 0},
@@ -517,16 +504,12 @@ def create_site(contexts: list[LabelerContext], webui: Path):
             buckets[bucket]["exact"] += int(row["exact"])
         for bucket in buckets.values():
             bucket["rate"] = (
-                round(bucket["exact"] / bucket["rows"], 4)
-                if bucket["rows"]
-                else None
+                round(bucket["exact"] / bucket["rows"], 4) if bucket["rows"] else None
             )
         metrics = {
             "rows": total,
             "exact": round(exact_count / total, 4) if total else None,
-            "char_accuracy": (
-                round(char_ok / char_total, 4) if char_total else None
-            ),
+            "char_accuracy": (round(char_ok / char_total, 4) if char_total else None),
             "mean_distance": (
                 round(sum(row["distance"] for row in rows) / total, 3)
                 if total
@@ -535,8 +518,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
             "unassisted_rows": len(unassisted),
             "unassisted_exact": (
                 round(
-                    sum(1 for row in unassisted if row["exact"])
-                    / len(unassisted),
+                    sum(1 for row in unassisted if row["exact"]) / len(unassisted),
                     4,
                 )
                 if unassisted
@@ -588,7 +570,11 @@ def create_site(contexts: list[LabelerContext], webui: Path):
         images = inbox_images(inbox)
         retry_after = 0.0
         fetch_error = ""
-        if len(images) < context.prefetch and fetcher is not None and not context.paused:
+        if (
+            len(images) < context.prefetch
+            and fetcher is not None
+            and not context.paused
+        ):
             retry_after = fetcher.retry_after()
             if retry_after <= 0 and fetcher.daily_allowed():
                 try:
@@ -654,7 +640,8 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                 "name": path.name,
                 "suggestion": suggestion,
                 "verifiable": verifiable,
-                "image": f"data:image/{suffix};base64," + base64.b64encode(data).decode(),
+                "image": f"data:image/{suffix};base64,"
+                + base64.b64encode(data).decode(),
                 "width": width,
                 "height": height,
                 "remaining": len(images),
@@ -835,11 +822,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
             return fail(409, "another evaluation/calibration is running")
         try:
             return jsonify(
-                {
-                    "output": run_evaluation(
-                        context.sample_root, context.provider
-                    )
-                }
+                {"output": run_evaluation(context.sample_root, context.provider)}
             )
         except Exception as exc:  # noqa: BLE001 - CLI boundary
             return fail(500, str(exc))

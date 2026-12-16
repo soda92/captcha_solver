@@ -82,7 +82,9 @@ def solve_image(
     if candidate_limit and len(indices) > candidate_limit:
         # Rank by the best similarity any anchor has to the candidate.
         best_per_candidate = similarity.max(axis=0)
-        indices = sorted(indices, key=lambda i: -best_per_candidate[i])[:candidate_limit]
+        indices = sorted(indices, key=lambda i: -best_per_candidate[i])[
+            :candidate_limit
+        ]
 
     best_score = -2.0
     best = None
@@ -163,8 +165,14 @@ def evaluate(
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--embedder", type=Path, default=default_model_path().with_name("embedder_ft.pt"))
-    parser.add_argument("--detector", type=Path, default=default_model_path().with_name("detector.pt"))
+    parser.add_argument(
+        "--embedder",
+        type=Path,
+        default=default_model_path().with_name("embedder_ft.pt"),
+    )
+    parser.add_argument(
+        "--detector", type=Path, default=default_model_path().with_name("detector.pt")
+    )
     parser.add_argument("--samples", type=Path, default=default_samples())
     parser.add_argument("--provider", default="atrust")
     parser.add_argument("--threshold", type=float, default=0.30)

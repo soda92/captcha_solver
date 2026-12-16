@@ -356,11 +356,11 @@ class BoxAPITest(unittest.TestCase):
         self.assertEqual(updated["boxes"][2]["box"], [7, 8, 29, 33])
         self.assertTrue(updated["boxes"][2]["reviewed"])
         self.assertEqual(response.get_json()["entry"]["boxes_source"], "review")
-        missing = self.client.post("/api/labeled/boxes", json={"sha": "nope", "boxes": boxes})
-        self.assertEqual(missing.status_code, 404)
-        empty = self.client.post(
-            "/api/labeled/boxes", json={"sha": sha, "boxes": []}
+        missing = self.client.post(
+            "/api/labeled/boxes", json={"sha": "nope", "boxes": boxes}
         )
+        self.assertEqual(missing.status_code, 404)
+        empty = self.client.post("/api/labeled/boxes", json={"sha": sha, "boxes": []})
         self.assertEqual(empty.status_code, 400)
 
         moved_points = [[21, 22], [51, 25]]

@@ -17,7 +17,9 @@ class ThreeWayAccuracyTest(unittest.TestCase):
 
     def test_partial_matching(self):
         anchors = np.array([[1.0, 0.0], [0.0, 1.0]])
-        scenes = np.array([[1.0, 0.0], [1.0, 0.0]])  # second anchor also prefers scene 0
+        scenes = np.array(
+            [[1.0, 0.0], [1.0, 0.0]]
+        )  # second anchor also prefers scene 0
         accuracy, exact = three_way_accuracy(anchors, scenes)
         self.assertEqual(accuracy, 0.5)
         self.assertEqual(exact, 0.0)

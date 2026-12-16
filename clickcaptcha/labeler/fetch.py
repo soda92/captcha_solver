@@ -89,13 +89,9 @@ class BaseFetcher:
                 data = self._fetch_image()
             except Exception:
                 self._failures += 1
-                delay = min(
-                    FAILURE_BACKOFF * (2 ** (self._failures - 1)), 300.0
-                )
+                delay = min(FAILURE_BACKOFF * (2 ** (self._failures - 1)), 300.0)
                 self._backoff_until = time.time() + delay
-                self.logf(
-                    f"fetch failed ({self._failures}x); backing off {delay:.0f}s"
-                )
+                self.logf(f"fetch failed ({self._failures}x); backing off {delay:.0f}s")
                 self._on_fetch_failure()
                 raise
             suffix = image_suffix(data)
@@ -155,7 +151,11 @@ class AtrustFetcher(BaseFetcher):
         self.logf(f"anonymous session established with {self.gateway}")
 
     def _ensure_session(self, force: bool = False) -> None:
-        if force or self._session is None or time.time() - self._session_at > SESSION_TTL:
+        if (
+            force
+            or self._session is None
+            or time.time() - self._session_at > SESSION_TTL
+        ):
             self._open_session()
 
     def _check_code(self) -> bytes:

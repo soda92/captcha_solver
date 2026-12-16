@@ -129,7 +129,9 @@ class TrainingJob:
                 "running": self._process is not None and self._process.poll() is None,
                 "returncode": self._returncode,
                 "log": "\n".join(self._log),
-                "seconds": round(time.time() - self._started_at, 1) if self._started_at else 0,
+                "seconds": round(time.time() - self._started_at, 1)
+                if self._started_at
+                else 0,
             }
 
 

@@ -34,15 +34,19 @@ def save_calibration(payload: dict) -> None:
     tmp.replace(path)
 
 
-
 def compare_points(
-    expected: list[list[int]], predicted: list[list[int]], tolerance: float = EVAL_TOLERANCE
+    expected: list[list[int]],
+    predicted: list[list[int]],
+    tolerance: float = EVAL_TOLERANCE,
 ) -> dict:
     """Per-point distances and whether the prediction is acceptable."""
     if len(expected) != len(predicted):
         return {"errors": [], "exact": False}
     errors = [round(math.dist(p, q), 1) for p, q in zip(predicted, expected)]
-    return {"errors": errors, "exact": bool(errors) and all(e <= tolerance for e in errors)}
+    return {
+        "errors": errors,
+        "exact": bool(errors) and all(e <= tolerance for e in errors),
+    }
 
 
 def _load_solver():
@@ -105,9 +109,7 @@ def _load_text_model():
     model = build_crnn(checkpoint.get("arch", "crnn"), len(checkpoint["classes"]))
     model.load_state_dict(checkpoint["state_dict"])
     model.eval()
-    util = ImgUtil(
-        (checkpoint.get("img_width", 100), checkpoint.get("img_height", 32))
-    )
+    util = ImgUtil((checkpoint.get("img_width", 100), checkpoint.get("img_height", 32)))
     _TEXT_MODEL_CACHE.clear()
     _TEXT_MODEL_CACHE[key] = (model, util, checkpoint)
     return model, util, checkpoint
@@ -243,7 +245,11 @@ def calibrate(samples_root: Path, provider: str) -> dict:
         precision = (sum(accepted) / len(accepted)) if accepted else 0.0
         score = precision * coverage
         table.append(
-            {"threshold": round(threshold, 2), "coverage": round(coverage, 3), "precision": round(precision, 3)}
+            {
+                "threshold": round(threshold, 2),
+                "coverage": round(coverage, 3),
+                "precision": round(precision, 3),
+            }
         )
         lines.append(
             f"threshold {threshold:.2f}: coverage {coverage:.0%}, precision {precision:.0%}"
@@ -270,5 +276,3 @@ def calibrate(samples_root: Path, provider: str) -> dict:
         f"(coverage {calibration['coverage']:.0%}, precision {calibration['precision']:.0%})"
     )
     return {"calibration": calibration, "output": "\n".join(lines), "table": table}
-
-

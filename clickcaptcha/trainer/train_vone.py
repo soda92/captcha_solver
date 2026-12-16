@@ -194,7 +194,9 @@ def evaluate(
                 exact += int(predicted == expected)
                 insensitive += int(predicted.upper() == expected.upper())
                 char_total += max(1, len(expected))
-                char_correct += max(0, len(expected) - edit_distance(predicted, expected))
+                char_correct += max(
+                    0, len(expected) - edit_distance(predicted, expected)
+                )
     result = {
         "images": total,
         "exact": round(exact / max(1, total), 4),
@@ -214,7 +216,9 @@ def main(argv=None) -> int:
     parser.add_argument("--batch", type=int, default=16)
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--charset", default="", help="override alphabet (default: digits + letters)")
+    parser.add_argument(
+        "--charset", default="", help="override alphabet (default: digits + letters)"
+    )
     parser.add_argument(
         "--case-insensitive",
         action="store_true",
@@ -262,14 +266,18 @@ def main(argv=None) -> int:
     )
     parser.add_argument("--val-fraction", type=float, default=0.2)
     parser.add_argument("--out", type=Path, default=DEFAULT_MODEL)
-    parser.add_argument("--export", action="store_true", help="also export ONNX next to the checkpoint")
+    parser.add_argument(
+        "--export", action="store_true", help="also export ONNX next to the checkpoint"
+    )
     parser.add_argument("--cpu", action="store_true", help="force CPU")
     args = parser.parse_args(argv)
 
     random.seed(args.seed)
     np.random.seed(args.seed)
     torch.manual_seed(args.seed)
-    device = torch.device("cpu" if args.cpu or not torch.cuda.is_available() else "cuda")
+    device = torch.device(
+        "cpu" if args.cpu or not torch.cuda.is_available() else "cuda"
+    )
 
     if args.case_insensitive:
         charset = args.charset or (string.digits + string.ascii_uppercase)
@@ -367,8 +375,7 @@ def main(argv=None) -> int:
         if metrics["char_accuracy"] > best_metric:
             best_metric = metrics["char_accuracy"]
             best_state = {
-                key: value.detach().clone()
-                for key, value in model.state_dict().items()
+                key: value.detach().clone() for key, value in model.state_dict().items()
             }
 
     if best_state is not None:

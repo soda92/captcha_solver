@@ -44,15 +44,13 @@ class PipelineHelpersTest(unittest.TestCase):
         self.assertEqual(len(all_entries), 3)
         self.assertEqual(len(train) + len(val), 3)
         self.assertEqual(
-            {e["image_sha256"] for e in train}
-            | {e["image_sha256"] for e in val},
+            {e["image_sha256"] for e in train} | {e["image_sha256"] for e in val},
             {e["image_sha256"] for e in all_entries},
         )
         for entry in all_entries:
             is_val = _val_member(entry, 0.2)
             self.assertEqual(
-                entry["image_sha256"]
-                in {e["image_sha256"] for e in val},
+                entry["image_sha256"] in {e["image_sha256"] for e in val},
                 is_val,
             )
         with self.assertRaises(ValueError):

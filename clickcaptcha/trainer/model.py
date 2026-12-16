@@ -38,7 +38,10 @@ class Embedder(nn.Module):
 
 
 def triplet_loss(
-    anchor: torch.Tensor, positive: torch.Tensor, negative: torch.Tensor, margin: float = 0.3
+    anchor: torch.Tensor,
+    positive: torch.Tensor,
+    negative: torch.Tensor,
+    margin: float = 0.3,
 ) -> torch.Tensor:
     """Cosine-distance triplet loss (embeddings are already normalised)."""
     distance_positive = 1.0 - (anchor * positive).sum(dim=1)

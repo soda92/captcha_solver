@@ -58,7 +58,9 @@ def main(argv=None) -> int:
     parser.add_argument("--open", action="store_true", help="open the browser")
     parser.add_argument("--webui-dir", type=Path, default=default_webui())
     parser.add_argument("--profile", help="vpngui profile (id or name) to fetch with")
-    parser.add_argument("--gateway", help="gateway URL to fetch with (instead of --profile)")
+    parser.add_argument(
+        "--gateway", help="gateway URL to fetch with (instead of --profile)"
+    )
     parser.add_argument("--insecure", action="store_true", help="skip TLS verification")
     parser.add_argument("--ca-file", help="CA bundle (PEM)")
     parser.add_argument(
@@ -142,11 +144,7 @@ def main(argv=None) -> int:
             mode = "text" if provider == "vone" else "click"
         inbox = args.inbox or default_inbox(provider)
         inbox.mkdir(parents=True, exist_ok=True)
-        interval = (
-            args.fetch_interval
-            if args.fetch_interval is not None
-            else 10.0
-        )
+        interval = args.fetch_interval if args.fetch_interval is not None else 10.0
         jitter = (
             args.fetch_jitter
             if args.fetch_jitter is not None

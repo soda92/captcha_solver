@@ -1,6 +1,6 @@
 """Train the synthetic glyph detector and measure recall on real labels.
 
-    uv run --no-dev python -m clickcaptcha.trainer.train_detector --steps 600
+uv run --no-dev python -m clickcaptcha.trainer.train_detector --steps 600
 """
 
 from __future__ import annotations
@@ -36,7 +36,9 @@ def load_entries(samples_root: Path, provider: str) -> list[dict]:
     ]
 
 
-def evaluate_entries(model: GlyphDetector, entries: list[dict], threshold: float) -> dict:
+def evaluate_entries(
+    model: GlyphDetector, entries: list[dict], threshold: float
+) -> dict:
     hits = 0
     total = 0
     counts = []
@@ -58,11 +60,15 @@ def evaluate_entries(model: GlyphDetector, entries: list[dict], threshold: float
     }
 
 
-def evaluate_detector(model: GlyphDetector, samples_root: Path, provider: str, threshold: float) -> dict:
+def evaluate_detector(
+    model: GlyphDetector, samples_root: Path, provider: str, threshold: float
+) -> dict:
     return evaluate_entries(model, load_entries(samples_root, provider), threshold)
 
 
-def real_target(gray: np.ndarray, points: list, flip: bool) -> tuple[np.ndarray, np.ndarray]:
+def real_target(
+    gray: np.ndarray, points: list, flip: bool
+) -> tuple[np.ndarray, np.ndarray]:
     """Photo crop resized to the detector input plus center heatmap."""
     photo = gray[: int(gray.shape[0] * PHOTO_RATIO), :]
     height, width = photo.shape
@@ -95,7 +101,9 @@ def main(argv=None) -> int:
     parser.add_argument("--out", type=Path, default=DETECTOR_PATH)
     parser.add_argument("--threshold", type=float, default=0.30)
     parser.add_argument("--init", type=Path, help="start from a detector checkpoint")
-    parser.add_argument("--real-steps", type=int, default=0, help="fine-tune steps on real clicks")
+    parser.add_argument(
+        "--real-steps", type=int, default=0, help="fine-tune steps on real clicks"
+    )
     parser.add_argument("--real-lr", type=float, default=1e-4)
     parser.add_argument("--val-fraction", type=float, default=0.2)
     parser.add_argument("--eval-every", type=int, default=50)
@@ -105,7 +113,9 @@ def main(argv=None) -> int:
     np.random.seed(args.seed)
     torch.manual_seed(args.seed)
 
-    backgrounds = SceneBackgrounds(sample_images(args.samples, args.provider), seed=args.seed)
+    backgrounds = SceneBackgrounds(
+        sample_images(args.samples, args.provider), seed=args.seed
+    )
     scenes = SceneSynth(CHARS, backgrounds, seed=args.seed)
     model = GlyphDetector()
     if args.init:
@@ -157,12 +167,17 @@ def main(argv=None) -> int:
             flip = random.random() < 0.5
             image, target = real_target(gray, entry["points"], flip)
             prediction = model(torch.from_numpy(image[None, None, :, :]).float())
-            loss = loss_fn(prediction, torch.from_numpy(target[None, None, :, :]).float())
+            loss = loss_fn(
+                prediction, torch.from_numpy(target[None, None, :, :]).float()
+            )
             fine_optimizer.zero_grad()
             loss.backward()
             fine_optimizer.step()
             if step % 25 == 0 or step == args.real_steps:
-                print(f"real step {step}/{args.real_steps} loss {float(loss):.4f}", flush=True)
+                print(
+                    f"real step {step}/{args.real_steps} loss {float(loss):.4f}",
+                    flush=True,
+                )
             if step % args.eval_every == 0 or step == args.real_steps:
                 current = evaluate_entries(model, validation, args.threshold)
                 if current["recall"] > best_recall:
@@ -192,7 +207,9 @@ def main(argv=None) -> int:
     metrics = evaluate_detector(model, args.samples, args.provider, args.threshold)
     metrics["real"] = real_metrics
     print(json.dumps(metrics, indent=2), flush=True)
-    args.out.with_suffix(".json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+    args.out.with_suffix(".json").write_text(
+        json.dumps(metrics, indent=2), encoding="utf-8"
+    )
     return 0
 
 

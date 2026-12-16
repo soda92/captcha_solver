@@ -28,16 +28,19 @@ SIZE = 32
 def available_fonts() -> list[str]:
     fonts = [path for path in FONT_CANDIDATES if Path(path).is_file()]
     if not fonts:
-        raise RuntimeError(
-            "no CJK font found; install noto-fonts-cjk or sarasa-gothic"
-        )
+        raise RuntimeError("no CJK font found; install noto-fonts-cjk or sarasa-gothic")
     return fonts
 
 
 class Backgrounds:
     """Photo crops used as scene backgrounds, plus synthetic fallbacks."""
 
-    def __init__(self, image_paths: list[Path], size: int = SIZE, rng: random.Random | None = None):
+    def __init__(
+        self,
+        image_paths: list[Path],
+        size: int = SIZE,
+        rng: random.Random | None = None,
+    ):
         self.size = size
         self.rng = rng or random.Random()
         self.sources: list[np.ndarray] = []
@@ -92,7 +95,9 @@ class SyntheticTriplets:
         glyph = self._glyph(char, size)
         mask = np.asarray(glyph, dtype=np.float32) / 255.0
         canvas = 255.0 * (1.0 - mask)
-        image = Image.fromarray(canvas.astype(np.uint8)).resize((SIZE, SIZE), Image.BILINEAR)
+        image = Image.fromarray(canvas.astype(np.uint8)).resize(
+            (SIZE, SIZE), Image.BILINEAR
+        )
         return np.asarray(image, dtype=np.float32) / 255.0
 
     def scene(self, char: str) -> np.ndarray:

@@ -131,12 +131,8 @@ def match_candidates(
     if len(glyph_boxes) != 3:
         raise ValueError(f"expected 3 caption glyphs, got {len(glyph_boxes)}")
     if len(candidate_boxes) < 3:
-        raise ValueError(
-            f"detector found only {len(candidate_boxes)} candidates"
-        )
-    scene = cv2.GaussianBlur(
-        gray[:start].astype(np.float32), (3, 3), 0
-    )
+        raise ValueError(f"detector found only {len(candidate_boxes)} candidates")
+    scene = cv2.GaussianBlur(gray[:start].astype(np.float32), (3, 3), 0)
     centers = [
         (
             round((box[0] + box[2]) / 2),
@@ -147,36 +143,26 @@ def match_candidates(
     ]
     similarity = np.zeros((3, len(candidate_boxes)), dtype=np.float32)
     for prompt_index, glyph in enumerate(glyph_boxes):
-        template = caption[
-            glyph[1] : glyph[3] + 1, glyph[0] : glyph[2] + 1
-        ]
+        template = caption[glyph[1] : glyph[3] + 1, glyph[0] : glyph[2] + 1]
         for cand_index, box in enumerate(candidate_boxes):
-            score, _mx, _my = _local_match_score(
-                scene, template, box[:4]
-            )
+            score, _mx, _my = _local_match_score(scene, template, box[:4])
             similarity[prompt_index, cand_index] = score
 
     best_choice = None
     best_score = -1e9
-    for choice in itertools.permutations(
-        range(len(candidate_boxes)), 3
-    ):
+    for choice in itertools.permutations(range(len(candidate_boxes)), 3):
         score = sum(similarity[i, choice[i]] for i in range(3))
         if score > best_score:
             best_score = score
             best_choice = choice
     assert best_choice is not None
     coordinates = [[centers[j][0], centers[j][1]] for j in best_choice]
-    confidence = min(
-        float(similarity[i, best_choice[i]]) for i in range(3)
-    )
+    confidence = min(float(similarity[i, best_choice[i]]) for i in range(3))
     return {
         "coordinates": coordinates,
         "confidence": round(max(0.0, confidence), 3),
         "candidates": len(candidate_boxes),
-        "scores": [
-            [round(float(v), 3) for v in row] for row in similarity
-        ],
+        "scores": [[round(float(v), 3) for v in row] for row in similarity],
     }
 
 
@@ -195,9 +181,7 @@ def solve_image(
     start = caption_start(gray)
     caption, glyph_boxes = caption_templates(gray, start)
     scene = image[:start]
-    boxes = detect_boxes(
-        model, scene, conf=conf, imgsz=imgsz, device=device
-    )
+    boxes = detect_boxes(model, scene, conf=conf, imgsz=imgsz, device=device)
     result = match_candidates(gray, start, caption, glyph_boxes, boxes)
     result["detector_boxes"] = len(boxes)
     return result
@@ -290,22 +274,16 @@ def evaluate_pipeline(
             failures += 1
             continue
         candidate_counts.append(len(boxes))
-        centers = [
-            ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
-            for box in boxes
-        ]
+        centers = [((box[0] + box[2]) / 2, (box[1] + box[3]) / 2) for box in boxes]
         for point in expected:
             detector_total += 1
             if any(
-                (point[0] - cx) ** 2 + (point[1] - cy) ** 2
-                <= tolerance**2
+                (point[0] - cx) ** 2 + (point[1] - cy) ** 2 <= tolerance**2
                 for cx, cy in centers
             ):
                 detector_hits += 1
         try:
-            result = match_candidates(
-                gray, start, caption, glyph_boxes, boxes
-            )
+            result = match_candidates(gray, start, caption, glyph_boxes, boxes)
         except Exception:  # noqa: BLE001 - caption/matcher failure
             failures += 1
             continue
@@ -334,26 +312,18 @@ def evaluate_pipeline(
         "detector_imgsz": imgsz,
         "detector_target_hits": detector_hits,
         "detector_target_total": detector_total,
-        "detector_recall": round(
-            detector_hits / max(1, detector_total), 4
-        ),
+        "detector_recall": round(detector_hits / max(1, detector_total), 4),
         "candidates_avg": round(
             float(np.mean(candidate_counts)) if candidate_counts else 0.0, 2
         ),
         "candidates_max": int(max(candidate_counts)) if candidate_counts else 0,
         "point_correct": point_correct,
         "point_total": point_total,
-        "point_accuracy": round(
-            point_correct / max(1, point_total), 4
-        ),
+        "point_accuracy": round(point_correct / max(1, point_total), 4),
         "exact": exact,
         "exact_rate": round(exact / max(1, images), 4),
-        "mean_error_px": round(
-            float(np.mean(errors)) if errors else 0.0, 1
-        ),
-        "median_error_px": round(
-            float(np.median(errors)) if errors else 0.0, 1
-        ),
+        "mean_error_px": round(float(np.mean(errors)) if errors else 0.0, 1),
+        "median_error_px": round(float(np.median(errors)) if errors else 0.0, 1),
     }
 
 

@@ -38,7 +38,9 @@ def main() -> int:
             return 1
 
     accuracy = correct / len(files)
-    print(f"accuracy: {correct}/{len(files)} ({accuracy:.1%}); floor {MIN_ACCURACY:.0%}")
+    print(
+        f"accuracy: {correct}/{len(files)} ({accuracy:.1%}); floor {MIN_ACCURACY:.0%}"
+    )
     return 0 if accuracy >= MIN_ACCURACY else 1
 
 

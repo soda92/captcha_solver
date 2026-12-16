@@ -100,10 +100,7 @@ def ctc_prefix_beam_decode(log_probs, blank=0, beam=16, max_len=None, top_k=1):
     if not beams:
         return [], float(neg_inf) if top_k > 1 else ((), float(neg_inf))
     ranked = sorted(
-        (
-            (float(np.logaddexp(pb, pnb)), prefix)
-            for prefix, (pb, pnb) in beams.items()
-        ),
+        ((float(np.logaddexp(pb, pnb)), prefix) for prefix, (pb, pnb) in beams.items()),
         key=lambda item: item[0],
         reverse=True,
     )
@@ -116,6 +113,7 @@ def ctc_prefix_beam_decode(log_probs, blank=0, beam=16, max_len=None, top_k=1):
         return results[:top_k]
     return results[0]
 
+
 def locate_model(explicit: Path | None) -> Path:
     if explicit:
         return Path(explicit)
@@ -123,7 +121,10 @@ def locate_model(explicit: Path | None) -> Path:
         here = Path(sys.executable).resolve().parent
     else:
         here = Path(__file__).resolve().parent
-    for candidate in (here / "vone.onnx", here / "clickcaptcha" / "models" / "vone.onnx"):
+    for candidate in (
+        here / "vone.onnx",
+        here / "clickcaptcha" / "models" / "vone.onnx",
+    ):
         if candidate.is_file():
             return candidate
     return Path("vone.onnx")
@@ -131,8 +132,12 @@ def locate_model(explicit: Path | None) -> Path:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--model", type=Path, help="vone.onnx (default: next to this script)")
-    parser.add_argument("--meta", type=Path, help="metadata JSON (default: <model>.json)")
+    parser.add_argument(
+        "--model", type=Path, help="vone.onnx (default: next to this script)"
+    )
+    parser.add_argument(
+        "--meta", type=Path, help="metadata JSON (default: <model>.json)"
+    )
     parser.add_argument("--json", action="store_true", help="print {text, confidence}")
     parser.add_argument("--beam", type=int, default=24)
     args = parser.parse_args(argv)
@@ -157,7 +162,9 @@ def main(argv=None) -> int:
     try:
         import onnxruntime as ort
     except ImportError:
-        print("vone-solve: install onnxruntime (pip install onnxruntime)", file=sys.stderr)
+        print(
+            "vone-solve: install onnxruntime (pip install onnxruntime)", file=sys.stderr
+        )
         return 2
     try:
         image = Image.open(io.BytesIO(data))
@@ -171,16 +178,18 @@ def main(argv=None) -> int:
     logits = session.run(None, {input_name: array})[0]
     if logits.ndim == 3 and logits.shape[1] == 1:
         logits = logits[:, 0, :]
-    prefix, score = ctc_prefix_beam_decode(
-        logits, max_len=4, beam=max(1, args.beam)
-    )
+    prefix, score = ctc_prefix_beam_decode(logits, max_len=4, beam=max(1, args.beam))
     text = "".join(classes[index] for index in prefix)
     if not text:
         print("vone-solve: empty answer", file=sys.stderr)
         return 1
     confidence = float(np.exp(score / max(1, len(prefix))))
     if args.json:
-        print(json.dumps({"text": text, "confidence": round(confidence, 4)}, ensure_ascii=False))
+        print(
+            json.dumps(
+                {"text": text, "confidence": round(confidence, 4)}, ensure_ascii=False
+            )
+        )
     else:
         print(text)
     return 0

@@ -48,9 +48,7 @@ def load_index(samples_root: Path, provider: str) -> list[dict]:
     return entries
 
 
-def resolve_sample_image(
-    samples_root: Path, provider: str, entry: dict
-) -> Path | None:
+def resolve_sample_image(samples_root: Path, provider: str, entry: dict) -> Path | None:
     directory = provider_dir(samples_root, provider)
     label = str(entry.get("label", ""))
     digest = str(entry.get("image_sha256", ""))[:12]
@@ -185,6 +183,7 @@ def save_sample(
     os.chmod(directory / "index.jsonl", 0o600)
     image_path.unlink()
     return target
+
 
 def update_boxes(
     samples_root: Path,
