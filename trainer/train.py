@@ -90,8 +90,10 @@ def train():
     model.to(device)
     model.train()
 
-    # CTC Loss
-    # Blank label is 0.
+    # CTC loss compares the model's per-column predictions with the label
+    # string without requiring character-level bounding boxes. ``blank=0``
+    # tells it which class is the special separator. ``zero_infinity=True``
+    # avoids NaN/infinite gradients when a label is longer than the sequence.
     criterion = nn.CTCLoss(blank=0, zero_infinity=True)
     optimizer = optim.Adam(model.parameters(), lr=0.001)
 
@@ -104,10 +106,11 @@ def train():
             images = images.to(device)
             targets = targets.to(device)
 
-            # Forward -> (W, B, C)
+            # Forward pass -> (T, B, C): one class distribution per time step.
             preds = model(images)
 
-            # CTC args
+            # CTC needs to know how many time steps each prediction has and how
+            # many characters each ground-truth label has.
             batch_size = images.size(0)
             input_lengths = torch.full((batch_size,), preds.size(0), dtype=torch.long)
             # targets is (B, 4). CTCLoss expects targets as 1D concatenated tensor, OR (B, 4) if lengths are provided.

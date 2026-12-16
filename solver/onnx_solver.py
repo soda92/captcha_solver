@@ -3,6 +3,7 @@ import numpy as np
 import os
 from solver.decoder import decode_ctc
 from solver.utils import ImgUtil
+from solver.vocab import build_vocab
 
 
 class ONNXSolver:
@@ -10,14 +11,9 @@ class ONNXSolver:
         self.util = ImgUtil()
         self.model_path = model_path
 
-        if vocab_type == "math":
-            # 0-8, +, -, =, ? (No 9)
-            self.chars = sorted("012345678+-=?")
-        else:  # Default Alphanumeric
-            self.chars = sorted("23456789ABCDEFGHJKLMNPQRSTUVWXYZ")
-
-        self.classes = ["-"] + self.chars
-        self.idx_to_char = dict(enumerate(self.classes))
+        # Keep vocabulary ordering identical to the PyTorch trainer.
+        self.classes, _char_to_idx, self.idx_to_char = build_vocab(vocab_type)
+        self.chars = self.classes[1:]  # Kept for backwards compatibility.
 
         if os.path.exists(model_path):
             self.ort_session = ort.InferenceSession(model_path)

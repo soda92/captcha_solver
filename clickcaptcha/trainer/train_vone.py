@@ -45,6 +45,7 @@ def decode(indices, idx_to_char) -> str:
     previous = 0
     for index in indices:
         index = int(index)
+        # Greedy CTC decode: drop blanks (0) and collapse consecutive repeats.
         if index != 0 and index != previous:
             output.append(idx_to_char[index])
         previous = index
@@ -52,6 +53,8 @@ def decode(indices, idx_to_char) -> str:
 
 
 class VoneDataset(Dataset):
+    """Preprocess VONE images once and convert labels into class indices."""
+
     def __init__(
         self,
         entries: list[dict],
@@ -115,6 +118,7 @@ class VoneDataset(Dataset):
 
 
 def collate(batch):
+    """Stack images and flatten variable-length CTC targets."""
     images = torch.stack([item[0] for item in batch])
     targets = [torch.tensor(item[1], dtype=torch.long) for item in batch]
     lengths = torch.tensor([len(t) for t in targets], dtype=torch.long)

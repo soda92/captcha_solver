@@ -72,7 +72,9 @@ class MathCaptchaDataset(Dataset):
         return img, label
 
 
-# Fix Collate
+# Custom collate function: default DataLoader collation cannot stack labels of
+# different lengths, so concatenate them into one 1-D tensor and keep a
+# separate lengths tensor for CTC.
 def collate_fn(batch):
     images, labels = zip(*batch)
     images = torch.stack(images, 0)
@@ -108,6 +110,8 @@ def train_fixed(progress_callback=None):
     model.to(device)
     model.train()
 
+    # CTC aligns the variable-length expression (e.g. "8-5=?") with the
+    # model's fixed number of horizontal time steps. Blank is class 0.
     criterion = nn.CTCLoss(blank=0, zero_infinity=True)
     optimizer = optim.Adam(model.parameters(), lr=0.001)
 
@@ -121,8 +125,11 @@ def train_fixed(progress_callback=None):
                 images = images.to(device)
                 targets = targets.to(device)
 
+                # (T, B, C): scores for every horizontal slice of the image.
                 preds = model(images)
 
+                # Label lengths vary ("8-5" vs "10+2"), so CTC needs both
+                # prediction length and target length for each sample.
                 batch_size = images.size(0)
                 input_lengths = torch.full(
                     (batch_size,), preds.size(0), dtype=torch.long
