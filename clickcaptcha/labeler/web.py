@@ -13,7 +13,7 @@ from pathlib import Path
 from flask import Flask, Response, jsonify, request, send_from_directory
 from PIL import Image
 
-from ..trainer.jobs import training_job
+from ..trainer.jobs import parse_compare_selection, training_job
 from .boxes import (
     boxes_from_proposal,
     normalize_boxes,
@@ -481,11 +481,29 @@ def create_site(contexts: list[LabelerContext], webui: Path):
             return fail(400, "steps/batch must be integers")
         if not 1 <= steps <= 40000 or not 1 <= batch <= 128:
             return fail(400, "steps must be 1..40000 and batch 1..128")
-        if not training_job.start(mode, steps, batch):
+        arches_arg = seeds_arg = None
+        if mode == "compare_vone":
+            try:
+                arches_arg, seeds_arg = parse_compare_selection(
+                    payload.get("arches"), payload.get("seeds")
+                )
+            except ValueError as exc:
+                return fail(400, str(exc))
+        if not training_job.start(
+            mode, steps, batch, arches=arches_arg, seeds=seeds_arg
+        ):
             return fail(
                 409, "training already running, or the model to fine-tune is missing"
             )
-        return jsonify({"started": True, "mode": mode, "steps": steps, "batch": batch})
+        response = {
+            "started": True,
+            "mode": mode,
+            "steps": steps,
+            "batch": batch,
+        }
+        if mode == "compare_vone":
+            response.update({"arches": arches_arg, "seeds": seeds_arg})
+        return jsonify(response)
 
     @app.get("/api/train/status")
     def api_train_status():

@@ -9,6 +9,35 @@ import time
 from collections import deque
 from pathlib import Path
 
+COMPARE_ARCHES = ("crnn", "bilstm", "gru")
+
+
+def parse_compare_selection(arches, seeds) -> tuple[str, str]:
+    """校验并规范化网页端选择的 VONE 对比架构与随机种子。"""
+    arch_parts = [
+        item.strip()
+        for item in str(arches or "crnn,bilstm").split(",")
+        if item.strip()
+    ]
+    if not arch_parts or any(item not in COMPARE_ARCHES for item in arch_parts):
+        raise ValueError("arches must be comma-separated: crnn, bilstm, gru")
+    arch_parts = list(dict.fromkeys(arch_parts))
+    seed_parts = [
+        item.strip() for item in str(seeds or "0,1").split(",") if item.strip()
+    ]
+    if not 1 <= len(seed_parts) <= 4:
+        raise ValueError("seeds must contain 1..4 integers")
+    parsed_seeds: list[int] = []
+    for item in seed_parts:
+        try:
+            value = int(item)
+        except ValueError as exc:
+            raise ValueError("seeds must be integers") from exc
+        if not 0 <= value <= 999:
+            raise ValueError("seeds must be in 0..999")
+        parsed_seeds.append(value)
+    return ",".join(arch_parts), ",".join(str(value) for value in parsed_seeds)
+
 
 class TrainingJob:
     def __init__(self) -> None:
@@ -23,7 +52,14 @@ class TrainingJob:
         with self._lock:
             return self._process is not None and self._process.poll() is None
 
-    def start(self, mode: str = "synthetic", steps: int = 800, batch: int = 32) -> bool:
+    def start(
+        self,
+        mode: str = "synthetic",
+        steps: int = 800,
+        batch: int = 32,
+        arches: str | None = None,
+        seeds: str | None = None,
+    ) -> bool:
         with self._lock:
             if self._process is not None and self._process.poll() is None:
                 return False
@@ -75,6 +111,14 @@ class TrainingJob:
                 if init.is_file():
                     command += ["--init", str(init)]
             elif mode == "compare_vone":
+                try:
+                    arches_arg, seeds_arg = parse_compare_selection(arches, seeds)
+                except ValueError:
+                    return False
+                if arches_arg == "crnn,bilstm":
+                    out_name = "compare-pilot"
+                else:
+                    out_name = "compare-" + arches_arg.replace(",", "-")
                 command = [
                     sys.executable,
                     "-m",
@@ -86,12 +130,12 @@ class TrainingJob:
                     "--batch",
                     str(batch),
                     "--seeds",
-                    "0,1",
+                    seeds_arg,
                     "--arches",
-                    "crnn,bilstm",
+                    arches_arg,
                     "--verified-only",
                     "--out-dir",
-                    str(models / "compare-pilot"),
+                    str(models / out_name),
                 ]
             elif mode == "detector":
                 command = [

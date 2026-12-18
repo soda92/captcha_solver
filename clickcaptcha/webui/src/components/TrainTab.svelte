@@ -13,7 +13,20 @@
     return 800;
   }
 
+  function loadPref(key, fallback) {
+    try {
+      const value = localStorage.getItem("captcha.trainer." + key);
+      if (value !== null && value !== "") return value;
+    } catch (_) {
+      /* 存储不可用 */
+    }
+    return fallback;
+  }
+
   let steps = storedSteps();
+  let compareArches = loadPref("compare_arches", "crnn,bilstm");
+  let compareSeeds = loadPref("compare_seeds", "0,1");
+  let compareEpochs = Number(loadPref("compare_epochs", "150")) || 150;
   let status = { running: false, log: "", returncode: null, seconds: 0 };
   let message = "";
   let timer = null;
@@ -74,12 +87,25 @@
     } catch (_) {
       /* 存储不可用 */
     }
+    const isCompare = selectedMode === "compare_vone";
+    const payload = {
+      mode: selectedMode,
+      steps: isCompare ? Number(compareEpochs) || 150 : Number(steps) || 800,
+      batch: selectedMode === "vone" || isCompare ? 16 : 32,
+    };
+    if (isCompare) {
+      payload.arches = compareArches;
+      payload.seeds = compareSeeds;
+      try {
+        localStorage.setItem("captcha.trainer.compare_arches", compareArches);
+        localStorage.setItem("captcha.trainer.compare_seeds", compareSeeds);
+        localStorage.setItem("captcha.trainer.compare_epochs", String(compareEpochs));
+      } catch (_) {
+        /* 存储不可用 */
+      }
+    }
     try {
-      await api("/api/train", {
-        mode: selectedMode,
-        steps: Number(steps) || 800,
-        batch: selectedMode === "vone" || selectedMode === "compare_vone" ? 16 : 32,
-      });
+      await api("/api/train", payload);
       stick = true;
       await refresh();
     } catch (error) {
@@ -137,14 +163,47 @@
         on:click={() => start("compare_vone")}
         disabled={status.running}
       >
-        Compare CRNN vs BiLSTM
+        Compare VONE
       </button>
     </div>
+    <div class="toolbar">
+      <label class="hint">
+        arches
+        <select id="train-compare-arches" name="compare-arches" bind:value={compareArches}>
+          <option value="crnn,bilstm">CRNN + BiLSTM</option>
+          <option value="gru">GRU</option>
+          <option value="crnn,gru">CRNN + GRU</option>
+          <option value="bilstm,gru">BiLSTM + GRU</option>
+          <option value="crnn,bilstm,gru">CRNN + BiLSTM + GRU</option>
+        </select>
+      </label>
+      <label class="hint">
+        seeds
+        <input
+          id="train-compare-seeds"
+          name="compare-seeds"
+          type="text"
+          bind:value={compareSeeds}
+          style="width:70px"
+        />
+      </label>
+      <label class="hint">
+        epochs
+        <input
+          id="train-compare-epochs"
+          name="compare-epochs"
+          type="text"
+          bind:value={compareEpochs}
+          style="width:70px"
+        />
+      </label>
+    </div>
     <p class="hint">
-      Comparison runs 150 epochs (from the steps input) × seeds 0,1 on the
-      verified VONE snapshot in <code>datasets/</code>, with separate models in
-      <code>models/compare-pilot/</code>. Production <code>vone.pth</code> is
-      untouched.
+      Comparison runs the selected architecture(s) and seeds on the verified
+      VONE snapshot in <code>datasets/</code>. CRNN + BiLSTM writes
+      <code>models/compare-pilot/</code>; other selections write
+      <code>models/compare-&lt;arches&gt;/</code>. Production
+      <code>vone.pth</code> is untouched.
     </p>
   </section>
 
@@ -186,9 +245,9 @@
         <td>VONE text sample store</td><td><code>vone.pth</code></td>
       </tr>
       <tr>
-        <td>Compare CRNN vs BiLSTM</td><td>VONE</td>
+        <td>Compare VONE</td><td>VONE</td>
         <td>verified VONE snapshot</td>
-        <td><code>compare-pilot/comparison.json</code></td>
+        <td><code>compare-*/comparison.json</code></td>
       </tr>
       <tr>
         <td>Pretrain (synthetic)</td><td>aTrust click</td>
