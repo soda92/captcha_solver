@@ -792,10 +792,10 @@
         </details>
       {/if}
       <div class="toolbar">
-        <button class="secondary" on:click={onUndo} disabled={!points.length}>Undo</button>
+        <button class="secondary" on:click={onUndo} disabled={!points.length} title="Undo last click (Ctrl+Z)">Undo (Ctrl+Z)</button>
         <button class="secondary" on:click={onClear} disabled={!points.length}>Clear</button>
-        <button class="primary" on:click={onSave} disabled={!points.length}>Save</button>
-        <button class="secondary" on:click={onSkip}>Skip</button>
+        <button class="primary" on:click={onSave} disabled={!points.length} title="Save points (Enter)">Save (Enter)</button>
+        <button class="secondary" on:click={onSkip} title="Skip image (S)">Skip (S)</button>
         <label class="hint">
           <input
             id="magnifier"
@@ -924,8 +924,8 @@
           }
         }}
       />
-      <button class="primary" on:click={submitText} disabled={!textCode.trim()}>Save</button>
-      <button class="secondary" on:click={onSkip}>Skip</button>
+      <button class="primary" on:click={submitText} disabled={!textCode.trim()} title="Save code (Enter)">Save (Enter)</button>
+      <button class="secondary" on:click={onSkip} title="Skip image (S when not typing)">Skip (S)</button>
       {#if canVerify}
         <label class="hint">
           <input
@@ -939,6 +939,10 @@
         </label>
       {/if}
     </div>
+    <p class="hint">
+      Keyboard: <kbd>Enter</kbd> save · <kbd>S</kbd> skip (when input is not focused) ·
+      <kbd>?</kbd> help · draft is kept automatically
+    </p>
     <p class="hint code-legend">
       <span class="code-font">0</span> zero ·
       <span class="code-font">O</span> letter O ·

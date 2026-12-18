@@ -571,10 +571,14 @@ import TrainTab from "./components/TrainTab.svelte";
       showHelp = false;
       return;
     }
-    if (
+    const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(
+      event.target.tagName,
+    );
+    const helpKey =
       event.key === "?" &&
-      !["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName)
-    ) {
+      (!typing ||
+        (tab === "label" && mode === "text" && event.target.id === "captcha-code"));
+    if (helpKey) {
       event.preventDefault();
       showHelp = !showHelp;
       return;
