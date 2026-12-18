@@ -262,7 +262,7 @@ def main(argv=None) -> int:
     )
     parser.add_argument(
         "--arch",
-        choices=("bilstm", "crnn"),
+        choices=("bilstm", "crnn", "gru"),
         default="bilstm",
         help="sequence head; bilstm stabilises CTC alignment (default: %(default)s)",
     )
