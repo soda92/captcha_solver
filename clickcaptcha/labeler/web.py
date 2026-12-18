@@ -35,7 +35,12 @@ from .evaluation import (
     run_evaluation,
     run_pipeline_evaluation,
 )
-from .fetch import VERIFY_TTL_SECONDS, Fetcher, verify_record_expired
+from .fetch import (
+    VERIFY_TTL_SECONDS,
+    Fetcher,
+    record_age_seconds,
+    verify_record_expired,
+)
 from .store import (
     load_index,
     rewrite_index,
@@ -668,15 +673,23 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                 app.logger.warning("queue image unreadable: %s: %s", path.name, exc)
                 continue
             record, verifiable, verify_expired = verification_state(context, path)
+            age = record_age_seconds(record, path)
+            remaining = (
+                max(0, math.ceil(VERIFY_TTL_SECONDS - age))
+                if verifiable and age is not None
+                else 0
+            )
             items.append(
                 {
                     "name": path.name,
                     "width": width,
                     "height": height,
                     "fetched_at": record.get("fetched_at", ""),
+                    "age_seconds": None if age is None else int(age),
                     "verifiable": verifiable,
                     "verify_expired": verify_expired,
                     "verify_ttl_seconds": int(VERIFY_TTL_SECONDS),
+                    "verify_remaining_seconds": int(remaining),
                     "suggestion": text_suggestion(context, path),
                 }
             )

@@ -849,15 +849,26 @@ main { padding-top: 6px; }
   flex-wrap: wrap;
   width: 100%;
 }
-.queue-prediction strong {
+.prediction-text {
   flex: 1 1 220px;
   min-width: 0;
   font-family: var(--code-font);
   font-size: clamp(42px, 6.5vw, 96px);
   line-height: 1.05;
   letter-spacing: 0.1em;
-  padding-left: 0.1em;
+  padding: 0 0 0 0.1em;
+  border: none;
+  background: transparent;
   text-align: center;
+  color: var(--text);
+  cursor: pointer;
+}
+.prediction-text:hover:not(:disabled) {
+  color: var(--accent);
+}
+.prediction-text:disabled {
+  opacity: 1;
+  cursor: default;
   color: var(--text);
 }
 .prediction-actions {

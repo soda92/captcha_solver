@@ -29,18 +29,13 @@ FAILURE_BACKOFF = 30.0
 VERIFY_TTL_SECONDS = 2 * 60.0
 
 
-def verify_record_expired(
+def record_age_seconds(
     record: dict,
     image_path: Path | None = None,
     *,
-    ttl: float = VERIFY_TTL_SECONDS,
     now: float | None = None,
-) -> bool:
-    """判断抓取记录是否已经超出网关校验窗口。
-
-    优先使用 index.jsonl 里的 ``fetched_at``；旧记录缺少时间戳时退回图片
-    文件 mtime。完全没有时间信息时按已过期处理。
-    """
+) -> float | None:
+    """抓取时间距今多少秒；无法确定时间时返回 None。"""
     raw = str((record or {}).get("fetched_at") or "").strip()
     timestamp: float | None = None
     if raw:
@@ -54,9 +49,26 @@ def verify_record_expired(
         except OSError:
             timestamp = None
     if timestamp is None:
+        return None
+    return max(0.0, (now if now is not None else time.time()) - timestamp)
+
+
+def verify_record_expired(
+    record: dict,
+    image_path: Path | None = None,
+    *,
+    ttl: float = VERIFY_TTL_SECONDS,
+    now: float | None = None,
+) -> bool:
+    """判断抓取记录是否已经超出网关校验窗口。
+
+    优先使用 index.jsonl 里的 ``fetched_at``；旧记录缺少时间戳时退回图片
+    文件 mtime。完全没有时间信息时按已过期处理。
+    """
+    age = record_age_seconds(record, image_path, now=now)
+    if age is None:
         return True
-    age = (now if now is not None else time.time()) - timestamp
-    return age > ttl or age < -300.0
+    return age > ttl
 
 
 class BaseFetcher:

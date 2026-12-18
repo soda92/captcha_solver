@@ -16,7 +16,31 @@
   let message = "";
   let lastProvider = null;
   let refreshTimer = null;
+  let filter = "all";
   const REFRESH_MS = 2000;
+
+  function statusRank(item) {
+    if (item.verify_expired) return 2;
+    if (item.verifiable) return 0;
+    return 1;
+  }
+
+  $: orderedItems = [...items].sort((a, b) => {
+    const rank = statusRank(a) - statusRank(b);
+    if (rank !== 0) return rank;
+    if (a.verifiable && b.verifiable && !a.verify_expired && !b.verify_expired) {
+      const remA = a.verify_remaining_seconds ?? 9999;
+      const remB = b.verify_remaining_seconds ?? 9999;
+      if (remA !== remB) return remA - remB;
+    }
+    return String(a.name).localeCompare(String(b.name));
+  });
+
+  $: shownItems = orderedItems.filter((item) => {
+    if (filter === "ready") return item.verifiable && !item.verify_expired;
+    if (filter === "expired") return item.verify_expired;
+    return true;
+  });
 
   $: if (provider !== lastProvider) {
     lastProvider = provider;
@@ -42,7 +66,16 @@
 
   onMount(() => {
     refreshTimer = setInterval(() => {
-      if (document.visibilityState === "visible") void load(true);
+      if (document.visibilityState !== "visible") return;
+      const active = document.activeElement;
+      if (
+        active &&
+        active.closest?.(".queue-list") &&
+        ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName)
+      ) {
+        return;
+      }
+      void load(true);
     }, REFRESH_MS);
   });
 
@@ -91,7 +124,22 @@
   <button class="secondary" on:click={load} disabled={loading}>
     {loading ? "Loading…" : "Refresh queue"}
   </button>
-  <span class="status">{items.length} queued</span>
+  <label class="hint">
+    show
+    <select
+      id="queue-filter"
+      name="queue-filter"
+      value={filter}
+      on:change={(event) => (filter = event.target.value)}
+    >
+      <option value="all">all ({items.length})</option>
+      <option value="ready">verify ready</option>
+      <option value="expired">expired</option>
+    </select>
+  </label>
+  <span class="status">
+    {shownItems.length} of {items.length} queued · ready first
+  </span>
 </div>
 {#if error}
   <p class="msg">{error}</p>
@@ -101,9 +149,11 @@
 {/if}
 {#if !loading && !items.length}
   <p class="empty">Queue is empty. New images will be fetched automatically.</p>
+{:else if !loading && !shownItems.length}
+  <p class="empty">No queued images match this filter.</p>
 {:else}
   <div class="queue-list">
-    {#each items as item, index (item.name)}
+    {#each shownItems as item, index (item.name)}
       <QueueRow
         {item}
         {index}

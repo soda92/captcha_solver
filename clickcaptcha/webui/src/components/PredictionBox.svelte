@@ -23,7 +23,13 @@
     model prediction{#if text && level} · {level} confidence{/if}
   </span>
   <div class="prediction-content">
-    <strong class="code-font">{text || "—"}</strong>
+    <button
+      class="prediction-text code-font"
+      type="button"
+      disabled={!text}
+      on:click={onUse}
+      title={text ? "Click to use this prediction" : "No model prediction"}
+    >{text || "—"}</button>
     {#if text}
       <div class="prediction-actions">
         <button class="secondary" on:click={onUse}>Use</button>

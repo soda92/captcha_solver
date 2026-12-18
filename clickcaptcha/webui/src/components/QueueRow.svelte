@@ -12,6 +12,12 @@
 
   let verifyRef = null;
 
+  function formatAge(seconds) {
+    if (seconds === null || seconds === undefined) return "";
+    if (seconds < 60) return `${seconds}s`;
+    return `${Math.floor(seconds / 60)}m`;
+  }
+
   $: imageSrc =
     "/api/inbox/image?name=" +
     encodeURIComponent(item.name) +
@@ -27,9 +33,15 @@
         <span class="tag active-tag">active · shortcuts</span>
       {/if}
       {#if item.verify_expired}
-        <span class="tag warn-tag">verify expired</span>
+        <span class="tag warn-tag">
+          verify expired{#if item.age_seconds !== null && item.age_seconds !== undefined}
+            · {formatAge(item.age_seconds)} ago{/if}
+        </span>
       {:else if item.verifiable}
-        <span class="tag ok-tag">verify ready</span>
+        <span class="tag ok-tag">
+          verify ready{#if item.verify_remaining_seconds}
+            · {item.verify_remaining_seconds}s left{/if}
+        </span>
       {:else}
         <span class="tag">no verify</span>
       {/if}
