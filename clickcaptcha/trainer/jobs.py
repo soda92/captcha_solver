@@ -14,16 +14,16 @@ COMPARE_ARCHES = ("crnn", "bilstm", "gru")
 
 def parse_compare_selection(arches, seeds) -> tuple[str, str]:
     """校验并规范化网页端选择的 VONE 对比架构与随机种子。"""
+    arch_source = "crnn,bilstm" if arches is None else str(arches)
     arch_parts = [
-        item.strip()
-        for item in str(arches or "crnn,bilstm").split(",")
-        if item.strip()
+        item.strip() for item in arch_source.split(",") if item.strip()
     ]
     if not arch_parts or any(item not in COMPARE_ARCHES for item in arch_parts):
         raise ValueError("arches must be comma-separated: crnn, bilstm, gru")
     arch_parts = list(dict.fromkeys(arch_parts))
+    seed_source = "0,1" if seeds is None else str(seeds)
     seed_parts = [
-        item.strip() for item in str(seeds or "0,1").split(",") if item.strip()
+        item.strip() for item in seed_source.split(",") if item.strip()
     ]
     if not 1 <= len(seed_parts) <= 4:
         raise ValueError("seeds must contain 1..4 integers")
