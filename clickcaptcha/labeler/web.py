@@ -129,6 +129,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
     work_lock = threading.Lock()
     prediction_lock = threading.Lock()
     predictions: dict[tuple[str, str], dict] = {}
+    inbox_suggestions: dict[tuple, dict | None] = {}
     history_cache: dict[tuple[str, str, str], dict] = {}
     history_model_key: list[object] = [None]
     history_lock = threading.Lock()
@@ -198,18 +199,37 @@ def create_site(contexts: list[LabelerContext], webui: Path):
         if context.mode == "click":
             return None
         try:
+            stat = path.stat()
+            cache_key = (
+                context.provider,
+                path.name,
+                stat.st_mtime_ns,
+                stat.st_size,
+            )
+        except OSError:
+            cache_key = None
+        if cache_key is not None:
+            cached = inbox_suggestions.get(cache_key, "__miss__")
+            if cached != "__miss__":
+                return cached
+        suggestion = None
+        try:
             predicted = predict_text_sample(path, "")
         except (OSError, ImportError, ValueError):
-            return None
+            predicted = None
         except Exception:  # noqa: BLE001 - model is optional
-            return None
-        if not predicted.get("text"):
-            return None
-        return {
-            "text": predicted["text"],
-            "confidence": predicted.get("confidence"),
-            "margin": predicted.get("margin"),
-        }
+            predicted = None
+        if predicted and predicted.get("text"):
+            suggestion = {
+                "text": predicted["text"],
+                "confidence": predicted.get("confidence"),
+                "margin": predicted.get("margin"),
+            }
+        if cache_key is not None:
+            if len(inbox_suggestions) > 500:
+                inbox_suggestions.clear()
+            inbox_suggestions[cache_key] = suggestion
+        return suggestion
 
     def ensure_queue(context: LabelerContext):
         inbox = context.inbox

@@ -1,4 +1,6 @@
 <script>
+  import { onDestroy, onMount } from "svelte";
+
   import { api } from "../lib/api.js";
   import VerifySection from "./VerifySection.svelte";
 
@@ -9,9 +11,12 @@
 
   let items = [];
   let loading = false;
+  let inFlight = false;
   let error = "";
   let message = "";
   let lastProvider = null;
+  let refreshTimer = null;
+  const REFRESH_MS = 2000;
 
   $: if (provider !== lastProvider) {
     lastProvider = provider;
@@ -27,19 +32,32 @@
     );
   }
 
-  async function load() {
-    loading = true;
-    error = "";
+  async function load(silent = false) {
+    if (inFlight) return;
+    inFlight = true;
+    if (!silent) loading = true;
+    if (!silent) error = "";
     try {
       const data = await api("/api/queue");
       items = data.items || [];
       if (data.error) error = data.error;
     } catch (err) {
-      error = String(err.message || err);
+      if (!silent) error = String(err.message || err);
     } finally {
-      loading = false;
+      inFlight = false;
+      if (!silent) loading = false;
     }
   }
+
+  onMount(() => {
+    refreshTimer = setInterval(() => {
+      if (document.visibilityState === "visible") void load(true);
+    }, REFRESH_MS);
+  });
+
+  onDestroy(() => {
+    if (refreshTimer) clearInterval(refreshTimer);
+  });
 
   async function saveItem(name, code, verify, usedSuggestion) {
     try {
@@ -93,41 +111,49 @@
 {#if !loading && !items.length}
   <p class="empty">Queue is empty. New images will be fetched automatically.</p>
 {:else}
-  <div class="queue-grid">
-    {#each items as item (item.name)}
-      <article class="queue-card">
-        <div class="queue-card-head">
-          <span class="tag">{item.name}</span>
-          {#if item.verify_expired}
-            <span class="tag warn-tag">verify expired</span>
-          {:else if item.verifiable}
-            <span class="tag ok-tag">verify ready</span>
-          {:else}
-            <span class="tag">no verify</span>
-          {/if}
+  <div class="queue-list">
+    {#each items as item, index (item.name)}
+      <article class="queue-row" class:active={index === 0}>
+        <div class="queue-row-main">
+          <div class="queue-row-head">
+            <span class="tag">{item.name}</span>
+            {#if index === 0}
+              <span class="tag active-tag">active · shortcuts</span>
+            {/if}
+            {#if item.verify_expired}
+              <span class="tag warn-tag">verify expired</span>
+            {:else if item.verifiable}
+              <span class="tag ok-tag">verify ready</span>
+            {:else}
+              <span class="tag">no verify</span>
+            {/if}
+          </div>
+          <div class="queue-image">
+            <img
+              src={imageUrl(item.name)}
+              alt={`captcha ${item.name}`}
+              draggable="false"
+              loading="lazy"
+            />
+          </div>
         </div>
-        <div class="queue-image">
-          <img
-            src={imageUrl(item.name)}
-            alt={`captcha ${item.name}`}
-            draggable="false"
-            loading="lazy"
+        <div class="queue-row-side">
+          <VerifySection
+            name={item.name}
+            suggestion={item.suggestion}
+            verifiable={item.verifiable}
+            verifyExpired={item.verify_expired}
+            verifyTtlSeconds={item.verify_ttl_seconds}
+            {verifyChecked}
+            {onVerifyChange}
+            compact={index !== 0}
+            autoFocus={index === 0}
+            globalKeys={index === 0}
+            onSave={(code, verify, used) =>
+              saveItem(item.name, code, verify, used)}
+            onSkip={() => skipItem(item.name)}
           />
         </div>
-        <VerifySection
-          name={item.name}
-          suggestion={item.suggestion}
-          verifiable={item.verifiable}
-          verifyExpired={item.verify_expired}
-          verifyTtlSeconds={item.verify_ttl_seconds}
-          {verifyChecked}
-          {onVerifyChange}
-          compact={true}
-          globalKeys={false}
-          onSave={(code, verify, used) =>
-            saveItem(item.name, code, verify, used)}
-          onSkip={() => skipItem(item.name)}
-        />
       </article>
     {/each}
   </div>

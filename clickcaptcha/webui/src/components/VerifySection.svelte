@@ -20,6 +20,7 @@
   let loadedName = null;
   let saving = false;
   let error = "";
+  let autoFocusActive = false;
 
   $: suggestionText = suggestion && suggestion.text ? suggestion.text : "";
   $: suggestionLevel =
@@ -68,10 +69,13 @@
     usedSuggestion = false;
     error = "";
     saving = false;
-    if (autoFocus) {
-      tick().then(() => inputEl?.focus());
-    }
   }
+
+  $: if (autoFocus && !autoFocusActive && name) {
+    autoFocusActive = true;
+    tick().then(() => inputEl?.focus());
+  }
+  $: if (!autoFocus) autoFocusActive = false;
 
   $: if (name === loadedName) {
     textCode;
@@ -131,9 +135,21 @@
 
   function handleGlobalKey(event) {
     if (!globalKeys || event.defaultPrevented) return;
-    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+    if (["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName)) return;
+    const mod = event.metaKey || event.ctrlKey;
+    if (event.key === "Enter" && mod) {
       event.preventDefault();
       if (canAcceptSuggestion) void acceptSuggestion();
+      return;
+    }
+    if (event.key === "Enter") {
+      event.preventDefault();
+      void saveCode(textCode, verifiable && verifyChecked, usedSuggestion);
+      return;
+    }
+    if (!mod && !event.altKey && event.key.toLowerCase() === "s") {
+      event.preventDefault();
+      void onSkip(name);
     }
   }
 </script>
