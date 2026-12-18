@@ -97,6 +97,21 @@ usable as a solver command for:
 - **vpngui click CAPTCHAs** (coordinates, once a model exists):
   `VPNGUI_CAPTCHA_CLICK_SOLVER=exec:...`
 
+### Guanxin arithmetic CAPTCHA (pure-Go client)
+
+`vpngui`'s 河北冠新 account check runs the math model in pure Go without an
+ONNX runtime. Export the weights from `model_math.onnx` after retraining:
+
+```bash
+.venv/bin/python scripts/export_go_math_model.py \
+  --model model_math.onnx --out ../vpn-gui/pkg/guanxin/captcha_model.bin
+```
+
+The same model is embedded in AWC at
+`shared/guanxin_auth/captcha/model.onnx`. Note the current `model_math.onnx`
+(14 classes) omits the digit `9`; keep the exporter/client mapping in sync if
+the model is retrained with the 15-class `MATH_CHARSET` in `solver/vocab.py`.
+
 ## Label data and train
 
 Captures are labeled by renaming them `<LABEL>_<n>.jpeg` (the trainer reads the
