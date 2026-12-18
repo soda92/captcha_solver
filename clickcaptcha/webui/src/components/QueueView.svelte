@@ -136,6 +136,14 @@
               loading="lazy"
             />
           </div>
+          <div class="queue-prediction" title="Model prediction">
+            <span class="prediction-label">model prediction</span>
+            <strong class="code-font">
+              {item.suggestion && item.suggestion.text
+                ? item.suggestion.text
+                : "—"}
+            </strong>
+          </div>
         </div>
         <div class="queue-row-side">
           <VerifySection

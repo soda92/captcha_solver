@@ -792,10 +792,11 @@ main { padding-top: 6px; }
 }
 .queue-row-main {
   min-width: 0;
+  width: 100%;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 5px;
+  align-items: stretch;
+  gap: 6px;
 }
 .queue-row-side {
   min-width: 0;
@@ -815,13 +816,41 @@ main { padding-top: 6px; }
   background: #fff;
   border-radius: 6px;
   overflow: hidden;
-  max-width: 100%;
-  width: fit-content;
+  width: 100%;
 }
 .queue-image img {
   display: block;
-  width: min(432px, 100%);
+  width: 100%;
   height: auto;
+}
+.queue-prediction {
+  width: 100%;
+  min-height: 70px;
+  padding: 5px 10px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+.queue-prediction .prediction-label {
+  align-self: flex-start;
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.queue-prediction strong {
+  font-family: var(--code-font);
+  font-size: clamp(48px, 8vw, 112px);
+  line-height: 1.05;
+  letter-spacing: 0.1em;
+  padding-left: 0.1em;
+  text-align: center;
+  color: var(--text);
 }
 .queue-row .verify-section {
   min-width: 0;
