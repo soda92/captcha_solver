@@ -74,6 +74,25 @@ class TrainingJob:
                 init = root / "model_phis.pth"
                 if init.is_file():
                     command += ["--init", str(init)]
+            elif mode == "compare_vone":
+                command = [
+                    sys.executable,
+                    "-m",
+                    "clickcaptcha.trainer.compare_vone",
+                    "--samples",
+                    str(root / "datasets"),
+                    "--epochs",
+                    str(steps),
+                    "--batch",
+                    str(batch),
+                    "--seeds",
+                    "0,1",
+                    "--arches",
+                    "crnn,bilstm",
+                    "--verified-only",
+                    "--out-dir",
+                    str(models / "compare-pilot"),
+                ]
             elif mode == "detector":
                 command = [
                     sys.executable,

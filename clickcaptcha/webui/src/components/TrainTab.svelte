@@ -78,7 +78,7 @@
       await api("/api/train", {
         mode: selectedMode,
         steps: Number(steps) || 800,
-        batch: selectedMode === "vone" ? 16 : 32,
+        batch: selectedMode === "vone" || selectedMode === "compare_vone" ? 16 : 32,
       });
       stick = true;
       await refresh();
@@ -96,9 +96,9 @@
 </script>
 
 <p class="hint">
-  Training is global, not tied to the selected provider. The four jobs train
-  <strong>two different solvers</strong>; only <strong>Train VONE</strong>
-  affects VONE.
+  Training is global, not tied to the selected provider. The jobs train
+  <strong>two different solvers</strong>; only <strong>Train VONE</strong> and
+  <strong>Compare VONE</strong> affect VONE.
 </p>
 
 <div class="toolbar">
@@ -106,7 +106,7 @@
     steps
     <input id="train-steps" name="steps" type="text" bind:value={steps} style="width:90px" />
   </label>
-  <span class="hint">epochs for VONE · steps for the click jobs</span>
+  <span class="hint">epochs for VONE / compare · steps for the click jobs</span>
   {#if status.running}
     <span class="status">
       running ({status.seconds}s){#if progress}
@@ -128,9 +128,24 @@
       “steps” = epochs. Writes <code>clickcaptcha/models/vone.pth</code> plus a
       metrics JSON; the previous model is kept as <code>vone.prev.pth</code>.
     </p>
-    <button class="primary" on:click={() => start("vone")} disabled={status.running}>
-      Train VONE (text)
-    </button>
+    <div class="toolbar">
+      <button class="primary" on:click={() => start("vone")} disabled={status.running}>
+        Train VONE (text)
+      </button>
+      <button
+        class="secondary"
+        on:click={() => start("compare_vone")}
+        disabled={status.running}
+      >
+        Compare CRNN vs BiLSTM
+      </button>
+    </div>
+    <p class="hint">
+      Comparison runs 150 epochs (from the steps input) × seeds 0,1 on the
+      verified VONE snapshot in <code>datasets/</code>, with separate models in
+      <code>models/compare-pilot/</code>. Production <code>vone.pth</code> is
+      untouched.
+    </p>
   </section>
 
   <section class="train-card">
@@ -169,6 +184,11 @@
       <tr>
         <td>Train VONE (text)</td><td>VONE</td>
         <td>VONE text sample store</td><td><code>vone.pth</code></td>
+      </tr>
+      <tr>
+        <td>Compare CRNN vs BiLSTM</td><td>VONE</td>
+        <td>verified VONE snapshot</td>
+        <td><code>compare-pilot/comparison.json</code></td>
       </tr>
       <tr>
         <td>Pretrain (synthetic)</td><td>aTrust click</td>

@@ -470,8 +470,10 @@ def create_site(contexts: list[LabelerContext], webui: Path):
     def api_train():
         payload = request.get_json(silent=True) or {}
         mode = str(payload.get("mode", "synthetic"))
-        if mode not in ("synthetic", "finetune", "detector", "vone"):
-            return fail(400, "mode must be synthetic, finetune or detector")
+        if mode not in ("synthetic", "finetune", "detector", "vone", "compare_vone"):
+            return fail(
+                400, "mode must be synthetic, finetune, detector, vone or compare_vone"
+            )
         try:
             steps = int(payload.get("steps", 800) or 800)
             batch = int(payload.get("batch", 32) or 32)
