@@ -1,5 +1,6 @@
 import json
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -571,6 +572,77 @@ class LabelerAPITest(unittest.TestCase):
         self.assertEqual(rejected.status_code, 409)
         self.assertIn("expired", rejected.get_json()["error"])
         self.assertEqual(fetcher.verify_calls, 0)
+
+    def test_queue_view_lists_items_and_serves_images(self):
+        inbox = self.root / "queue-inbox"
+        inbox.mkdir()
+        now = time.time()
+        records = []
+        for index, age in enumerate((30, 7200)):
+            name = f"q{index}.png"
+            image = inbox / name
+            Image.new("RGB", (200, 60), "white").save(image)
+            records.append(
+                {
+                    "file": name,
+                    "cgid": f"CGID{index}",
+                    "gateway": "114.242.85.194:1443",
+                    "fetched_at": time.strftime(
+                        "%Y-%m-%dT%H:%M:%S%z", time.localtime(now - age)
+                    ),
+                }
+            )
+        (inbox / "index.jsonl").write_text(
+            "\n".join(json.dumps(row) for row in records) + "\n", encoding="utf-8"
+        )
+
+        class QueueFetcher:
+            last_image = ""
+            interval = 10
+            max_per_day = 200
+
+            def retry_after(self):
+                return 0
+
+            def daily_allowed(self):
+                return True
+
+            def verify_code(self, code, cgid=None):
+                return {"accepted": True, "ret": 0, "message": "", "captcha_error": False}
+
+        app = create_app(
+            inbox=inbox,
+            sample_root=self.samples,
+            provider="vone",
+            mode="text",
+            webui=self.webui,
+            fetcher=QueueFetcher(),
+            prefetch=1,
+        )
+        client = app.test_client()
+        with patch(
+            "clickcaptcha.labeler.web.predict_text_sample",
+            return_value={
+                "text": "AB12",
+                "confidence": -0.1,
+                "margin": 1.2,
+                "exact": False,
+                "distance": 4,
+                "characters": 0,
+            },
+        ):
+            data = client.get("/api/queue").get_json()
+        self.assertEqual([item["name"] for item in data["items"]], ["q0.png", "q1.png"])
+        self.assertTrue(data["items"][0]["verifiable"])
+        self.assertFalse(data["items"][0]["verify_expired"])
+        self.assertEqual(data["items"][0]["suggestion"]["text"], "AB12")
+        self.assertFalse(data["items"][1]["verifiable"])
+        self.assertTrue(data["items"][1]["verify_expired"])
+        image = client.get("/api/inbox/image?name=q0.png")
+        self.assertEqual(image.status_code, 200)
+        self.assertEqual(image.mimetype, "image/png")
+        self.assertEqual(client.get("/api/inbox/image?name=../x").status_code, 400)
+        self.assertEqual(client.get("/api/inbox/image?name=missing.png").status_code, 404)
 
     def test_unknown_api_is_json_404_and_spa_falls_back(self):
         response = self.client.get("/api/nope")

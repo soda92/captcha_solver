@@ -174,6 +174,61 @@ def create_site(contexts: list[LabelerContext], webui: Path):
             return 0
         return max(0, math.ceil(context.fetcher.retry_after()))
 
+    def verification_state(context: LabelerContext, path: Path):
+        fetcher = context.fetcher
+        record = fetch_records(context.inbox).get(path.name, {})
+        has_binding = bool(
+            record.get("cgid") or getattr(fetcher, "last_image", "") == path.name
+        )
+        verify_expired = bool(
+            fetcher is not None
+            and hasattr(fetcher, "verify_code")
+            and has_binding
+            and verify_record_expired(record, path)
+        )
+        verifiable = bool(
+            fetcher is not None
+            and hasattr(fetcher, "verify_code")
+            and has_binding
+            and not verify_expired
+        )
+        return record, verifiable, verify_expired
+
+    def text_suggestion(context: LabelerContext, path: Path):
+        if context.mode == "click":
+            return None
+        try:
+            predicted = predict_text_sample(path, "")
+        except (OSError, ImportError, ValueError):
+            return None
+        except Exception:  # noqa: BLE001 - model is optional
+            return None
+        if not predicted.get("text"):
+            return None
+        return {
+            "text": predicted["text"],
+            "confidence": predicted.get("confidence"),
+            "margin": predicted.get("margin"),
+        }
+
+    def ensure_queue(context: LabelerContext):
+        inbox = context.inbox
+        fetcher = context.fetcher
+        images = inbox_images(inbox)
+        retry_after = 0.0
+        fetch_error = ""
+        if len(images) < context.prefetch and fetcher is not None and not context.paused:
+            retry_after = fetcher.retry_after()
+            if retry_after <= 0 and fetcher.daily_allowed():
+                try:
+                    fetcher.fetch()
+                except Exception as exc:  # noqa: BLE001 - gateway/network
+                    app.logger.warning("fetch failed: %s", exc)
+                    fetch_error = str(exc)
+                    retry_after = max(60, math.ceil(fetcher.retry_after()))
+            images = inbox_images(inbox)
+        return images, retry_after, fetch_error
+
     def label_action(kind: str, payload: dict):
         context = current_context(payload)
         inbox = context.inbox
@@ -567,28 +622,61 @@ def create_site(contexts: list[LabelerContext], webui: Path):
         content_type = "image/jpeg" if image_suffix(data) == "jpg" else "image/png"
         return Response(data, mimetype=content_type)
 
+    @app.get("/api/inbox/image")
+    def api_inbox_image():
+        context = current_context()
+        name = request.args.get("name", "")
+        if not name or "/" in name or "\\" in name or name.startswith("."):
+            return fail(400, "invalid file name")
+        path = context.inbox / name
+        if not path.is_file():
+            return fail(404, "image not found")
+        data = path.read_bytes()
+        content_type = "image/jpeg" if image_suffix(data) == "jpg" else "image/png"
+        return Response(data, mimetype=content_type)
+
+    @app.get("/api/queue")
+    def api_queue():
+        context = current_context()
+        images, retry_after, fetch_error = ensure_queue(context)
+        items = []
+        for path in images:
+            try:
+                with Image.open(path) as image:
+                    width, height = image.size
+            except Exception as exc:  # noqa: BLE001 - skip corrupt image
+                app.logger.warning("queue image unreadable: %s: %s", path.name, exc)
+                continue
+            record, verifiable, verify_expired = verification_state(context, path)
+            items.append(
+                {
+                    "name": path.name,
+                    "width": width,
+                    "height": height,
+                    "fetched_at": record.get("fetched_at", ""),
+                    "verifiable": verifiable,
+                    "verify_expired": verify_expired,
+                    "verify_ttl_seconds": int(VERIFY_TTL_SECONDS),
+                    "suggestion": text_suggestion(context, path),
+                }
+            )
+        return jsonify(
+            {
+                "provider": context.provider,
+                "mode": context.mode,
+                "items": items,
+                "remaining": len(images),
+                "retry_after": math.ceil(retry_after),
+                "paused": context.paused,
+                "error": fetch_error,
+            }
+        )
+
     @app.get("/api/next")
     def api_next():
         context = current_context()
-        inbox = context.inbox
         fetcher = context.fetcher
-        images = inbox_images(inbox)
-        retry_after = 0.0
-        fetch_error = ""
-        if (
-            len(images) < context.prefetch
-            and fetcher is not None
-            and not context.paused
-        ):
-            retry_after = fetcher.retry_after()
-            if retry_after <= 0 and fetcher.daily_allowed():
-                try:
-                    fetcher.fetch()
-                except Exception as exc:  # noqa: BLE001 - 网关/网络
-                    app.logger.warning("fetch failed: %s", exc)
-                    fetch_error = str(exc)
-                    retry_after = max(60, math.ceil(fetcher.retry_after()))
-            images = inbox_images(inbox)
+        images, retry_after, fetch_error = ensure_queue(context)
         if not images:
             if fetch_error:
                 return jsonify(
@@ -620,36 +708,8 @@ def create_site(contexts: list[LabelerContext], webui: Path):
             if path.suffix.lower() in (".jpg", ".jpeg")
             else path.suffix.lstrip(".")
         )
-        record = fetch_records(inbox).get(path.name, {})
-        has_verify_binding = bool(
-            record.get("cgid") or getattr(fetcher, "last_image", "") == path.name
-        )
-        verify_expired = bool(
-            fetcher is not None
-            and hasattr(fetcher, "verify_code")
-            and has_verify_binding
-            and verify_record_expired(record, path)
-        )
-        verifiable = bool(
-            fetcher is not None
-            and hasattr(fetcher, "verify_code")
-            and has_verify_binding
-            and not verify_expired
-        )
-        suggestion = None
-        if context.mode != "click":
-            try:
-                predicted = predict_text_sample(path, "")
-                if predicted.get("text"):
-                    suggestion = {
-                        "text": predicted["text"],
-                        "confidence": predicted.get("confidence"),
-                        "margin": predicted.get("margin"),
-                    }
-            except (OSError, ImportError, ValueError):
-                suggestion = None
-            except Exception:  # noqa: BLE001 - 模型为可选
-                suggestion = None
+        _record, verifiable, verify_expired = verification_state(context, path)
+        suggestion = text_suggestion(context, path)
         return jsonify(
             {
                 "name": path.name,

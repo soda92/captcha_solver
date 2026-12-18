@@ -1,8 +1,10 @@
 <script>
-  import { onDestroy, tick } from "svelte";
+  import { onDestroy } from "svelte";
 
   import HistoryPanel from "./HistoryPanel.svelte";
   import PairPreviews from "./PairPreviews.svelte";
+  import QueueView from "./QueueView.svelte";
+  import VerifySection from "./VerifySection.svelte";
   import { api } from "../lib/api.js";
 
   export let mode = "click";
@@ -14,6 +16,7 @@
   export let hint = "";
   export let message = "";
   export let prefetch = 0;
+  export let queue = 0;
   export let verifyEnabled = false;
 
   export let onAddPoint = () => {};
@@ -24,13 +27,13 @@
   export let onTextSave = () => {};
   export let onBoxesChange = () => {};
   export let onBoxEditChange = () => {};
+  export let onQueueChanged = async () => {};
+  export let onTextViewChange = () => {};
 
   let imgEl = null;
-  let inputEl = null;
-  let textCode = "";
   let verifyChecked = storedVerify();
+  let textView = storedTextView();
   let currentName = "";
-  let usedSuggestion = false;
   const MAG = 3;
   const LENS = 150;
   let magnifier = storedMagnifier();
@@ -49,7 +52,11 @@
   let proposalSeq = 0;
   $: selectedItem = boxes.find((item) => item.id === selectedBox) || null;
   $: onBoxEditChange(editBoxes);
-  onDestroy(() => onBoxEditChange(false));
+  $: onTextViewChange(mode === "text" && textView === "queue");
+  onDestroy(() => {
+    onBoxEditChange(false);
+    onTextViewChange(false);
+  });
   $: promptBoxCount = boxes.filter((item) => item.role === "prompt").length;
   $: targetBoxCount = boxes.filter((item) => item.target_order != null).length;
   $: distractorCount = boxes.filter(
@@ -86,10 +93,29 @@
     }
   }
 
-  function toggleVerify(event) {
-    verifyChecked = event.target.checked;
+  function setVerifyChecked(value) {
+    verifyChecked = Boolean(value);
     try {
       localStorage.setItem("captcha.verify", verifyChecked ? "1" : "0");
+    } catch (_) {
+      /* 存储不可用 */
+    }
+  }
+
+  function storedTextView() {
+    try {
+      return localStorage.getItem("captcha.labeler.textview") === "queue"
+        ? "queue"
+        : "single";
+    } catch (_) {
+      return "single";
+    }
+  }
+
+  function setTextView(value) {
+    textView = value === "queue" ? "queue" : "single";
+    try {
+      localStorage.setItem("captcha.labeler.textview", textView);
     } catch (_) {
       /* 存储不可用 */
     }
@@ -112,54 +138,8 @@
     }
   }
   $: canVerify = verifyEnabled && Boolean(current && current.verifiable);
-  $: suggestion =
-    current && current.suggestion && current.suggestion.text
-      ? current.suggestion
-      : null;
-  $: suggestionLevel =
-    !suggestion || suggestion.confidence === null || suggestion.confidence === undefined
-      ? ""
-      : suggestion.confidence >= -0.45
-        ? "high"
-        : suggestion.confidence >= -0.7
-          ? "medium"
-          : "low";
-  $: canAcceptSuggestion = Boolean(
-    canVerify && suggestion && suggestionLevel === "high",
-  );
-
-  function draftKey(name) {
-    return `captcha.draft.text.${name}`;
-  }
-
-  function loadTextDraft(name) {
-    try {
-      return localStorage.getItem(draftKey(name)) || "";
-    } catch (_) {
-      return "";
-    }
-  }
-
-  function persistTextDraft() {
-    if (!current) return;
-    try {
-      if (textCode) {
-        localStorage.setItem(draftKey(current.name), textCode);
-      } else {
-        localStorage.removeItem(draftKey(current.name));
-      }
-    } catch (_) {
-      /* 存储不可用 */
-    }
-  }
-
   $: if (current && current.name !== currentName) {
     currentName = current.name;
-    usedSuggestion = false;
-    textCode = loadTextDraft(current.name);
-    if (mode === "text") {
-      tick().then(() => inputEl?.focus());
-    }
     if (mode === "click") {
       boxes = [];
       selectedBox = null;
@@ -187,11 +167,6 @@
         syncBoxes();
       }
     }
-  }
-
-  $: if (current && current.name === currentName) {
-    textCode;
-    persistTextDraft();
   }
 
   function naturalPoint(event) {
@@ -562,16 +537,6 @@
 
   function handleBoxKey(event) {
     if (event.defaultPrevented) return;
-    if (
-      current &&
-      mode === "text" &&
-      event.key === "Enter" &&
-      (event.ctrlKey || event.metaKey)
-    ) {
-      event.preventDefault();
-      if (canAcceptSuggestion) void acceptSuggestion();
-      return;
-    }
     if (!current || mode !== "click") return;
     const key = event.key.toLowerCase();
     const mod = event.metaKey || event.ctrlKey;
@@ -641,44 +606,40 @@
     }
   }
 
-  async function acceptSuggestion() {
-    if (!suggestion) return;
-    const saved = await onTextSave(suggestion.text, true, true);
-    if (saved !== false) textCode = "";
-  }
-
-  async function useSuggestion() {
-    if (!suggestion) return;
-    usedSuggestion = true;
-    textCode = suggestion.text;
-    await tick();
-    if (inputEl) {
-      inputEl.focus();
-      inputEl.select();
-    }
-  }
-
-  async function submitText() {
-    if (!textCode.trim()) return;
-    const saved = await onTextSave(
-      textCode.trim(),
-      canVerify && verifyChecked,
-      usedSuggestion,
-    );
-    if (saved !== false) textCode = "";
-  }
 </script>
 
 <svelte:window on:keydown={handleBoxKey} />
 
-<p class="hint">{hint}</p>
 <p class="msg">{message}</p>
-{#if !current}
-  <p class="empty">
-    Waiting for images. Fetching starts automatically when fewer than
-    {prefetch} are queued.
-  </p>
+{#if mode !== "click"}
+  <div class="toolbar text-view-toolbar">
+    <button
+      class="secondary"
+      class:active={textView === "single"}
+      on:click={() => setTextView("single")}
+    >Single</button>
+    <button
+      class="secondary"
+      class:active={textView === "queue"}
+      on:click={() => setTextView("queue")}
+    >Queue ({queue})</button>
+  </div>
+{/if}
+{#if mode !== "click" && textView === "queue"}
+  <QueueView
+    {provider}
+    {verifyChecked}
+    onVerifyChange={setVerifyChecked}
+    onChanged={onQueueChanged}
+  />
 {:else}
+  <p class="hint">{hint}</p>
+  {#if !current}
+    <p class="empty">
+      Waiting for images. Fetching starts automatically when fewer than
+      {prefetch} are queued.
+    </p>
+  {:else}
   {#if mode === "click" && editBoxes}
     <div class="mode-banner" class:draw={drawBox}>
       <strong>{drawBox ? "DRAW BOX" : "EDIT BOXES"}</strong>
@@ -768,22 +729,6 @@
       ></span>
     {/if}
   </div>
-  {#if mode !== "click" && suggestion}
-    <p class="hint">
-      Model suggestion: <strong class="code-font">{suggestion.text}</strong>
-      {#if suggestionLevel}· {suggestionLevel} confidence{/if}
-      <button class="secondary" on:click={useSuggestion}>Use</button>
-      {#if canAcceptSuggestion}
-        <button
-          class="primary"
-          on:click={acceptSuggestion}
-          title="One throwaway login attempt; saves only if the gateway accepts (Ctrl+Enter)"
-        >
-          Verify &amp; save (Ctrl+Enter)
-        </button>
-      {/if}
-    </p>
-  {/if}
     {#if mode === "click" && points.length}
       <PairPreviews {boxes} image={current.image} {natural} chars={promptChars} />
     {/if}
@@ -922,70 +867,23 @@
       </div>
     </div>
   {:else}
-    <div class="toolbar">
-      <input
-        bind:this={inputEl}
-        id="captcha-code"
-        name="code"
-        type="text"
-        bind:value={textCode}
-        placeholder="captcha code"
-        autocomplete="off"
-        on:keydown={(event) => {
-          if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-            event.preventDefault();
-            if (canAcceptSuggestion) void acceptSuggestion();
-            return;
-          }
-          if (event.key === "Enter") {
-            event.preventDefault();
-            void submitText();
-          }
-        }}
-      />
-      <button class="primary" on:click={submitText} disabled={!textCode.trim()} title="Save code (Enter)">Save (Enter)</button>
-      <button class="secondary" on:click={onSkip} title="Skip image (S when not typing)">Skip (S)</button>
-      {#if canVerify}
-        <label class="hint">
-          <input
-            id="verify-gateway"
-            name="verify"
-            type="checkbox"
-            checked={verifyChecked}
-            on:change={toggleVerify}
-          />
-          Verify with gateway
-        </label>
-      {/if}
-    </div>
-    <p class="hint">
-      Keyboard: <kbd>Enter</kbd> save · <kbd>Ctrl</kbd>+<kbd>Enter</kbd> verify
-      high-confidence suggestion · <kbd>S</kbd> skip (when input is not focused) ·
-      <kbd>?</kbd> help · draft is kept automatically
-    </p>
-    <p class="hint code-legend">
-      <span class="code-font">0</span> zero ·
-      <span class="code-font">O</span> letter O ·
-      <span class="code-font">1</span> one ·
-      <span class="code-font">I</span> cap I ·
-      <span class="code-font">l</span> lower L
-    </p>
-    {#if canVerify}
-      <p class="hint">
-        Live verification submits a throwaway login with the entered code; a
-        wrong code counts as a login attempt. Verify only while the image is
-        displayed.
-      </p>
-    {:else if current && current.verify_expired}
-      <p class="hint warn">
-        This image is older than {Math.round((current.verify_ttl_seconds || 600) / 60)}
-        minutes, so gateway verification is disabled (stale cgid). Save without
-        verification or fetch a fresh image.
-      </p>
-    {/if}
+    <VerifySection
+      name={current.name}
+      suggestion={current.suggestion}
+      verifiable={canVerify}
+      verifyExpired={Boolean(current.verify_expired)}
+      verifyTtlSeconds={current.verify_ttl_seconds || 600}
+      {verifyChecked}
+      onVerifyChange={setVerifyChecked}
+      autoFocus={true}
+      globalKeys={true}
+      onSave={onTextSave}
+      onSkip={onSkip}
+    />
   {/if}
     </aside>
   </div>
+  {/if}
 {/if}
 {#if mode !== "click"}
   <HistoryPanel {provider} version={historyVersion} />

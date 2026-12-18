@@ -132,6 +132,7 @@ import TrainTab from "./components/TrainTab.svelte";
   let reviewEditSha = "";
   let reviewEditRequest = 0;
   let boxEditActive = false;
+  let queueViewActive = false;
   let prediction = null;
   let predictionLoading = false;
   let predictionError = "";
@@ -190,6 +191,7 @@ import TrainTab from "./components/TrainTab.svelte";
 
   function setTab(next) {
     boxEditActive = false;
+    queueViewActive = false;
     tab = next;
     try {
       localStorage.setItem("captcha.labeler.tab", next);
@@ -332,6 +334,14 @@ import TrainTab from "./components/TrainTab.svelte";
     } catch (error) {
       message = String(error.message || error);
     }
+  }
+
+  async function handleQueueChanged(saved) {
+    if (saved) {
+      bumpSession();
+      historyVersion += 1;
+    }
+    await loadNext();
   }
 
   function filteredReview(entries = reviewEntries, filter = reviewFilter) {
@@ -574,10 +584,13 @@ import TrainTab from "./components/TrainTab.svelte";
     const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(
       event.target.tagName,
     );
+    const isCodeInput =
+      event.target.id === "captcha-code" ||
+      Boolean(event.target.classList?.contains("captcha-code-input"));
     const helpKey =
       event.key === "?" &&
       (!typing ||
-        (tab === "label" && mode === "text" && event.target.id === "captcha-code"));
+        (tab === "label" && mode === "text" && isCodeInput));
     if (helpKey) {
       event.preventDefault();
       showHelp = !showHelp;
@@ -611,7 +624,7 @@ import TrainTab from "./components/TrainTab.svelte";
       persistPoints();
       return;
     }
-    if (tab !== "label") return;
+    if (tab !== "label" || queueViewActive) return;
     if (
       event.key.toLowerCase() === "s" &&
       !["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName)
@@ -700,6 +713,7 @@ import TrainTab from "./components/TrainTab.svelte";
       {message}
       {verifyEnabled}
       prefetch={stats.prefetch}
+      queue={stats.queue || 0}
       onAddPoint={addPoint}
       onUndo={undo}
       onClear={clearPoints}
@@ -708,6 +722,8 @@ import TrainTab from "./components/TrainTab.svelte";
       onTextSave={saveText}
       onBoxesChange={setBoxes}
       onBoxEditChange={(value) => (boxEditActive = value)}
+      onQueueChanged={handleQueueChanged}
+      onTextViewChange={(value) => (queueViewActive = value)}
     />
   {:else if tab === "review"}
     <ReviewTab
