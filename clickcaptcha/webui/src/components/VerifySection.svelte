@@ -107,12 +107,12 @@
     }
   }
 
-  async function acceptSuggestion() {
+  export async function acceptSuggestion() {
     if (!canAcceptSuggestion || saving) return;
     await saveCode(suggestionText, true, true);
   }
 
-  async function useSuggestion() {
+  export async function useSuggestion() {
     if (!suggestionText) return;
     usedSuggestion = true;
     textCode = suggestionText;
@@ -157,28 +157,6 @@
 <svelte:window on:keydown={handleGlobalKey} />
 
 <div class="verify-section" class:compact={compact}>
-  {#if suggestionText}
-    <div class="suggestion-line">
-      <span>
-        Model suggestion: <strong class="code-font">{suggestionText}</strong>
-        {#if suggestionLevel}· {suggestionLevel} confidence{/if}
-      </span>
-      <button class="secondary" on:click={useSuggestion} disabled={saving}>
-        Use
-      </button>
-      {#if canAcceptSuggestion}
-        <button
-          class="primary"
-          on:click={acceptSuggestion}
-          disabled={saving}
-          title="One throwaway login attempt; saves only if the gateway accepts (Ctrl+Enter)"
-        >
-          Verify &amp; save (Ctrl+Enter)
-        </button>
-      {/if}
-    </div>
-  {/if}
-
   <div class="toolbar">
     <input
       bind:this={inputEl}

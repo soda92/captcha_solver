@@ -832,25 +832,45 @@ main { padding-top: 6px; }
   background: var(--bg);
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
   justify-content: center;
   gap: 2px;
 }
 .queue-prediction .prediction-label {
-  align-self: flex-start;
   color: var(--muted);
   font-size: 11px;
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
+.prediction-content {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  width: 100%;
+}
 .queue-prediction strong {
+  flex: 1 1 220px;
+  min-width: 0;
   font-family: var(--code-font);
-  font-size: clamp(48px, 8vw, 112px);
+  font-size: clamp(42px, 6.5vw, 96px);
   line-height: 1.05;
   letter-spacing: 0.1em;
   padding-left: 0.1em;
   text-align: center;
   color: var(--text);
+}
+.prediction-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  flex: 0 0 auto;
+}
+.prediction-actions button {
+  padding: 5px 9px;
+  font-size: 12px;
+  white-space: nowrap;
 }
 .queue-row .verify-section {
   min-width: 0;

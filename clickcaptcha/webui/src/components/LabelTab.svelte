@@ -3,6 +3,7 @@
 
   import HistoryPanel from "./HistoryPanel.svelte";
   import PairPreviews from "./PairPreviews.svelte";
+  import PredictionBox from "./PredictionBox.svelte";
   import QueueView from "./QueueView.svelte";
   import VerifySection from "./VerifySection.svelte";
   import { api } from "../lib/api.js";
@@ -31,6 +32,7 @@
   export let onTextViewChange = () => {};
 
   let imgEl = null;
+  let verifyRef = null;
   let verifyChecked = storedVerify();
   let textView = storedTextView();
   let currentName = "";
@@ -732,6 +734,14 @@
     {#if mode === "click" && points.length}
       <PairPreviews {boxes} image={current.image} {natural} chars={promptChars} />
     {/if}
+    {#if mode !== "click"}
+      <PredictionBox
+        suggestion={current.suggestion}
+        verifiable={canVerify}
+        onUse={() => void verifyRef?.useSuggestion()}
+        onVerifySave={() => void verifyRef?.acceptSuggestion()}
+      />
+    {/if}
     </div>
     <aside class="editor-side">
     {#if mode === "click"}
@@ -868,6 +878,7 @@
     </div>
   {:else}
     <VerifySection
+      bind:this={verifyRef}
       name={current.name}
       suggestion={current.suggestion}
       verifiable={canVerify}
