@@ -28,6 +28,7 @@ def bundle(source: Path, dest: Path, providers: list[str]) -> None:
         out = dest / provider
         out.mkdir(parents=True, exist_ok=True)
         lines = []
+        kept_images: set[str] = set()
         for entry in load_index(source, provider):
             record = {k: v for k, v in entry.items() if k not in DROP}
             record["kind"] = record.get("kind") or (
@@ -37,7 +38,16 @@ def bundle(source: Path, dest: Path, providers: list[str]) -> None:
             if not image.is_file():
                 continue
             shutil.copy2(image, out / image.name)
+            kept_images.add(image.name)
             lines.append(json.dumps(record, ensure_ascii=False))
+        # 删除因改标/删样本留下的孤立图片，保持快照与 index.jsonl 一致。
+        for existing in out.iterdir():
+            if (
+                existing.is_file()
+                and existing.suffix.lower() in {".png", ".jpg", ".jpeg"}
+                and existing.name not in kept_images
+            ):
+                existing.unlink()
         (out / "index.jsonl").write_text(
             "\n".join(lines) + ("\n" if lines else ""), encoding="utf-8"
         )

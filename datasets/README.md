@@ -6,8 +6,8 @@ names were removed; there are no credentials, cookies or `cgid` values.
 
 | dir | provider | samples | notes |
 | :--- | :--- | :--- | :--- |
-| `vone/` | VONE text | 264 | 243 verified against the gateway |
-| `atrust/` | aTrust click | 166 | click points + auto prompt/target/distractor boxes |
+| `vone/` | VONE text | 369 | 336 verified against the gateway |
+| `atrust/` | aTrust click | 181 | click points + prompt/target/distractor boxes (some reviewed) |
 
 The layout matches `~/.config/vpngui/captcha-samples/<provider>/`:
 `<label>_<sha12>.png` plus `index.jsonl`.
@@ -41,7 +41,7 @@ gateway/profile/cgid). Commit the result as a new snapshot.
 
 ## Provenance
 
-Snapshot: 2026-12-13. The images are gateway-generated CAPTCHA challenges
+Snapshot: 2026-12-19. The images are gateway-generated CAPTCHA challenges
 collected for solver training. Newer VONE rows may include `suggestion` /
 `assisted` metadata from the labeler (ignored by training). The aTrust samples
 contain vendor-rendered background photos. Treat
