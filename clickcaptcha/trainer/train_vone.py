@@ -125,14 +125,19 @@ def collate(batch):
     return images, torch.cat(targets), lengths
 
 
-def load_vone_entries(samples_root: Path, provider: str) -> list[dict]:
-    return [
+def load_vone_entries(
+    samples_root: Path, provider: str, *, verified_only: bool = False
+) -> list[dict]:
+    entries = [
         entry
         for entry in load_index(samples_root, provider)
         if entry.get("kind", "text") == "text"
         and entry.get("label")
         and entry.get("_file")
     ]
+    if verified_only:
+        entries = [entry for entry in entries if entry.get("verified")]
+    return entries
 
 
 def edit_distance(a: str, b: str) -> int:
@@ -229,6 +234,11 @@ def main(argv=None) -> int:
         help="uppercase labels and use digits+A-Z (VONE accepts case-insensitive answers)",
     )
     parser.add_argument(
+        "--verified-only",
+        action="store_true",
+        help="只使用网关已校验（verified=true）的样本",
+    )
+    parser.add_argument(
         "--init",
         type=Path,
         help="initialise convolution weights from a CRNN checkpoint (e.g. model_phis.pth)",
@@ -287,7 +297,9 @@ def main(argv=None) -> int:
         charset = args.charset or (string.digits + string.ascii_uppercase)
     else:
         charset = args.charset or default_charset()
-    entries = load_vone_entries(args.samples, args.provider)
+    entries = load_vone_entries(
+        args.samples, args.provider, verified_only=args.verified_only
+    )
     if not entries:
         print(
             f"no VONE text samples in {args.samples}/{args.provider}; "
