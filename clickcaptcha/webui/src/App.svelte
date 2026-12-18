@@ -761,6 +761,7 @@ import TrainTab from "./components/TrainTab.svelte";
     <div class="help-panel" role="presentation" on:click|stopPropagation>
       <h2>Keyboard</h2>
       <p><kbd>Enter</kbd> save (click mode / text code)</p>
+      <p><kbd>Ctrl</kbd>+<kbd>Enter</kbd> verify high-confidence text suggestion</p>
       <p><kbd>S</kbd> skip · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo clicks</p>
       <p><kbd>←↑↓→</kbd> nudge the last click (Shift = 5 px)</p>
       <p>

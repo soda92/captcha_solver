@@ -124,6 +124,9 @@
         : suggestion.confidence >= -0.7
           ? "medium"
           : "low";
+  $: canAcceptSuggestion = Boolean(
+    canVerify && suggestion && suggestionLevel === "high",
+  );
 
   function draftKey(name) {
     return `captcha.draft.text.${name}`;
@@ -558,6 +561,17 @@
   }
 
   function handleBoxKey(event) {
+    if (event.defaultPrevented) return;
+    if (
+      current &&
+      mode === "text" &&
+      event.key === "Enter" &&
+      (event.ctrlKey || event.metaKey)
+    ) {
+      event.preventDefault();
+      if (canAcceptSuggestion) void acceptSuggestion();
+      return;
+    }
     if (!current || mode !== "click") return;
     const key = event.key.toLowerCase();
     const mod = event.metaKey || event.ctrlKey;
@@ -759,13 +773,13 @@
       Model suggestion: <strong class="code-font">{suggestion.text}</strong>
       {#if suggestionLevel}· {suggestionLevel} confidence{/if}
       <button class="secondary" on:click={useSuggestion}>Use</button>
-      {#if canVerify && suggestionLevel === "high"}
+      {#if canAcceptSuggestion}
         <button
           class="primary"
           on:click={acceptSuggestion}
-          title="One throwaway login attempt; saves only if the gateway accepts"
+          title="One throwaway login attempt; saves only if the gateway accepts (Ctrl+Enter)"
         >
-          Verify &amp; save
+          Verify &amp; save (Ctrl+Enter)
         </button>
       {/if}
     </p>
@@ -918,6 +932,11 @@
         placeholder="captcha code"
         autocomplete="off"
         on:keydown={(event) => {
+          if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+            event.preventDefault();
+            if (canAcceptSuggestion) void acceptSuggestion();
+            return;
+          }
           if (event.key === "Enter") {
             event.preventDefault();
             void submitText();
@@ -940,7 +959,8 @@
       {/if}
     </div>
     <p class="hint">
-      Keyboard: <kbd>Enter</kbd> save · <kbd>S</kbd> skip (when input is not focused) ·
+      Keyboard: <kbd>Enter</kbd> save · <kbd>Ctrl</kbd>+<kbd>Enter</kbd> verify
+      high-confidence suggestion · <kbd>S</kbd> skip (when input is not focused) ·
       <kbd>?</kbd> help · draft is kept automatically
     </p>
     <p class="hint code-legend">
