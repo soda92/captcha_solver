@@ -2,7 +2,7 @@
 
 > Status: labeler, live verification and a BiLSTM trainer are implemented
 > (`clickcaptcha/`); the model is a **pilot** until the sample store grows.
-> Last updated: 2026-12-13.
+> Last updated: 2026-12-19.
 
 VONE portals (金万维/TopSec) show a 200×60 PNG text CAPTCHA: four characters on
 a white background, one random foreground colour (red/blue/pink/magenta),
@@ -148,6 +148,49 @@ uv run --extra click python -m clickcaptcha.measure_vone --count 30
 
 The 5k–10k figure in the vpngui notes came from the PHIS profile and is **not**
 a VONE requirement — a few hundred verified samples are enough to be useful.
+
+### Architecture comparison and Go prototype (2026-12-19)
+
+The store reached **369 samples (336 gateway-verified)**. `compare_vone.py`
+runs both architectures on identical verified splits, seed, preprocessing and
+PHIS warm start without touching production `vone.pth`:
+
+```bash
+./.venv/bin/python -m clickcaptcha.trainer.compare_vone \
+  --samples datasets --verified-only --epochs 150 --seeds 0,1
+```
+
+Pilot (269 train / 67 val, case-insensitive 200x60, 150 epochs, lr 1e-3):
+
+| arch | seed | greedy exact | char | beam-4 exact | beam-4 char | params | ONNX size | CPU ms |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| CRNN | 0 | 77.6% | 94.0% | **91.0%** | **97.8%** | 398k | 1.52 MB | 2.65 |
+| CRNN | 1 | 0.0% | 6.3% | 0.0% | 3.7% | 398k | 1.52 MB | 2.69 |
+| BiLSTM | 0 | 85.1% | 96.3% | 92.5% | 97.8% | 794k | 3.03 MB | 3.65 |
+| BiLSTM | 1 | 82.1% | 94.8% | 89.6% | 97.4% | 794k | 3.03 MB | 3.58 |
+
+Linear CRNN seed 0 matches BiLSTM with half the weights, but seed 1 collapsed
+to near-blank output. The earlier `--augment --lr 3e-4` stabilization attempt
+overfit (best val char 74%, exact 30%); augments convert binary images to
+grayscale while validation stays binary, so avoid `--augment` for now.
+
+Stability follow-up without augmentation (seed 1, 120 epochs):
+
+| config | val char | greedy exact | beam-4 exact | beam-4 char |
+| :--- | ---: | ---: | ---: | ---: |
+| CRNN lr 5e-4 | collapsed | 0% | 0% | 0% |
+| CRNN lr 3e-4 | 90.3% | 68.7% | 77.6% | 92.5% |
+
+Lowering the learning rate avoids the blank collapse, but at 120 epochs it
+still trails the seed-0 lr 1e-3 run (91.0% beam exact / 97.8% char). The
+unidirectional GRU head (`--arch gru`) is the next middle-ground candidate.
+
+**Pure-Go feasibility prototype**: `vpn-gui/pkg/voneocr` embeds the exported
+linear CRNN weights (`scripts/export_go_vone_model.py`) and runs Pillow-matching
+preprocessing, Conv/ReLU/MaxPool, Linear, LogSoftmax and CTC prefix beam search
+(`beam=24`, hard length 4) in pure Go. On all 369 snapshot images, Go and the
+Python ONNX solver produce **369/369 identical answers** (~140 ms/image CPU).
+It is a prototype only and is not wired into the production client.
 
 ## Inference
 
