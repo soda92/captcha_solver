@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -501,6 +502,75 @@ class LabelerAPITest(unittest.TestCase):
         client.post("/api/fetch?provider=vone", json={"paused": True})
         self.assertTrue(client.get("/api/state?provider=vone").get_json()["paused"])
         self.assertFalse(client.get("/api/state?provider=atrust").get_json()["paused"])
+
+    def test_expired_cgid_disables_gateway_verification(self):
+        inbox = self.root / "expired-inbox"
+        inbox.mkdir()
+        image = inbox / "old.png"
+        Image.new("RGB", (200, 60), "white").save(image)
+        (inbox / "index.jsonl").write_text(
+            json.dumps(
+                {
+                    "file": "old.png",
+                    "gateway": "114.242.85.194:1443",
+                    "cgid": "OLD",
+                    "fetched_at": "2026-12-13T18:07:26+0800",
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+
+        class FakeFetcher:
+            last_image = ""
+            interval = 10
+            max_per_day = 200
+
+            def __init__(self):
+                self.verify_calls = 0
+
+            def retry_after(self):
+                return 0
+
+            def daily_allowed(self):
+                return True
+
+            def verify_code(self, code, cgid=None):
+                self.verify_calls += 1
+                return {"accepted": True, "ret": 0, "message": "", "captcha_error": False}
+
+        fetcher = FakeFetcher()
+        app = create_app(
+            inbox=inbox,
+            sample_root=self.samples,
+            provider="vone",
+            mode="text",
+            webui=self.webui,
+            fetcher=fetcher,
+            prefetch=4,
+        )
+        client = app.test_client()
+        with patch(
+            "clickcaptcha.labeler.web.predict_text_sample",
+            return_value={
+                "text": "4SOY",
+                "confidence": -0.1,
+                "margin": 1.2,
+                "exact": False,
+                "distance": 4,
+                "characters": 0,
+            },
+        ):
+            nxt = client.get("/api/next").get_json()
+        self.assertFalse(nxt["verifiable"])
+        self.assertTrue(nxt["verify_expired"])
+        rejected = client.post(
+            "/api/text",
+            json={"name": "old.png", "code": "4SOY", "verify": True},
+        )
+        self.assertEqual(rejected.status_code, 409)
+        self.assertIn("expired", rejected.get_json()["error"])
+        self.assertEqual(fetcher.verify_calls, 0)
 
     def test_unknown_api_is_json_404_and_spa_falls_back(self):
         response = self.client.get("/api/nope")

@@ -35,7 +35,7 @@ from .evaluation import (
     run_evaluation,
     run_pipeline_evaluation,
 )
-from .fetch import Fetcher
+from .fetch import VERIFY_TTL_SECONDS, Fetcher, verify_record_expired
 from .store import (
     load_index,
     rewrite_index,
@@ -284,6 +284,12 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                         return fail(
                             409,
                             "this image predates verification support; fetch it again",
+                        )
+                    if verify_record_expired(record, image_path):
+                        return fail(
+                            409,
+                            "captcha verification expired (image fetched too long ago); "
+                            "save without verification or fetch a new image",
                         )
                     result = fetcher.verify_code(code, cgid or None)
                     if not result["accepted"]:
@@ -615,10 +621,20 @@ def create_site(contexts: list[LabelerContext], webui: Path):
             else path.suffix.lstrip(".")
         )
         record = fetch_records(inbox).get(path.name, {})
+        has_verify_binding = bool(
+            record.get("cgid") or getattr(fetcher, "last_image", "") == path.name
+        )
+        verify_expired = bool(
+            fetcher is not None
+            and hasattr(fetcher, "verify_code")
+            and has_verify_binding
+            and verify_record_expired(record, path)
+        )
         verifiable = bool(
             fetcher is not None
             and hasattr(fetcher, "verify_code")
-            and (record.get("cgid") or getattr(fetcher, "last_image", "") == path.name)
+            and has_verify_binding
+            and not verify_expired
         )
         suggestion = None
         if context.mode != "click":
@@ -639,6 +655,8 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                 "name": path.name,
                 "suggestion": suggestion,
                 "verifiable": verifiable,
+                "verify_expired": verify_expired,
+                "verify_ttl_seconds": int(VERIFY_TTL_SECONDS),
                 "image": f"data:image/{suffix};base64,"
                 + base64.b64encode(data).decode(),
                 "width": width,

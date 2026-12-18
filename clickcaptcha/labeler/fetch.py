@@ -9,6 +9,7 @@ import re
 import ssl
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 
 import requests
@@ -23,6 +24,39 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 # "会话无效"，则重试一次。
 SESSION_TTL = 60.0
 FAILURE_BACKOFF = 30.0
+#: VONE 的 cgid 只对不久前抓取的图片有效；超过这个时间就禁用网关校验，
+#: 避免把“旧挑战已过期”误报成“验证码输入错误”。
+VERIFY_TTL_SECONDS = 10 * 60.0
+
+
+def verify_record_expired(
+    record: dict,
+    image_path: Path | None = None,
+    *,
+    ttl: float = VERIFY_TTL_SECONDS,
+    now: float | None = None,
+) -> bool:
+    """判断抓取记录是否已经超出网关校验窗口。
+
+    优先使用 index.jsonl 里的 ``fetched_at``；旧记录缺少时间戳时退回图片
+    文件 mtime。完全没有时间信息时按已过期处理。
+    """
+    raw = str((record or {}).get("fetched_at") or "").strip()
+    timestamp: float | None = None
+    if raw:
+        try:
+            timestamp = datetime.strptime(raw, "%Y-%m-%dT%H:%M:%S%z").timestamp()
+        except ValueError:
+            timestamp = None
+    if timestamp is None and image_path is not None:
+        try:
+            timestamp = image_path.stat().st_mtime
+        except OSError:
+            timestamp = None
+    if timestamp is None:
+        return True
+    age = (now if now is not None else time.time()) - timestamp
+    return age > ttl or age < -300.0
 
 
 class BaseFetcher:
@@ -252,8 +286,12 @@ class VoneFetcher(BaseFetcher):
         return {"cgid": cookie} if cookie else {}
 
     @staticmethod
-    def _parse_login_response(body: bytes) -> tuple[int, str]:
-        text = body.decode("utf-8", "replace")
+    def _parse_login_response(body: bytes | str) -> tuple[int, str]:
+        text = (
+            body.decode("utf-8", "replace")
+            if isinstance(body, (bytes, bytearray))
+            else str(body)
+        )
         try:
             payload = json.loads(text)
             return int(payload.get("Ret", 0)), str(payload.get("ErrMsg", ""))

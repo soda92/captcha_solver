@@ -1,4 +1,5 @@
 import json
+import os
 import tempfile
 
 import requests
@@ -145,6 +146,25 @@ class VoneFetcherTest(unittest.TestCase):
             self.assertEqual(len(list(inbox.glob("*.png"))), 1)
             record = json.loads((inbox / "index.jsonl").read_text().splitlines()[-1])
             self.assertEqual(record["cgid"], "TESTCGID")
+
+
+class VerifyExpiryTest(unittest.TestCase):
+    def test_verify_record_expired_uses_fetched_at_and_mtime(self):
+        from clickcaptcha.labeler.fetch import verify_record_expired
+
+        now = 1_800_000_000.0
+        fresh = {"fetched_at": time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(now - 60))}
+        old = {"fetched_at": time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(now - 3600))}
+        self.assertFalse(verify_record_expired(fresh, now=now, ttl=600))
+        self.assertTrue(verify_record_expired(old, now=now, ttl=600))
+        self.assertTrue(verify_record_expired({}, now=now))
+        with tempfile.TemporaryDirectory() as tmp:
+            image = Path(tmp) / "x.png"
+            image.write_bytes(PNG)
+            os.utime(image, (now - 3600, now - 3600))
+            self.assertTrue(verify_record_expired({}, image, now=now, ttl=600))
+            os.utime(image, (now - 30, now - 30))
+            self.assertFalse(verify_record_expired({}, image, now=now, ttl=600))
 
 
 class VoneVerificationTest(unittest.TestCase):

@@ -952,6 +952,12 @@
         wrong code counts as a login attempt. Verify only while the image is
         displayed.
       </p>
+    {:else if current && current.verify_expired}
+      <p class="hint warn">
+        This image is older than {Math.round((current.verify_ttl_seconds || 600) / 60)}
+        minutes, so gateway verification is disabled (stale cgid). Save without
+        verification or fetch a fresh image.
+      </p>
     {/if}
   {/if}
     </aside>
