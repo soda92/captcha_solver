@@ -26,7 +26,7 @@ SESSION_TTL = 60.0
 FAILURE_BACKOFF = 30.0
 #: VONE 的 cgid 只对不久前抓取的图片有效；超过这个时间就禁用网关校验，
 #: 避免把“旧挑战已过期”误报成“验证码输入错误”。
-VERIFY_TTL_SECONDS = 10 * 60.0
+VERIFY_TTL_SECONDS = 2 * 60.0
 
 
 def verify_record_expired(
