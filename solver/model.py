@@ -111,12 +111,46 @@ class CRNNBiLSTM(nn.Module):
         return F.log_softmax(self.fc(x), dim=2)
 
 
+class CRNNGru(nn.Module):
+    """带单向 GRU 序列头的 CRNN（BiLSTM 的轻量折中方案）。
+
+    VONE 原生 200x60 输入；相比 BiLSTM，单向 GRU 参数量约一半，且纯 Go 只
+    需实现逐时间步的三个门矩阵运算，比双向 LSTM 更容易移植。线性头在少数
+    随机种子下会塌缩，若出现该问题可用此架构作为稳定替代。
+    """
+
+    def __init__(self, num_classes, hidden=128):
+        super().__init__()
+        self.conv1 = nn.Conv2d(1, 32, kernel_size=3, padding=1)
+        self.bn1 = nn.BatchNorm2d(32)
+        self.conv2 = nn.Conv2d(32, 64, kernel_size=3, padding=1)
+        self.bn2 = nn.BatchNorm2d(64)
+        self.conv3 = nn.Conv2d(64, 128, kernel_size=3, padding=1)
+        self.bn3 = nn.BatchNorm2d(128)
+        self.conv4 = nn.Conv2d(128, 256, kernel_size=3, padding=1)
+        self.bn4 = nn.BatchNorm2d(256)
+        self.rnn = nn.GRU(256, hidden, num_layers=1, bidirectional=False)
+        self.fc = nn.Linear(hidden, num_classes)
+
+    def forward(self, x):
+        x = F.max_pool2d(F.relu(self.bn1(self.conv1(x))), 2)
+        x = F.max_pool2d(F.relu(self.bn2(self.conv2(x))), 2)
+        x = F.max_pool2d(F.relu(self.bn3(self.conv3(x))), (2, 1))
+        x = F.max_pool2d(F.relu(self.bn4(self.conv4(x))), (4, 1))
+        x = x.squeeze(2).permute(2, 0, 1)
+        x, _ = self.rnn(x)
+        return F.log_softmax(self.fc(x), dim=2)
+
+
 def build_crnn(arch: str, num_classes: int):
     """根据检查点中的架构名称创建模型。
 
-    ``"bilstm"`` 选择 :class:`CRNNBiLSTM`；其他值都回退到更简单的
-    :class:`CRNN`，以保持旧检查点仍可使用。
+    ``"bilstm"`` 选择 :class:`CRNNBiLSTM`，``"gru"`` 选择单向
+    :class:`CRNNGru`；其他值都回退到更简单的 :class:`CRNN`，以保持旧
+    检查点仍可使用。
     """
     if arch == "bilstm":
         return CRNNBiLSTM(num_classes)
+    if arch == "gru":
+        return CRNNGru(num_classes)
     return CRNN(num_classes)

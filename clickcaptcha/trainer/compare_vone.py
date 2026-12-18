@@ -219,7 +219,7 @@ def main(argv=None) -> int:
     arches = parse_csv(args.arches, str)
     seeds = parse_csv(args.seeds, int)
     for arch in arches:
-        if arch not in ("crnn", "bilstm"):
+        if arch not in ("crnn", "bilstm", "gru"):
             parser.error(f"unsupported arch: {arch}")
     if not arches or not seeds:
         parser.error("--arches and --seeds must not be empty")

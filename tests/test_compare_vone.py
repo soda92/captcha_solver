@@ -64,6 +64,15 @@ class CompareVoneTest(unittest.TestCase):
         output = model(torch.rand(2, 1, 60, 200))
         self.assertEqual(tuple(output.shape), (50, 2, 37))
 
+    @unittest.skipUnless(TORCH, "torch not installed")
+    def test_gru_accepts_native_vone_shape(self):
+        import torch
+        from solver.ml_solver import CRNNGru
+
+        model = CRNNGru(37)
+        output = model(torch.rand(2, 1, 60, 200))
+        self.assertEqual(tuple(output.shape), (50, 2, 37))
+
 
 if __name__ == "__main__":
     unittest.main()

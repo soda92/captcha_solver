@@ -15,7 +15,7 @@ from __future__ import annotations
 import torch
 
 from solver.ctc import ctc_prefix_beam_decode  # noqa: F401 - 重新导出的 API
-from solver.model import CRNN, CRNNBiLSTM, build_crnn  # noqa: F401 - 重新导出
+from solver.model import CRNN, CRNNBiLSTM, CRNNGru, build_crnn  # noqa: F401 - 重新导出
 from solver.utils import ImgUtil
 from solver.vocab import build_vocab
 
