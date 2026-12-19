@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import statistics
 import subprocess
@@ -31,6 +32,13 @@ DEFAULT_OUT_DIR = REPO_ROOT / "clickcaptcha" / "models" / "compare"
 
 def parse_csv(value: str, cast):
     return [cast(item.strip()) for item in value.split(",") if item.strip()]
+
+
+def index_fingerprint(samples: Path, provider: str) -> str | None:
+    path = Path(samples) / provider / "index.jsonl"
+    if not path.is_file():
+        return None
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def build_command(
@@ -227,7 +235,7 @@ def main(argv=None) -> int:
     parser.add_argument("--warmup-epochs", type=int, default=0)
     parser.add_argument("--dropout", type=float, default=0.0)
     parser.add_argument("--collapse-patience", type=int, default=20)
-    parser.add_argument("--collapse-threshold", type=float, default=0.08)
+    parser.add_argument("--collapse-threshold", type=float, default=0.12)
     parser.add_argument("--val-fraction", type=float, default=0.2)
     parser.add_argument("--img-width", type=int, default=200)
     parser.add_argument("--img-height", type=int, default=60)
@@ -287,6 +295,7 @@ def main(argv=None) -> int:
 
     rows: list[dict] = []
     commands: list[dict] = []
+    dataset_fingerprint = index_fingerprint(args.samples, args.provider)
     for arch, split_seed, init_seed in runs:
         if split_seed == init_seed:
             out_name = f"vone_{arch}_seed{split_seed}.pth"
@@ -308,6 +317,11 @@ def main(argv=None) -> int:
             continue
         started = time.time()
         subprocess.run(command, check=True)
+        if index_fingerprint(args.samples, args.provider) != dataset_fingerprint:
+            raise RuntimeError(
+                "dataset index changed during the comparison run; "
+                "keep datasets/<provider> stable while comparing"
+            )
         metrics_path = out_path.with_suffix(".json")
         if not metrics_path.is_file():
             raise RuntimeError(f"missing metrics: {metrics_path}")
@@ -357,6 +371,7 @@ def main(argv=None) -> int:
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "config": {
             "samples": str(args.samples),
+            "dataset_fingerprint": dataset_fingerprint,
             "provider": args.provider,
             "arches": arches,
             "seeds": seeds,
