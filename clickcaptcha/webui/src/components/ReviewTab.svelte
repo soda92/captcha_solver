@@ -654,7 +654,7 @@
     }
   }
 
-  async function quickMarkReviewed() {
+  async function quickMarkReviewed(advance = true) {
     if (!entry || !canQuickReview || quickSaving) return;
     quickSaving = true;
     const reviewedBoxes = (entry.boxes || []).map((box) => ({
@@ -669,9 +669,15 @@
       entry.points || [],
     );
     quickSaving = false;
-    if (result && typeof result === "object") {
+    if (!result) return;
+    if (advance) {
+      // R 快速复核后直接跳到下一个未复核样本；Shift+R 只标记当前样本。
+      onNextUnreviewed();
+      return;
+    }
+    if (typeof result === "object") {
       loadBoxesFromEntry(result);
-    } else if (result) {
+    } else {
       boxes = boxes.map((item) => ({ ...item, reviewed: true }));
     }
   }
@@ -700,7 +706,7 @@
       ) {
         if (key === "r") {
           event.preventDefault();
-          void quickMarkReviewed();
+          void quickMarkReviewed(!event.shiftKey);
         } else if (key === "e") {
           event.preventDefault();
           startEdit();
@@ -1129,11 +1135,11 @@
             class="secondary reviewed-toggle"
             class:active={allBoxesReviewed}
             title={canQuickReview
-              ? tr("review.markAllTitleQuick")
+              ? tr("review.markReviewedQuickTitle")
               : allBoxesReviewed
                 ? tr("review.allReviewedTitle")
                 : tr("gallery.fixFirstTitle")}
-            on:click={quickMarkReviewed}
+            on:click={() => quickMarkReviewed(true)}
             disabled={!canQuickReview || quickSaving}
           >
             {quickSaving

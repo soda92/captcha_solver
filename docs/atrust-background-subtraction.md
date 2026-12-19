@@ -90,14 +90,15 @@ it calls `/api/bg-clean` and displays an RGBA image with non-glyph photo pixels
 truly transparent (caption strip remains visible), so the webpage/stage styling
 (white background) shows through and glyph/box review is much easier.
 
-## Results (56-image validation split on the 236-sample snapshot, tolerance 15 px)
+## Results (67-image validation split on the 285-sample snapshot, tolerance 15 px)
 
 | detector / input (residual threshold 20) | target recall | exact-six boxes | point accuracy | exact click | median error |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| `smoke2`, background + template only | 99.4% | 98.2% | 80.4% | 51.8% | 2.2 px |
-| `smoke2`, background + embedder boost | **99.4%** | 98.2% | **85.1%** | **60.7%** | **2.2 px** |
-| `cleanbg` (trained on cleaned scenes), background + embedder | 99.4% | **100%** | 82.1% | 57.1% | 2.2 px |
-| `cleanbg`, raw input + embedder | 88.1% | 78.6% | 67.3% | 37.5% | 3.2 px |
+| `smoke2`, background + template only | 99.5% | 97.0% | 82.1% | 56.7% | 2.0 px |
+| `smoke2`, background + old embedder | 99.5% | 97.0% | 85.1% | 61.2% | 2.0 px |
+| `smoke2`, background + new 285-embedder | **99.5%** | 97.0% | **85.1%** | **65.7%** | 2.0 px |
+| `cleanbg285`, background + new 285-embedder | 99.5% | **100%** | 84.1% | 64.2% | **1.4 px** |
+| `cleanbg285`, background + old embedder | 99.5% | 100% | 81.1% | 55.2% | 2.0 px |
 
 Notes:
 
