@@ -20,7 +20,7 @@ import numpy as np
 THUMB_WIDTH = 34
 THUMB_HEIGHT = 20
 DEFAULT_DISTANCE_THRESHOLD = 18.0
-DEFAULT_CLEAN_THRESHOLD = 25
+DEFAULT_CLEAN_THRESHOLD = 20
 DEFAULT_FILL_VALUE = 128
 MODEL_VERSION = 1
 
@@ -282,6 +282,15 @@ def match_background(
     return best
 
 
+def _luminance_difference(photo: np.ndarray, template: np.ndarray) -> np.ndarray:
+    """用灰度亮度差消除同一背景图的整体色调/max-channel 偏移。"""
+    import cv2
+
+    photo_gray = cv2.cvtColor(photo, cv2.COLOR_BGR2GRAY).astype(np.int16)
+    template_gray = cv2.cvtColor(template, cv2.COLOR_BGR2GRAY).astype(np.int16)
+    return np.abs(photo_gray - template_gray)
+
+
 def clean_image(
     image_bgr: np.ndarray,
     model: BackgroundModel | None,
@@ -301,10 +310,7 @@ def clean_image(
     photo = image_bgr[:start]
     if photo.shape != template.template.shape:
         return image_bgr, None
-    diff = np.max(
-        np.abs(photo.astype(np.int16) - template.template.astype(np.int16)),
-        axis=2,
-    )
+    diff = _luminance_difference(photo, template.template)
     mask = diff >= threshold
     cleaned = image_bgr.copy()
     filled = np.full_like(photo, model.fill_value if model else DEFAULT_FILL_VALUE)
@@ -333,10 +339,7 @@ def transparent_image(
     photo = image_bgr[:start]
     if photo.shape != template.template.shape:
         return None, None
-    diff = np.max(
-        np.abs(photo.astype(np.int16) - template.template.astype(np.int16)),
-        axis=2,
-    )
+    diff = _luminance_difference(photo, template.template)
     mask = (diff >= threshold).astype(np.uint8)
     if dilate > 0:
         size = 2 * dilate + 1
@@ -364,10 +367,7 @@ def residual_mask(
     gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
     start = caption_start(gray)
     photo = image_bgr[:start]
-    diff = np.max(
-        np.abs(photo.astype(np.int16) - template.template.astype(np.int16)),
-        axis=2,
-    )
+    diff = _luminance_difference(photo, template.template)
     return diff.astype(np.uint8), diff >= threshold
 
 

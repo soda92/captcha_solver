@@ -22,6 +22,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from clickcaptcha.backgrounds import DEFAULT_CLEAN_THRESHOLD
 from clickcaptcha.labeler.config import default_samples
 from clickcaptcha.labeler.geometry import dedupe_detection_boxes
 from clickcaptcha.labeler.store import load_index
@@ -214,6 +215,7 @@ def solve_image(
     device: str = "cpu",
     background_model=None,
     no_background: bool = False,
+    clean_threshold: int = DEFAULT_CLEAN_THRESHOLD,
     embedder=None,
     embedder_weight: float = EMBEDDER_WEIGHT,
     no_embedder: bool = False,
@@ -230,7 +232,9 @@ def solve_image(
             else backgrounds.load_default_background_model()
         )
         if bg_model is not None:
-            image, _ = backgrounds.clean_image(image, bg_model)
+            image, _ = backgrounds.clean_image(
+                image, bg_model, threshold=clean_threshold
+            )
     if not no_embedder and embedder is None:
         embedder = load_matching_embedder()
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
@@ -296,6 +300,7 @@ def evaluate_pipeline(
     tolerance: float = 15.0,
     background_model=None,
     no_background: bool = False,
+    clean_threshold: int = DEFAULT_CLEAN_THRESHOLD,
     embedder=None,
     embedder_weight: float = EMBEDDER_WEIGHT,
     no_embedder: bool = False,
@@ -337,7 +342,9 @@ def evaluate_pipeline(
         if bg_model is not None:
             from clickcaptcha import backgrounds
 
-            image, _ = backgrounds.clean_image(image, bg_model)
+            image, _ = backgrounds.clean_image(
+                image, bg_model, threshold=clean_threshold
+            )
         gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
         start = int(entry.get("photo_start") or caption_start(gray))
         if start <= 0 or start >= len(gray):
@@ -474,6 +481,9 @@ def main(argv=None) -> int:
     parser.add_argument("--tolerance", type=float, default=15.0)
     parser.add_argument("--background-model", type=Path, default=None)
     parser.add_argument("--no-background", action="store_true")
+    parser.add_argument(
+        "--clean-threshold", type=int, default=DEFAULT_CLEAN_THRESHOLD
+    )
     parser.add_argument("--no-embedder", action="store_true")
     parser.add_argument("--embedder-weight", type=float, default=EMBEDDER_WEIGHT)
     parser.add_argument("--json", action="store_true")
@@ -498,6 +508,7 @@ def main(argv=None) -> int:
         tolerance=args.tolerance,
         background_model=bg_model,
         no_background=args.no_background,
+        clean_threshold=args.clean_threshold,
         embedder_weight=args.embedder_weight,
         no_embedder=args.no_embedder,
     )

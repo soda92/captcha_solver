@@ -37,8 +37,10 @@ Module: `clickcaptcha/backgrounds.py`.
    - Fall back to the original image if no template is close enough.
 
 3. **Clean the scene**
-   - Compute `max(abs(photo - template))` per pixel.
-   - Keep pixels with residual `>= 25`; replace all other photo pixels with
+   - Compute grayscale luminance difference `abs(gray(photo) - gray(template))`
+     per pixel; using luminance instead of max RGB difference avoids treating
+     color-graded/tinted variants of the same background as foreground.
+   - Keep pixels with residual `>= 20`; replace all other photo pixels with
      gray (`128`), leaving the caption strip untouched.
    - The cleaned image is used for both YOLO detection and template matching.
 
@@ -72,6 +74,13 @@ uv run --extra click python -m clickcaptcha.pipeline \
 # raw images only
 uv run --extra click python -m clickcaptcha.pipeline \
   --evaluate --provider atrust --split val --no-background
+
+# sweep the residual threshold on the fixed validation split
+uv run --extra click python scripts/tune_background_threshold.py \
+  --samples datasets --provider atrust --thresholds 12,16,20,25
+
+# export a background-cleaned dataset, retrain, and compare end-to-end
+bash scripts/train_clean_background_detector.sh
 ```
 
 The labeler's `/api/detect` and `/api/propose` paths also use the background
@@ -83,11 +92,11 @@ truly transparent (caption strip remains visible), so the webpage/stage styling
 
 ## Results (56-image validation split on the 236-sample snapshot, tolerance 15 px)
 
-| detector / input | target recall | exact-six boxes | point accuracy | exact click | median error |
+| detector / input (residual threshold 20) | target recall | exact-six boxes | point accuracy | exact click | median error |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| `smoke2`, background + template only | 99.4% | 98.2% | 80.4% | 55.4% | 2.2 px |
-| `smoke2`, background + embedder boost | **99.4%** | 98.2% | **81.0%** | **58.9%** | **2.2 px** |
-| `cleanbg` (trained on cleaned scenes), background + embedder | 98.8% | **100%** | 78.6% | 55.4% | 2.2 px |
+| `smoke2`, background + template only | 99.4% | 98.2% | 80.4% | 51.8% | 2.2 px |
+| `smoke2`, background + embedder boost | **99.4%** | 98.2% | **85.1%** | **60.7%** | **2.2 px** |
+| `cleanbg` (trained on cleaned scenes), background + embedder | 99.4% | **100%** | 82.1% | 57.1% | 2.2 px |
 | `cleanbg`, raw input + embedder | 88.1% | 78.6% | 67.3% | 37.5% | 3.2 px |
 
 Notes:
