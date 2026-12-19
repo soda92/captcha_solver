@@ -178,14 +178,35 @@ dialog is preferable.
   coverage at 94.9% precision; min assignment margin `>= 0.117` gives 27%
   coverage at 100% precision. Reproduce with
   `scripts/calibrate_atrust_matcher.py`.
-- **In progress / next:** controlled embedder experiments comparing baseline,
-  `--curve-aug`, and hard-negative/edited-sample mining
-  (`--hard-negatives --background-negatives --edited-weight 2.0`) on the same
-  fixed split; after choosing a winner, re-run weight calibration because a
-  better embedder changes the optimal weight and gate. Use
-  `scripts/train_atrust_embedder.sh` with `CURVE_AUG=1`, `HARD_NEGATIVES=1`,
-  `BACKGROUND_NEGATIVES=1`, or `EDITED_WEIGHT=2.0` to keep each run in its own
-  `runs/atrust-<timestamp>/` directory.
+- **Curve augmentation and hard-negative experiments (done):** controlled
+  embedder runs on the 78-image split showed no win over the current default:
+
+  | embedder candidate | best weight | point accuracy | exact click |
+  | :--- | ---: | ---: | ---: |
+  | **current `embedder_ft.pt` (285)** | **0.15** | **86.3%** | **66.7% (52/78)** |
+  | fresh 328 baseline | 0.10-0.15 | 85.5% | 65.4% (51/78) |
+  | `--curve-aug` | 0.10-0.15 | 85.5% | 65.4% (51/78) |
+  | `--hard-negatives --background-negatives --edited-weight 2.0` | 0.10-0.15 | 83.8% | 64.1% (50/78) |
+
+  Neither experiment beat the current default, so nothing was promoted; keep
+  candidates and `results.json` under git-ignored
+  `runs/atrust-exp-328-v2/`. The hard-negative/edited-weight run overfit the
+  small edited subset slightly; curve augmentation roughly matched the fresh
+  baseline. A model.train() restore after validation was reverted because it
+  degraded the fresh baseline (46/78).
+- **Methodology caveat:** embedder fine-tuning currently uses a random
+  20% validation split from the same snapshot, while end-to-end evaluation uses
+  a different hash-based split; images can appear in embedder training and the
+  pipeline validation split at the same time. All candidates shared this
+  caveat, but future comparisons should hold out the pipeline validation
+  entries from embedder fine-tuning for an unbiased estimate.
+- **Next experiment:** error taxonomy on the remaining 26/78 validation
+  failures (wrong similar glyph vs localized point vs detector issue) before
+  further training, then either lower-amplitude curve augmentation or
+  full-pipeline hard negatives (including distractor boxes) only if the failure
+  classes justify it. Use `scripts/train_atrust_embedder.sh` with `CURVE_AUG=1`,
+  `HARD_NEGATIVES=1`, `BACKGROUND_NEGATIVES=1`, or `EDITED_WEIGHT=2.0` to keep
+  each run in its own `runs/atrust-<timestamp>/` directory.
 
 ## Evaluation protocol and guardrails
 
