@@ -381,11 +381,12 @@
   async function detectWithModel() {
     if (!current || mode !== "click" || detecting) return;
     const name = current.name;
+    const seq = ++proposalSeq;
     activeModel = selectedModel;
     detecting = true;
     try {
       const data = await api("/api/detect", { name, model: activeModel });
-      if (!current || current.name !== name) return;
+      if (!current || current.name !== name || seq !== proposalSeq) return;
       const nextPoints = (data.points || [])
         .map((point) => [Number(point[0]), Number(point[1])])
         .filter(
@@ -400,7 +401,6 @@
       if (!nextPoints.length) {
         throw new Error(tr("label.detectNoPoints"));
       }
-      proposalSeq += 1;
       pointsKey = nextPoints.map((point) => point.join(",")).join(";");
       onSetPoints(nextPoints);
       applyProposal(data.proposal || {}, true, true, nextPoints);
@@ -424,6 +424,7 @@
 
   function resetBoxes() {
     proposalSeq += 1;
+    detecting = false;
     boxes = [];
     selectedBox = null;
     drawBox = false;
@@ -733,6 +734,12 @@
       return;
     }
     if (["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName)) return;
+    if (!mod && key === "d") {
+      event.preventDefault();
+      if (event.shiftKey) resetBoxes();
+      else void detectWithModel();
+      return;
+    }
     if (!editBoxes) {
       if (!mod && key === "e") {
         event.preventDefault();
