@@ -122,9 +122,7 @@
     return true;
   }
 
-  $: clickEntries = entries.filter(
-    (entry) => (entry.kind || "click") === "click",
-  );
+  $: clickEntries = entries.filter((entry) => entry.kind === "click");
   $: shown = clickEntries.filter((entry) => matchesFilter(entry, filter));
   $: counts = {
     all: clickEntries.length,

@@ -607,7 +607,10 @@ def create_site(contexts: list[LabelerContext], webui: Path):
     def api_labeled_list():
         context = current_context()
         entries = [
-            {k: v for k, v in entry.items() if not k.startswith("_")}
+            {
+                **{k: v for k, v in entry.items() if not k.startswith("_")},
+                "kind": kind_of(entry),
+            }
             for entry in load_index(context.sample_root, context.provider)
         ]
         return jsonify({"entries": entries})

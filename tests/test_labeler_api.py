@@ -659,3 +659,44 @@ class LabelerAPITest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LegacyKindAPITest(unittest.TestCase):
+    def test_labeled_list_adds_default_kind_for_legacy_text_entries(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            inbox = root / "inbox"
+            samples = root / "samples"
+            webui = root / "webui"
+            inbox.mkdir()
+            webui.mkdir()
+            (webui / "index.html").write_text("<html>ok</html>", encoding="utf-8")
+            sample_dir = samples / "vone"
+            sample_dir.mkdir(parents=True)
+            image = sample_dir / "ABCD_0123456789ab.png"
+            Image.new("RGB", (200, 60), "white").save(image, format="PNG")
+            image_sha = __import__("hashlib").sha256(image.read_bytes()).hexdigest()
+            (sample_dir / "index.jsonl").write_text(
+                json.dumps(
+                    {
+                        "provider": "vone",
+                        "label": "ABCD",
+                        "image_sha256": image_sha,
+                        "file": image.name,
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            app = create_app(
+                inbox=inbox,
+                sample_root=samples,
+                provider="vone",
+                mode="text",
+                webui=webui,
+                fetcher=None,
+                prefetch=4,
+            )
+            entries = app.test_client().get("/api/labeled/list").get_json()["entries"]
+            self.assertEqual(len(entries), 1)
+            self.assertEqual(entries[0]["kind"], "text")
