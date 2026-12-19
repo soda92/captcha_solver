@@ -310,6 +310,7 @@ export const zhCN: Record<MessageKey, string> = {
   "label.bgFilter": "去背景",
   "label.bgFilterTitle": "用固定背景模板过滤照片背景，只保留透明底字形",
   "label.bgFilterNoMatch": "没有匹配到此图片的背景模板。",
+  "label.modelAccuracy": "模型准确率",
   "label.pointsCount": "{count} 个点",
   "label.selectedPoint": "已选中 #{n}",
   "label.pointTitle": "点 {n}：点击选中 · 拖动移动 · Delete 删除",

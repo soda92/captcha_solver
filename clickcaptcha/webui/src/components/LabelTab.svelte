@@ -36,6 +36,7 @@
   export let message = "";
   export let prefetch = 0;
   export let queue = 0;
+  export let modelAccuracy = null;
   export let verifyEnabled = false;
   export let paused = false;
   export let saving = false;
@@ -1224,6 +1225,36 @@
           </span>
         {/if}
       </div>
+      {#if modelAccuracy}
+        <div
+          class="model-accuracy-widget"
+          title={tr("gallery.modelAcceptedDetail", {
+            accepted: modelAccuracy.accepted,
+            total: modelAccuracy.assisted,
+          })}
+        >
+          <div class="model-accuracy-head">
+            <span>{tr("label.modelAccuracy")}</span>
+            <strong>
+              {modelAccuracy.rate != null
+                ? `${(Number(modelAccuracy.rate) * 100).toFixed(1)}%`
+                : "—"}
+            </strong>
+          </div>
+          <div class="model-accuracy-bar" aria-hidden="true">
+            <span
+              style={`width:${modelAccuracy.assisted
+                ? Math.round(Number(modelAccuracy.rate) * 100)
+                : 0}%`}
+            ></span>
+          </div>
+          <div class="model-accuracy-counts">
+            <span class="ok">{tr("gallery.outcomeAccepted")} {modelAccuracy.accepted}</span>
+            <span class="warn">{tr("gallery.outcomeEdited")} {modelAccuracy.edited}</span>
+            <span class="muted">{tr("gallery.modelManual")} {modelAccuracy.manual}</span>
+          </div>
+        </div>
+      {/if}
     </div>
   {:else}
     <VerifySection

@@ -88,12 +88,30 @@ def stats(
 
     click = sum(1 for e in entries if kind_of(e) == "click")
     text = sum(1 for e in entries if kind_of(e) == "text")
+    accepted = sum(
+        1
+        for e in entries
+        if kind_of(e) == "click" and e.get("suggestion_outcome") == "accepted"
+    )
+    edited = sum(
+        1
+        for e in entries
+        if kind_of(e) == "click" and e.get("suggestion_outcome") == "edited"
+    )
+    assisted = accepted + edited
     state = load_fetch_state(inbox)
     calibration = load_calibration()
     return {
         "queue": len(inbox_images(inbox)),
         "labeled_click": click,
         "labeled_text": text,
+        "model_accuracy": {
+            "accepted": accepted,
+            "edited": edited,
+            "assisted": assisted,
+            "manual": max(0, click - assisted),
+            "rate": round(accepted / assisted, 4) if assisted else None,
+        },
         "fetch": {
             "date": state.get("date", ""),
             "count": int(state.get("count", 0)),

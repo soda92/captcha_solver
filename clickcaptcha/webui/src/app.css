@@ -485,6 +485,41 @@ kbd {
 }
 .action-dock .toolbar { margin: 4px 0; }
 .action-dock .hint { margin: 0; }
+.model-accuracy-widget {
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+.model-accuracy-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.model-accuracy-head span { color: var(--muted); }
+.model-accuracy-head strong { font-size: 15px; }
+.model-accuracy-bar {
+  height: 4px;
+  margin: 5px 0;
+  border-radius: 2px;
+  background: rgba(127, 127, 127, 0.25);
+  overflow: hidden;
+}
+.model-accuracy-bar span {
+  display: block;
+  height: 100%;
+  background: #52c41a;
+}
+.model-accuracy-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.model-accuracy-counts .ok { color: #52c41a; }
+.model-accuracy-counts .warn { color: #faad14; }
 .dock-hint {
   margin: 2px 0 4px;
   color: var(--muted);

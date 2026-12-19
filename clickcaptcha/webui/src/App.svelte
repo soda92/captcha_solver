@@ -122,7 +122,7 @@ import TrainTab from "./components/TrainTab.svelte";
   }
 
   let verifyEnabled = false;
-  let stats = { queue: 0, labeled_click: 0, labeled_text: 0, fetch: {}, interval: 0, prefetch: 0, calibration: null };
+  let stats = { queue: 0, labeled_click: 0, labeled_text: 0, fetch: {}, interval: 0, prefetch: 0, calibration: null, model_accuracy: null };
 
   let current = null;
   let points = [];
@@ -801,6 +801,7 @@ import TrainTab from "./components/TrainTab.svelte";
       prefetch={stats.prefetch}
       queue={stats.queue || 0}
       paused={Boolean(stats.paused)}
+      modelAccuracy={stats.model_accuracy || null}
       saving={savingPoints}
       onToggleFetch={toggleFetch}
       onAddPoint={addPoint}

@@ -335,6 +335,10 @@ class BoxAPITest(unittest.TestCase):
         self.assertEqual(entry["suggestion_outcome"], "accepted")
         self.assertEqual(entry["suggestion_model"], "atrust_yolo_smoke2.pt")
         self.assertEqual(len(entry["suggestion_boxes"]), 3)
+        stats = self.client.get("/api/stats").get_json()
+        self.assertEqual(stats["model_accuracy"]["accepted"], 1)
+        self.assertEqual(stats["model_accuracy"]["edited"], 0)
+        self.assertEqual(stats["model_accuracy"]["rate"], 1.0)
 
     def test_propose_endpoint_and_errors(self):
         with patch(

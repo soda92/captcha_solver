@@ -172,6 +172,7 @@ export interface PrefetchStats {
   interval: number;
   prefetch: number;
   calibration: { threshold?: number } | null;
+  model_accuracy?: ClickGalleryStats | null;
   paused?: boolean;
   cooldown?: number;
   provider?: string;

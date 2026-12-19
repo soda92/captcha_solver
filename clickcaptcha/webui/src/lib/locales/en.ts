@@ -308,6 +308,7 @@ export const en = {
   "label.bgFilter": "Clean bg",
   "label.bgFilterTitle": "Show only glyphs on a truly transparent background using the fixed-background template",
   "label.bgFilterNoMatch": "No matching background template for this image.",
+  "label.modelAccuracy": "Model accuracy",
   "label.pointsCount": "{count} point(s)",
   "label.selectedPoint": "selected #{n}",
   "label.pointTitle": "Point {n}: click to select · drag to move · Delete removes",
