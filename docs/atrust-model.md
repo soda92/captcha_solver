@@ -25,7 +25,7 @@ tracked, but a fresh clone must rebuild/download them.
 | Background templates | `atrust_backgrounds.npz` | Generated from samples; 5 templates with cluster counts `35 / 43 / 57 / 45 / 40` (built from the 220-sample snapshot at build time). Rebuild after adding background types. |
 | Glyph detector | `atrust_yolo_smoke2.pt` | **Default detector.** YOLO11n, trained 2026-12-14, 20 epochs, imgsz 416, batch 8, CPU, no flips, `degrees=15`, seed 0. |
 | Glyph detector (candidate) | `atrust_yolo_cleanbg285.pt` | Candidate fine-tuned from `smoke2` on background-cleaned 285 data, 20 epochs, same geometry settings. Kept as a selectable checkpoint; not default. |
-| Matching embedder | `embedder_ft.pt` (+ `.json`) | **Active embedder** used by `pipeline.match_candidates()` at weight `0.25` (`pipeline.EMBEDDER_WEIGHT`). 128-d, 342-char vocab. Fine-tuned 2026-12-19 from `embedder.pt` on the 285 snapshot. |
+| Matching embedder | `embedder_ft.pt` (+ `.json`) | **Active embedder** used by `pipeline.match_candidates()` at calibrated weight `0.15` (`pipeline.EMBEDDER_WEIGHT`). 128-d, 342-char vocab. Fine-tuned 2026-12-19 from `embedder.pt` on the 285 snapshot. |
 | Matching embedder (base) | `embedder.pt` | Synthetic triplet pretraining checkpoint (1500 steps, batch 32, margin 0.3, seed 0, 2026-12-13); kept as the fine-tuning init. |
 
 ### Loading and selection
@@ -102,8 +102,8 @@ tolerance 15 px per point:
   --evaluate --provider atrust --split val
 ```
 
-Measured 2026-12-19 with the active `atrust_backgrounds.npz` and
-`embedder_ft.pt`:
+Historical 2026-12-19 results at the then-default weight `0.25` (the default
+was later recalibrated to `0.15`; see the 328-snapshot calibration below):
 
 | pipeline | target recall | exact-six boxes | point accuracy | exact click | median error |
 | :--- | ---: | ---: | ---: | ---: | ---: |
@@ -118,6 +118,51 @@ missing sixth box, but `smoke2` has slightly better point/exact-click accuracy,
 so `smoke2` stays the default. Re-run the Models-tab **Evaluate** action after
 changing checkpoints so the `.eval.json` sidecar is not stale.
 
+### 2026-12-20 328-snapshot matcher calibration
+
+On the fixed 78-image validation split of the 328 snapshot (67 old val + 11 new
+samples), using `smoke2` + `embedder_ft.pt`:
+
+| embedder weight | point accuracy | exact click |
+| ---: | ---: | ---: |
+| 0.10 | 84.6% | 61.5% (48/78) |
+| **0.15 (new default)** | **86.3%** | **66.7% (52/78)** |
+| 0.20 | 85.5% | 65.4% (51/78) |
+| 0.25 (old default) | 84.6% | 64.1% (50/78) |
+| 0.30 | 83.3% | 60.3% (47/78) |
+
+Detector metrics are unchanged across weights (target recall 99.6%, exact-six
+~98.7% with the local 220-snapshot background model), confirming the gain is
+from assignment/ranking rather than detection. Assignment modes (`sum`, `row_z`,
+`row_norm`) tie at weight `0.15`; keep `sum`.
+
+The retrained 328 candidates did **not** beat the current default on this split:
+`smoke2 + embedder_ft_328` peaked at 51/78 exact (65.4% at w=0.10), and
+`cleanbg328 + embedder_ft` peaked at 51/78 (65.4% at w=0.15). They are kept under
+`runs/atrust-328/` as candidates; the default checkpoints remain `smoke2` +
+`embedder_ft.pt`.
+
+Confidence/margin gating curves for the calibrated default (min per-point
+confidence is `pipeline` `confidence`; assignment margin is the gap between the
+best and best-alternative global assignment):
+
+| gate | coverage | exact among submitted |
+| :--- | ---: | ---: |
+| no gate | 100% | 66.7% (52/78) |
+| min confidence ≥ 0.543 | 76% | 79.7% (47/59) |
+| min confidence ≥ 0.603 | 50% | 94.9% (37/39) |
+| min assignment margin ≥ 0.064 | 50% | 92.3% (36/39) |
+| min assignment margin ≥ 0.117 | 27% | 100% (21/21) |
+
+`AtrustSolver` now exposes `point_confidences`, `point_row_margins` and
+`point_assignment_margins` and accepts optional `--min-confidence` /
+`--min-assignment-margin` flags; below threshold it returns
+`captcha_not_solvable` (422) so the client can fall back without submitting a
+wrong attempt. A conservative starting gate is confidence `0.60` (~50% coverage,
+~95% precision on this split); choose a lower threshold if automation coverage
+matters more. Use `scripts/calibrate_atrust_matcher.py` to reproduce the sweep
+and thresholds.
+
 ## Local serving for validation
 
 The packaged `vpngui-wails` app now bundles an ONNX export of this pipeline and
@@ -130,8 +175,10 @@ development/manual wrapper for the PyTorch checkpoints:
 
 It preloads `atrust_yolo_smoke2.pt`, `embedder_ft.pt` and
 `atrust_backgrounds.npz`, serves `GET /health` and `POST /solve`, and returns
-the click coordinates plus the pipeline confidence and model identifier. Start
-the GUI with:
+the click coordinates plus pipeline confidence, per-point confidence/margins and
+the model identifier. Optional `--min-confidence 0.60` or
+`--min-assignment-margin 0.12` enables server-side abstention. Start the GUI
+with:
 
 ```bash
 VPNGUI_CAPTCHA_CLICK_SOLVER=http://127.0.0.1:8099/solve \

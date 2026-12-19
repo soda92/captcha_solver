@@ -163,6 +163,22 @@ distribution shifts that offline validation misses. Use confidence buckets to
 decide when automatic submission is safe and when fallback to the interactive
 dialog is preferable.
 
+## Results so far (2026-12-20)
+
+- **Embedder weight sweep (done):** on the 78-image 328 val split, weight `0.15`
+  reached **86.3% point / 66.7% exact (52/78)** versus 84.6% / 64.1% (50/78) at
+  the old `0.25`. Default promoted to `0.15`.
+- **328 retrain candidates (done):** `embedder_ft_328` best 51/78 exact and
+  `cleanbg328` best 51/78; neither beat the current default, so both remain in
+  `runs/atrust-328/` without promotion.
+- **Margin/confidence gate (done):** min confidence `>= 0.603` gives 50%
+  coverage at 94.9% precision; min assignment margin `>= 0.117` gives 27%
+  coverage at 100% precision. Reproduce with
+  `scripts/calibrate_atrust_matcher.py`.
+- **Next experiment:** hard-example/hard-negative fine-tuning focused on edited
+  and low-margin samples, then re-run this calibration because a better
+  embedder can change the optimal weight and gate.
+
 ## Evaluation protocol and guardrails
 
 - Compare every candidate on the **same deterministic validation split** and

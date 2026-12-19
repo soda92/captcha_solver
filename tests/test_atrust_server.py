@@ -1,7 +1,12 @@
 import importlib.util
 import unittest
 
-from clickcaptcha.atrust_server import MAX_IMAGE_BYTES, create_app, main
+from clickcaptcha.atrust_server import (
+    MAX_IMAGE_BYTES,
+    check_confidence,
+    create_app,
+    main,
+)
 
 FLASK = importlib.util.find_spec("flask") is not None
 
@@ -62,6 +67,24 @@ class AtrustServerTest(unittest.TestCase):
         self.assertEqual(response.status_code, 413)
         self.assertEqual(response.get_json()["error"], "image_too_large")
         self.assertEqual(self.calls, [])
+
+    def test_confidence_and_margin_gates(self):
+        result = {
+            "confidence": 0.58,
+            "point_assignment_margins": [0.12, 0.05, 0.08],
+        }
+        check_confidence(result)
+        check_confidence(result, min_confidence=0.55)
+        check_confidence(result, min_assignment_margin=0.04)
+        with self.assertRaises(ValueError):
+            check_confidence(result, min_confidence=0.60)
+        with self.assertRaises(ValueError):
+            check_confidence(result, min_assignment_margin=0.06)
+        with self.assertRaises(ValueError):
+            check_confidence(
+                {"confidence": 0.9, "point_assignment_margins": []},
+                min_assignment_margin=0.01,
+            )
 
     def test_non_loopback_host_is_refused(self):
         with self.assertRaises(SystemExit):

@@ -348,8 +348,9 @@ falling back to the human click dialog:
 ```bash
 VPNGUI_CAPTCHA_CLICK_SOLVER=http://127.0.0.1:8099/solve
 VPNGUI_CAPTCHA_CLICK_MAX_AUTO=1
-# Optional after calibrating precision by confidence bucket:
-# VPNGUI_CAPTCHA_CLICK_MIN_CONFIDENCE=0.8
+# Optional after calibrating precision by confidence bucket
+# (2026-12-20 328 val: 0.60 => ~50% coverage, ~95% precision):
+# VPNGUI_CAPTCHA_CLICK_MIN_CONFIDENCE=0.60
 ```
 
 `vpnc` can use the same endpoint with `--captcha-url` (click answers are the JSON

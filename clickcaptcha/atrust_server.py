@@ -29,6 +29,30 @@ MAX_IMAGE_BYTES = 2 << 20
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
 
+def check_confidence(
+    result: dict,
+    *,
+    min_confidence: float = 0.0,
+    min_assignment_margin: float = 0.0,
+) -> None:
+    """低于置信度/分配 margin 阈值时拒绝提交，交由客户端回退或重试。"""
+    confidence = float(result.get("confidence") or 0.0)
+    if min_confidence > 0 and confidence < min_confidence:
+        raise ValueError(
+            f"confidence {confidence:.3f} below threshold {min_confidence:.3f}"
+        )
+    margins = result.get("point_assignment_margins") or []
+    if min_assignment_margin > 0:
+        if not margins:
+            raise ValueError("assignment margin unavailable")
+        min_margin = min(float(value) for value in margins)
+        if min_margin < min_assignment_margin:
+            raise ValueError(
+                f"assignment margin {min_margin:.3f} below threshold "
+                f"{min_assignment_margin:.3f}"
+            )
+
+
 class AtrustSolver:
     """已加载全部模型资源的线程安全求解器。"""
 
@@ -42,6 +66,8 @@ class AtrustSolver:
         conf: float = 0.15,
         imgsz: int = 416,
         device: str = "cpu",
+        min_confidence: float = 0.0,
+        min_assignment_margin: float = 0.0,
     ) -> None:
         self.detector_path = Path(detector_path or default_model_path())
         self.embedder_path = Path(embedder_path or default_embedder_path())
@@ -65,6 +91,8 @@ class AtrustSolver:
         self.conf = float(conf)
         self.imgsz = int(imgsz)
         self.device = device
+        self.min_confidence = max(0.0, float(min_confidence))
+        self.min_assignment_margin = max(0.0, float(min_assignment_margin))
         self.version = (
             f"{self.detector_path.stem}+{self.embedder_path.stem}"
         )
@@ -79,6 +107,8 @@ class AtrustSolver:
             "conf": self.conf,
             "imgsz": self.imgsz,
             "clean_threshold": self.clean_threshold,
+            "min_confidence": self.min_confidence,
+            "min_assignment_margin": self.min_assignment_margin,
         }
 
     def solve(self, payload: bytes) -> dict:
@@ -94,9 +124,20 @@ class AtrustSolver:
                 clean_threshold=self.clean_threshold,
                 embedder=self.embedder,
             )
+        check_confidence(
+            result,
+            min_confidence=self.min_confidence,
+            min_assignment_margin=self.min_assignment_margin,
+        )
         return {
             "coordinates": result["coordinates"],
             "confidence": result["confidence"],
+            "point_confidences": result.get("point_confidences") or [],
+            "point_row_margins": result.get("point_row_margins") or [],
+            "point_assignment_margins": result.get(
+                "point_assignment_margins"
+            )
+            or [],
             "model": self.version,
         }
 
@@ -153,6 +194,8 @@ def _parse_args(argv=None):
     parser.add_argument("--conf", type=float, default=0.15)
     parser.add_argument("--imgsz", type=int, default=416)
     parser.add_argument("--device", default="cpu")
+    parser.add_argument("--min-confidence", type=float, default=0.0)
+    parser.add_argument("--min-assignment-margin", type=float, default=0.0)
     return parser.parse_args(argv)
 
 
@@ -176,6 +219,8 @@ def main(argv=None) -> int:
         conf=args.conf,
         imgsz=args.imgsz,
         device=args.device,
+        min_confidence=args.min_confidence,
+        min_assignment_margin=args.min_assignment_margin,
     )
     app = create_app(solver.solve, solver.info())
     server = make_server(args.host, args.port, app, threaded=True)

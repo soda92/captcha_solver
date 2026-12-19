@@ -22,7 +22,8 @@ from .detector import MODELS_DIR, detect_boxes
 
 LOCAL_PATCH = 56
 LOCAL_PAD = 12
-EMBEDDER_WEIGHT = 0.25
+# 2026-12-20 校准：在 328 样本验证集上 0.15 的 exact 高于 0.25。
+EMBEDDER_WEIGHT = 0.15
 _EMBEDDER_CACHE: dict[str, object] = {}
 
 

@@ -112,9 +112,9 @@ Notes:
   matching accuracy/median localization: clean white glyphs remove photo clutter
   from template matching.
 - `pipeline.match_candidates()` combines template correlation with the fine-tuned
-  `embedder_ft.pt` cosine score at weight `0.25` when available (disable with
-  `--no-embedder`). Embedder boost improves both point accuracy and exact clicks
-  over template matching alone.
+  `embedder_ft.pt` cosine score at calibrated weight `0.15` when available
+  (disable with `--no-embedder`). Embedder boost improves both point accuracy
+  and exact clicks over template matching alone.
 - Clean-scene detector training (`export_boxes --clean-background`) gives perfect
   six-box counts but slightly lower matching accuracy than `smoke2`; `smoke2 +
   background + embedder` remains the default best combination.

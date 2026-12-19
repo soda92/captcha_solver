@@ -1,5 +1,6 @@
 # Agent instructions
 
+- Reply to the user in English by default; switch language if the user asks.
 - Always commit completed changes to git before finishing a task.
 - Prefer `rg` (ripgrep) over plain `grep` for searching files.
 - Run relevant lint/format/tests before committing.
