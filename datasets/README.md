@@ -7,7 +7,7 @@ names were removed; there are no credentials, cookies or `cgid` values.
 | dir | provider | samples | notes |
 | :--- | :--- | :--- | :--- |
 | `vone/` | VONE text | 432 | 392 verified against the gateway |
-| `atrust/` | aTrust click | 214 | click points + prompt/target/distractor boxes (some reviewed) |
+| `atrust/` | aTrust click | 220 | click points + prompt/target/distractor boxes (84 reviewed; duplicate glyph boxes cleaned) |
 
 The layout matches `~/.config/vpngui/captcha-samples/<provider>/`:
 `<label>_<sha12>.png` plus `index.jsonl`.

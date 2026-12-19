@@ -19,6 +19,7 @@ from .boxes import (
     normalize_prompt_chars,
     propose_boxes,
 )
+from .geometry import dedupe_glyph_boxes
 from .config import (
     fetch_records,
     gateway_index,
@@ -299,8 +300,11 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                 with Image.open(image_path) as opened:
                     image_width, image_height = opened.size
                 prompt_chars = normalize_prompt_chars(payload.get("prompt_chars") or [])
-                boxes = normalize_boxes(
-                    payload.get("boxes") or [], image_width, image_height
+                boxes = dedupe_glyph_boxes(
+                    normalize_boxes(
+                        payload.get("boxes") or [], image_width, image_height
+                    ),
+                    points=points,
                 )
                 extra: dict = {}
                 proposal_photo_start: int | None = None
@@ -334,7 +338,9 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                                     and item["target_order"] not in have_targets
                                 ):
                                     boxes.append(item)
-                            boxes = normalize_boxes(boxes, image_width, image_height)
+                            boxes = dedupe_glyph_boxes(
+                                normalize_boxes(boxes, image_width, image_height)
+                            )
                         except Exception:  # noqa: BLE001 - 可选
                             pass
                     extra["boxes"] = boxes
@@ -350,10 +356,12 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                 else:
                     try:
                         proposal = propose_boxes(image_path, points)
-                        boxes = normalize_boxes(
-                            boxes_from_proposal(proposal),
-                            image_width,
-                            image_height,
+                        boxes = dedupe_glyph_boxes(
+                            normalize_boxes(
+                                boxes_from_proposal(proposal),
+                                image_width,
+                                image_height,
+                            )
                         )
                         if boxes:
                             extra["boxes"] = boxes
@@ -1042,7 +1050,9 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                 width, height = image.size
         except Exception as exc:  # noqa: BLE001 - 损坏/缺失的图像
             return fail(404, f"cannot read sample image: {exc}")
-        boxes = normalize_boxes(payload.get("boxes") or [], width, height)
+        boxes = dedupe_glyph_boxes(
+            normalize_boxes(payload.get("boxes") or [], width, height)
+        )
         if not boxes:
             return fail(400, "expected at least one box", "invalid_boxes")
         raw_points = payload.get("points")

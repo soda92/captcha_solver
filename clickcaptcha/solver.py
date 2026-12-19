@@ -96,16 +96,61 @@ def _group(parts: list[list[int]]) -> list[list[int]]:
     return parts
 
 
+#: 三个待点击字形在字幕条中的归一化 x 区间（中英文提示词布局都覆盖）。
+CAPTION_GLYPH_SLOTS = ((0.42, 0.55), (0.56, 0.70), (0.71, 0.86))
+
+
+def _slot_caption_glyphs(caption: np.ndarray) -> list[list[int]] | None:
+    """按三个固定槽位提取字幕字形，合并分离的竖笔/横笔碎片。"""
+    height, width = caption.shape
+    mask = caption < 140
+    parts = []
+    for box in _components(mask):
+        box_width = box[2] - box[0] + 1
+        box_height = box[3] - box[1] + 1
+        if _is_quote(box) or (box_width <= 3 and box_height <= 6):
+            continue
+        # 字幕条上缘可能带入照片底部的细线（y<=4），不参与槽位合并。
+        if box[3] < 6:
+            continue
+        parts.append(box)
+    glyphs: list[list[int]] = []
+    for lo, hi in CAPTION_GLYPH_SLOTS:
+        xmin, xmax = lo * width, hi * width
+        members = [
+            box
+            for box in parts
+            if xmin <= (box[0] + box[2]) / 2.0 <= xmax
+        ]
+        if not members:
+            return None
+        x1 = min(box[0] for box in members)
+        y1 = min(box[1] for box in members)
+        x2 = max(box[2] for box in members)
+        y2 = max(box[3] for box in members)
+        area = sum(box[4] for box in members)
+        box_width = x2 - x1 + 1
+        box_height = y2 - y1 + 1
+        if not (7 <= box_width <= 32 and 7 <= box_height <= 28):
+            return None
+        glyphs.append([x1, y1, x2, y2, area])
+    return glyphs
+
+
 def caption_templates(
     gray: np.ndarray, start: int
 ) -> tuple[np.ndarray, list[list[int]]]:
     """返回字幕区域以及需要点击的字形框，按从左到右排列。
 
-    字幕内容形如“按顺序点击 "A" "B" "C"”（或对应的英文表述）。提示词要么
-    比 CJK 字形更窄，要么会合并成较宽的组，因此字幕中字形大小的连通域从右往左
-    数，恰好就是按点击顺序排列的目标字符。
+    字幕内容形如“请依次点击 "A" "B" "C"”或对应的英文表述。待点击的三个字形
+    位于字幕条右侧三个相对固定的槽位；优先按槽位合并笔画，兼容中文提示词
+    中的“击”等字形词混入以及“川”等被拆成多段竖笔的情况。槽位缺失时回退到
+    按右侧三个字形大小的连通域提取。
     """
     caption = gray[start:]
+    glyphs = _slot_caption_glyphs(caption)
+    if glyphs is not None:
+        return caption, glyphs
     mask = caption < 140
     # 在合并连通域之前先丢弃引号短划，避免它们单独形成或合并进目标字形框。
     # 字幕中最右侧的三个字形大小的连通域就是需要点击的三个字符。

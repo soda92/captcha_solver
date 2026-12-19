@@ -28,6 +28,18 @@ def main(argv=None) -> int:
         action="store_true",
         help="only export samples whose boxes are all marked reviewed",
     )
+    parser.add_argument(
+        "--min-glyphs",
+        type=int,
+        default=0,
+        help="skip samples with fewer glyph boxes after deduplication",
+    )
+    parser.add_argument(
+        "--max-glyphs",
+        type=int,
+        default=0,
+        help="skip samples with more glyph boxes after deduplication",
+    )
     args = parser.parse_args(argv)
     summary = export_boxes(
         args.samples,
@@ -35,6 +47,8 @@ def main(argv=None) -> int:
         args.provider,
         val_fraction=args.val_fraction,
         reviewed_only=args.reviewed_only,
+        min_glyphs=args.min_glyphs,
+        max_glyphs=args.max_glyphs,
     )
     print(json.dumps(summary, indent=2))
     return 0

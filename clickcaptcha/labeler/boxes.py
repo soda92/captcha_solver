@@ -28,6 +28,7 @@ from .geometry import (
     _point_box_cost,  # noqa: F401
     _point_box_distance,  # noqa: F401
     _rotated_aabb,
+    dedupe_glyph_boxes,
 )
 from .proposal_detectors import (
     _detect_yolo_boxes,
@@ -311,6 +312,50 @@ def propose_boxes(
                     )
         except Exception as exc:  # noqa: BLE001 - 框提议为尽力而为
             logger.debug("distractor proposals failed: %s", exc)
+    if proposal["glyph_boxes"] or proposal["target_boxes"]:
+        records: list[dict] = []
+        for target in proposal["target_boxes"]:
+            records.append(
+                {
+                    "role": "glyph",
+                    "target_order": target.get("order"),
+                    "box": target["box"],
+                    "angle": target.get("angle"),
+                    "source": target.get("source", "match"),
+                    "score": target.get("score"),
+                }
+            )
+        for glyph in proposal["glyph_boxes"]:
+            records.append(
+                {
+                    "role": "glyph",
+                    "box": glyph["box"],
+                    "source": glyph.get("source", "detector"),
+                    "score": glyph.get("score"),
+                }
+            )
+        cleaned = dedupe_glyph_boxes(records, points=clean_points)
+        proposal["target_boxes"] = [
+            {
+                "order": item["target_order"],
+                "box": item["box"],
+                "angle": item.get("angle", 0.0) or 0.0,
+                "score": item.get("score"),
+                "source": item.get("source", "match"),
+            }
+            for item in cleaned
+            if item.get("target_order") is not None
+        ]
+        proposal["target_boxes"].sort(key=lambda item: item["order"])
+        proposal["glyph_boxes"] = [
+            {
+                "box": item["box"],
+                "source": item.get("source", "detector"),
+                "score": item.get("score"),
+            }
+            for item in cleaned
+            if item.get("target_order") is None
+        ]
     return proposal
 
 
@@ -413,6 +458,64 @@ def backfill_boxes(
     return counts
 
 
+def clean_stored_boxes(
+    sample_root: Path,
+    provider: str = "atrust",
+    *,
+    backup_path: Path | None = None,
+    verbose: bool = True,
+) -> dict:
+    """就地清理已保存样本中的嵌套/重复字形框，保留目标顺序等元数据。"""
+    directory = provider_dir(sample_root, provider)
+    index_path = directory / "index.jsonl"
+    try:
+        lines = index_path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return {"total": 0, "updated": 0, "boxes_before": 0, "boxes_after": 0}
+    if backup_path is not None:
+        backup_path.parent.mkdir(parents=True, exist_ok=True)
+        backup_path.write_text(
+            "\n".join(lines) + ("\n" if lines else ""), encoding="utf-8"
+        )
+    counts = {"total": 0, "updated": 0, "boxes_before": 0, "boxes_after": 0}
+    out_lines = []
+    for line in lines:
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError:
+            out_lines.append(line)
+            continue
+        if (entry.get("kind") or "click") != "click" or not entry.get("boxes"):
+            out_lines.append(line)
+            continue
+        counts["total"] += 1
+        before = entry.get("boxes") or []
+        after = dedupe_glyph_boxes(before, points=entry.get("points") or [])
+        counts["boxes_before"] += sum(
+            1 for box in before if box.get("role") == "glyph"
+        )
+        counts["boxes_after"] += sum(
+            1 for box in after if box.get("role") == "glyph"
+        )
+        if len(after) != len(before):
+            entry["boxes"] = after
+            counts["updated"] += 1
+            if verbose:
+                print(
+                    f"cleaned {entry.get('label')}: {len(before)} -> {len(after)} boxes",
+                    flush=True,
+                )
+        out_lines.append(json.dumps(entry, ensure_ascii=False))
+    if counts["updated"]:
+        tmp = index_path.with_name(".index.jsonl.tmp")
+        tmp.write_text(
+            "\n".join(out_lines) + ("\n" if out_lines else ""), encoding="utf-8"
+        )
+        os.chmod(tmp, 0o600)
+        tmp.replace(index_path)
+    return counts
+
+
 def _crop(image, box: list[int], padding: int):
     x1 = max(0, box[0] - padding)
     y1 = max(0, box[1] - padding)
@@ -442,6 +545,8 @@ def export_boxes(
     val_fraction: float = 0.2,
     padding: int = 2,
     reviewed_only: bool = False,
+    min_glyphs: int = 0,
+    max_glyphs: int = 0,
 ) -> dict:
     """导出 YOLO 场景框 + 提示/目标裁剪图 + pairs.jsonl。
 
@@ -482,6 +587,8 @@ def export_boxes(
         "pairs": 0,
         "skipped": 0,
         "reviewed_only": reviewed_only,
+        "min_glyphs": min_glyphs,
+        "max_glyphs": max_glyphs,
     }
     for entry in entries:
         sha = str(entry.get("image_sha256") or "")
@@ -508,8 +615,16 @@ def export_boxes(
             except Exception:  # noqa: BLE001
                 summary["skipped"] += 1
                 continue
-        boxes = normalize_boxes(boxes, width, height)
+        boxes = dedupe_glyph_boxes(
+            normalize_boxes(boxes, width, height), points=entry.get("points") or []
+        )
         if not boxes:
+            summary["skipped"] += 1
+            continue
+        glyph_count = sum(1 for box in boxes if box["role"] == "glyph")
+        if (min_glyphs and glyph_count < min_glyphs) or (
+            max_glyphs and glyph_count > max_glyphs
+        ):
             summary["skipped"] += 1
             continue
         if not photo_start:

@@ -13,9 +13,14 @@ from clickcaptcha.labeler.boxes import (
     _nearest_yolo_box,
     backfill_boxes,
     boxes_from_proposal,
+    clean_stored_boxes,
     export_boxes,
     normalize_boxes,
     normalize_prompt_chars,
+)
+from clickcaptcha.labeler.geometry import (
+    dedupe_detection_boxes,
+    dedupe_glyph_boxes,
 )
 from clickcaptcha.labeler.proposal_detectors import resolve_proposal_yolo
 
@@ -109,6 +114,47 @@ class BoxHelpersTest(unittest.TestCase):
             "other.pt",
         ):
             self.assertIsNone(resolve_proposal_yolo(name))
+
+    def test_dedupe_glyph_boxes_prefers_click_and_merges_target_order(self):
+        boxes = [
+            {"role": "prompt", "order": 1, "box": [1, 1, 5, 5], "source": "caption"},
+            {
+                "role": "glyph",
+                "box": [151, 21, 187, 58],
+                "target_order": 1,
+                "angle": 12.0,
+                "source": "match",
+            },
+            {"role": "glyph", "box": [161, 30, 185, 52], "source": "detector"},
+            {
+                "role": "glyph",
+                "box": [76, 65, 108, 95],
+                "target_order": 2,
+                "angle": -5.0,
+                "source": "match",
+            },
+            {"role": "glyph", "box": [88, 66, 119, 93], "source": "yolo"},
+        ]
+        result = dedupe_glyph_boxes(boxes, points=[[169, 41], [87, 78]])
+        glyphs = [item for item in result if item["role"] == "glyph"]
+        self.assertEqual(len(glyphs), 2)
+        by_order = {item["target_order"]: item for item in glyphs}
+        self.assertEqual(by_order[1]["box"], [161, 30, 185, 52])
+        self.assertEqual(by_order[1]["angle"], 12.0)
+        self.assertEqual(by_order[2]["box"], [76, 65, 108, 95])
+        self.assertEqual(by_order[2]["angle"], -5.0)
+
+    def test_dedupe_detection_boxes_suppresses_nested_and_caps(self):
+        boxes = [
+            (10.0, 10.0, 50.0, 50.0, 0.9),
+            (20.0, 20.0, 40.0, 40.0, 0.8),  # 完全嵌套在第一个框内
+            (60.0, 10.0, 80.0, 30.0, 0.7),
+            (90.0, 10.0, 110.0, 30.0, 0.6),
+        ]
+        result = dedupe_detection_boxes(boxes, max_boxes=2)
+        self.assertEqual(len(result), 2)
+        self.assertEqual(result[0][:4], (10.0, 10.0, 50.0, 50.0))
+        self.assertEqual(result[1][:4], (60.0, 10.0, 80.0, 30.0))
 
     def test_boxes_from_proposal(self):
         boxes = normalize_boxes(
@@ -417,6 +463,90 @@ class BoxAPITest(unittest.TestCase):
         self.assertEqual(len(boxes), 1)
         self.assertEqual(boxes[0]["photo_start"], 80)
         self.assertTrue((dest / "data.yaml").is_file())
+
+    def test_export_min_glyphs_skips_incomplete_samples(self):
+        for index, glyph_count in enumerate((6, 5)):
+            image = self.root / f"min-{index}.png"
+            Image.new("RGB", (100, 100), (250 - index, 250, 250)).save(image)
+            boxes = [
+                {
+                    "role": "prompt",
+                    "order": order,
+                    "box": [5 + order * 12, 82, 15 + order * 12, 92],
+                    "source": "caption",
+                }
+                for order in (1, 2, 3)
+            ]
+            boxes += [
+                {
+                    "role": "glyph",
+                    "box": [5 + idx * 10, 5, 13 + idx * 10, 15],
+                    "source": "yolo",
+                }
+                for idx in range(glyph_count)
+            ]
+            save_sample(
+                sample_root=self.samples,
+                provider="atrust",
+                image_path=image,
+                gateway="g",
+                kind="click",
+                points=[[20, 20], [50, 20], [70, 20]],
+                extra={"boxes": boxes, "boxes_source": "review", "photo_start": 80},
+            )
+        dest = self.root / "min-glyphs"
+        summary = export_boxes(
+            self.samples, dest, "atrust", val_fraction=0.0, min_glyphs=6
+        )
+        self.assertEqual(summary["images"], 1)
+        self.assertEqual(summary["skipped"], 1)
+        self.assertEqual(summary["glyph_boxes"], 6)
+
+    def test_clean_stored_boxes_dedupes_in_place_with_backup(self):
+        image = self.root / "clean.png"
+        Image.new("RGB", (100, 100), "white").save(image)
+        save_sample(
+            sample_root=self.samples,
+            provider="atrust",
+            image_path=image,
+            gateway="g",
+            kind="click",
+            points=[[20, 20], [50, 20]],
+            extra={
+                "boxes": sample_boxes(),
+                "boxes_source": "review",
+                "photo_start": 80,
+            },
+        )
+        # 添加一个与第一个目标框嵌套重复的干扰框。
+        path = self.samples / "atrust" / "index.jsonl"
+        entry = json.loads(path.read_text(encoding="utf-8").splitlines()[0])
+        entry["boxes"].append(
+            {
+                "role": "glyph",
+                "box": [15, 15, 25, 25],
+                "source": "yolo",
+                "reviewed": True,
+            }
+        )
+        path.write_text(json.dumps(entry, ensure_ascii=False) + "\n", encoding="utf-8")
+        backup = self.root / "index.pre-clean"
+        summary = clean_stored_boxes(
+            self.samples, "atrust", backup_path=backup, verbose=False
+        )
+        self.assertEqual(summary["updated"], 1)
+        self.assertTrue(backup.is_file())
+        cleaned = load_index(self.samples, "atrust")[0]
+        glyphs = [box for box in cleaned["boxes"] if box["role"] == "glyph"]
+        self.assertEqual(len(glyphs), 3)
+        self.assertEqual(
+            sorted(
+                box["target_order"]
+                for box in glyphs
+                if box.get("target_order") is not None
+            ),
+            [1, 2],
+        )
 
     def test_review_boxes_update_in_place(self):
         image = self.root / "review.png"

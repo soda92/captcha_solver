@@ -23,6 +23,7 @@ import cv2
 import numpy as np
 
 from clickcaptcha.labeler.config import default_samples
+from clickcaptcha.labeler.geometry import dedupe_detection_boxes
 from clickcaptcha.labeler.store import load_index
 from clickcaptcha.solver import _match_template, caption_start, caption_templates
 
@@ -59,9 +60,9 @@ def detect_boxes(
     iou: float = 0.5,
     imgsz: int = 416,
     device: str = "cpu",
-    max_candidates: int = 14,
+    max_candidates: int = 6,
 ) -> list[tuple[float, float, float, float, float]]:
-    """在场景裁剪图上运行 YOLO；返回 [(x1, y1, x2, y2, confidence)]。"""
+    """在场景裁剪图上运行 YOLO；去重后返回 [(x1, y1, x2, y2, confidence)]。"""
     if scene_bgr.size == 0:
         return []
     result = model.predict(
@@ -77,20 +78,17 @@ def detect_boxes(
         return []
     xyxy = boxes.xyxy.cpu().numpy()
     scores = boxes.conf.cpu().numpy()
-    ordered = sorted(
+    ordered = [
         (
-            (
-                float(x1),
-                float(y1),
-                float(x2),
-                float(y2),
-                float(score),
-            )
-            for (x1, y1, x2, y2), score in zip(xyxy, scores)
-        ),
-        key=lambda item: -item[4],
-    )
-    return ordered[:max_candidates]
+            float(x1),
+            float(y1),
+            float(x2),
+            float(y2),
+            float(score),
+        )
+        for (x1, y1, x2, y2), score in zip(xyxy, scores)
+    ]
+    return dedupe_detection_boxes(ordered, max_boxes=max_candidates)
 
 
 def _local_match_score(
@@ -245,6 +243,7 @@ def evaluate_pipeline(
     detector_hits = 0
     detector_total = 0
     candidate_counts: list[int] = []
+    exact_six_counts = 0
     evaluated = 0
     for entry in entries:
         path = Path(entry["_file"])
@@ -273,6 +272,8 @@ def evaluate_pipeline(
             failures += 1
             continue
         candidate_counts.append(len(boxes))
+        if len(boxes) == 6:
+            exact_six_counts += 1
         centers = [((box[0] + box[2]) / 2, (box[1] + box[3]) / 2) for box in boxes]
         for point in expected:
             detector_total += 1
@@ -316,6 +317,10 @@ def evaluate_pipeline(
             float(np.mean(candidate_counts)) if candidate_counts else 0.0, 2
         ),
         "candidates_max": int(max(candidate_counts)) if candidate_counts else 0,
+        "candidates_exact_six": exact_six_counts,
+        "candidates_exact_six_rate": round(
+            exact_six_counts / max(1, len(candidate_counts)), 4
+        ) if candidate_counts else 0.0,
         "point_correct": point_correct,
         "point_total": point_total,
         "point_accuracy": round(point_correct / max(1, point_total), 4),
@@ -341,7 +346,8 @@ def format_report(result: dict) -> str:
                 f"({result['detector_target_hits']}/"
                 f"{result['detector_target_total']} targets within "
                 f"{result['tolerance_px']:g}px), candidates avg "
-                f"{result['candidates_avg']} / max {result['candidates_max']}"
+                f"{result['candidates_avg']} / max {result['candidates_max']}, "
+                f"exactly 6: {result.get('candidates_exact_six_rate', 0.0) * 100:.1f}%"
             ),
             (
                 f"matching: point accuracy "

@@ -5,6 +5,8 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+from .geometry import dedupe_detection_boxes
+
 logger = logging.getLogger(__name__)
 
 
@@ -123,9 +125,9 @@ def load_proposal_yolo_model(name: str | None = None):
 
 
 def _detect_yolo_boxes(
-    model, scene_bgr, *, conf: float = 0.15, imgsz: int = 416
+    model, scene_bgr, *, conf: float = 0.15, imgsz: int = 416, max_boxes: int = 6
 ) -> list[tuple[float, float, float, float, float]]:
-    """在场景裁剪图上运行 YOLO，并按置信度排序返回框。"""
+    """在场景裁剪图上运行 YOLO，去重后按置信度返回最多 max_boxes 个框。"""
     if scene_bgr.size == 0:
         return []
     result = model.predict(
@@ -141,10 +143,8 @@ def _detect_yolo_boxes(
         return []
     xyxy = boxes.xyxy.cpu().numpy()
     scores = boxes.conf.cpu().numpy()
-    return sorted(
-        (
-            (float(x1), float(y1), float(x2), float(y2), float(score))
-            for (x1, y1, x2, y2), score in zip(xyxy, scores)
-        ),
-        key=lambda item: -item[4],
-    )
+    ordered = [
+        (float(x1), float(y1), float(x2), float(y2), float(score))
+        for (x1, y1, x2, y2), score in zip(xyxy, scores)
+    ]
+    return dedupe_detection_boxes(ordered, max_boxes=max_boxes)

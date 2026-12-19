@@ -41,6 +41,156 @@ def _iou(a: list[int], b: list[int]) -> float:
     return inter / max(1, area_a + area_b - inter)
 
 
+def _contains_box(inner, outer) -> bool:
+    """inner 是否完全包含在 outer 内。"""
+    return (
+        inner[0] >= outer[0]
+        and inner[1] >= outer[1]
+        and inner[2] <= outer[2]
+        and inner[3] <= outer[3]
+    )
+
+
+def _point_in_box(px: float, py: float, box) -> bool:
+    return box[0] <= px <= box[2] and box[1] <= py <= box[3]
+
+
+def _is_duplicate_box(a, b, iou_threshold: float = 0.35) -> bool:
+    """判断两个框是否在描述同一字形（重叠或完全嵌套）。"""
+    if _contains_box(a, b) or _contains_box(b, a):
+        return True
+    overlap = _iou(a, b)
+    if overlap > iou_threshold:
+        return True
+    acx, acy = (a[0] + a[2]) / 2.0, (a[1] + a[3]) / 2.0
+    bcx, bcy = (b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0
+    if overlap > 0.1 and (
+        _point_in_box(acx, acy, b) or _point_in_box(bcx, bcy, a)
+    ):
+        return True
+    return False
+
+
+def _glyph_priority(item: dict, points=None) -> tuple:
+    source = str(item.get("source") or "")
+    source_rank = {
+        "manual": 0,
+        "yolo": 1,
+        "detector": 2,
+        "match": 3,
+        "template": 3,
+    }.get(source, 4)
+    box = item.get("box") or [0, 0, 0, 0]
+    area = max(1, (box[2] - box[0] + 1) * (box[3] - box[1] + 1))
+    contains_click = 1
+    if points:
+        for point in points:
+            if not isinstance(point, (list, tuple)) or len(point) < 2:
+                continue
+            try:
+                if _point_in_box(float(point[0]), float(point[1]), box):
+                    contains_click = 0
+                    break
+            except (TypeError, ValueError):
+                continue
+    else:
+        contains_click = 0
+    return (contains_click, 0 if item.get("reviewed") else 1, source_rank, area)
+
+
+def _merge_duplicate_glyph(base: dict, other: dict) -> None:
+    if base.get("target_order") is None and other.get("target_order") is not None:
+        base["target_order"] = other["target_order"]
+        if other.get("angle") is not None:
+            base["angle"] = other["angle"]
+    elif base.get("target_order") == other.get("target_order"):
+        if base.get("angle") is None and other.get("angle") is not None:
+            base["angle"] = other["angle"]
+    if other.get("reviewed"):
+        base["reviewed"] = True
+    if not base.get("char") and other.get("char"):
+        base["char"] = other["char"]
+    if base.get("score") is None and other.get("score") is not None:
+        base["score"] = other["score"]
+
+
+def dedupe_glyph_boxes(boxes: list[dict], points=None) -> list[dict]:
+    """去除同一字形的嵌套/重叠框，合并 target_order 等元数据。
+
+    提示框保持不变；对 glyph 框优先保留包含点击点的框，其次按人工/模型/检测器/
+    模板匹配的优先级选择几何框，并把被合并框的目标顺序和角度转移到保留框上。
+    """
+    items = [dict(item) for item in boxes or []]
+    glyph_indices = [
+        index
+        for index, item in enumerate(items)
+        if item.get("role") == "glyph" and isinstance(item.get("box"), list)
+    ]
+    if not glyph_indices:
+        return items
+    ordered = sorted(
+        glyph_indices, key=lambda index: _glyph_priority(items[index], points)
+    )
+    kept: list[dict] = []
+    for index in ordered:
+        record = dict(items[index])
+        record["box"] = list(record["box"])
+        matched = None
+        for group in kept:
+            if not _is_duplicate_box(record["box"], group["record"]["box"]):
+                continue
+            if (
+                record.get("target_order") is not None
+                and group["record"].get("target_order") is not None
+                and record.get("target_order") != group["record"].get("target_order")
+            ):
+                continue
+            matched = group
+            break
+        if matched is None:
+            kept.append({"anchor": index, "indices": {index}, "record": record})
+        else:
+            matched["indices"].add(index)
+            matched["anchor"] = min(matched["anchor"], index)
+            _merge_duplicate_glyph(matched["record"], record)
+    by_anchor = {group["anchor"]: group for group in kept}
+    dropped = set()
+    for group in kept:
+        for index in group["indices"]:
+            if index != group["anchor"]:
+                dropped.add(index)
+    result = []
+    for index, item in enumerate(items):
+        if index in dropped:
+            continue
+        if index in by_anchor:
+            result.append(by_anchor[index]["record"])
+        else:
+            result.append(item)
+    return result
+
+
+def dedupe_detection_boxes(
+    boxes: list[tuple], *, max_boxes: int | None = None, iou_threshold: float = 0.35
+) -> list[tuple]:
+    """对按置信度排序的检测框去重，并可选限制最大数量。"""
+    ordered = sorted(
+        boxes, key=lambda item: -(item[4] if len(item) > 4 else 0.0)
+    )
+    kept: list[tuple] = []
+    for item in ordered:
+        box = item[:4]
+        if any(
+            _is_duplicate_box(box, existing[:4], iou_threshold)
+            for existing in kept
+        ):
+            continue
+        kept.append(item)
+        if max_boxes is not None and len(kept) >= max_boxes:
+            break
+    return kept
+
+
 def _point_box_distance(px: float, py: float, box) -> float:
     x1, y1, x2, y2 = box[:4]
     dx = max(x1 - px, 0.0, px - x2)
