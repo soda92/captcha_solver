@@ -117,6 +117,11 @@ def _load_proposal_yolo(name: str | None = None):
     return _YOLO_CACHE.get(key)
 
 
+def load_proposal_yolo_model(name: str | None = None):
+    """公开的 YOLO 模型加载入口（供 /api/detect 复用缓存）。"""
+    return _load_proposal_yolo(name)
+
+
 def _detect_yolo_boxes(
     model, scene_bgr, *, conf: float = 0.15, imgsz: int = 416
 ) -> list[tuple[float, float, float, float, float]]:

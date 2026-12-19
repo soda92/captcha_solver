@@ -281,6 +281,46 @@ class BoxAPITest(unittest.TestCase):
         self.assertEqual(invalid.status_code, 400)
         self.assertEqual(invalid.get_json()["code"], "invalid_model")
 
+    def test_detect_endpoint_returns_ordered_points_and_proposal(self):
+        points = [[11, 22], [33, 44], [55, 66]]
+        proposal = {
+            "photo_start": 80,
+            "prompt_boxes": [{"order": 1, "box": [1, 82, 10, 92]}],
+            "target_boxes": [
+                {"order": 1, "box": [5, 15, 18, 28], "source": "yolo"}
+            ],
+            "glyph_boxes": [{"box": [70, 40, 90, 60], "source": "yolo"}],
+        }
+        with patch(
+            "clickcaptcha.labeler.web.resolve_proposal_yolo",
+            return_value=self.image,
+        ), patch(
+            "clickcaptcha.labeler.web.load_proposal_yolo_model",
+            return_value=object(),
+        ), patch(
+            "clickcaptcha.pipeline.solve_image",
+            return_value={"coordinates": points, "confidence": 0.72},
+        ), patch(
+            "clickcaptcha.labeler.web.propose_boxes", return_value=proposal
+        ) as propose:
+            response = self.client.post(
+                "/api/detect",
+                json={
+                    "name": "one.jpg",
+                    "model": "atrust_yolo_experimental.pt",
+                },
+            )
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertEqual(payload["points"], points)
+        self.assertEqual(payload["confidence"], 0.72)
+        self.assertEqual(payload["proposal"]["target_boxes"], proposal["target_boxes"])
+        propose.assert_called_once_with(
+            self.image,
+            points,
+            detector_model="atrust_yolo_experimental.pt",
+        )
+
     def test_backfill_adds_boxes_once(self):
         image = self.root / "backfill.png"
         Image.new("RGB", (100, 100), "white").save(image)

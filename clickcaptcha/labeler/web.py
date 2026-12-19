@@ -55,6 +55,7 @@ from .store import (
 
 from .proposal_detectors import (
     list_proposal_yolo_models,
+    load_proposal_yolo_model,
     resolve_proposal_yolo,
 )
 from .routes.models import register_model_routes
@@ -950,6 +951,51 @@ def create_site(contexts: list[LabelerContext], webui: Path):
             )
         except Exception as exc:  # noqa: BLE001 - cv2/模型边界
             return fail(503, str(exc))
+
+    @app.post("/api/detect")
+    def api_detect():
+        payload = request.get_json(silent=True) or {}
+        context = current_context(payload)
+        if context.mode != "click":
+            return fail(400, "point detection is only available in click mode", "box_mode_only")
+        name = str(payload.get("name", ""))
+        if not name or "/" in name or "\\" in name or name.startswith("."):
+            return fail(400, "invalid file name", "invalid_file_name")
+        image_path = context.inbox / name
+        if not image_path.is_file():
+            return fail(404, "image not found", "image_not_found")
+        detector_model = payload.get("model")
+        if detector_model is not None:
+            detector_model = str(detector_model).strip() or None
+        if detector_model and resolve_proposal_yolo(detector_model) is None:
+            return fail(400, "unknown detector model", "invalid_model")
+        model = load_proposal_yolo_model(detector_model)
+        if model is None:
+            return fail(
+                503,
+                "YOLO detector is not available",
+                "detector_unavailable",
+            )
+        from clickcaptcha.pipeline import solve_image as solve_click_image
+
+        try:
+            result = solve_click_image(image_path, model)
+            points = result.get("coordinates") or []
+            proposal = propose_boxes(
+                image_path,
+                points,
+                detector_model=detector_model,
+            )
+        except Exception as exc:  # noqa: BLE001 - cv2/模型边界
+            return fail(503, str(exc), "detect_failed")
+        return jsonify(
+            {
+                "points": points,
+                "confidence": result.get("confidence", 0.0),
+                "detector_model": proposal.get("detector_model"),
+                "proposal": proposal,
+            }
+        )
 
     @app.post("/api/save")
     def api_save():

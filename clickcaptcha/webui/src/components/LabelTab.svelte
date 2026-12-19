@@ -20,6 +20,7 @@
   import { t as i18nT } from "../lib/i18n.ts";
   import { normalizeBox, normalizeProposalTarget } from "../lib/models.ts";
   import { clampPoint } from "../lib/pointEditing.ts";
+  import { pushToast } from "../lib/toasts.ts";
 
   export let mode = "click";
   export let provider = "";
@@ -40,6 +41,7 @@
   export let onAddPoint = () => {};
   export let onSelectPoint = () => {};
   export let onMovePoint = () => {};
+  export let onSetPoints = () => {};
   export let onRemovePoint = () => {};
   export let onUndo = () => {};
   export let onClear = () => {};
@@ -301,6 +303,65 @@
     ];
   }
 
+  function applyProposal(data, withPoints, replace, pointList = points) {
+    if (!photoStart) {
+      photoStart = Number(data.photo_start || 0);
+    }
+    if (!withPoints) {
+      boxes = baseProposalBoxes(data);
+      selectedBox = null;
+      syncBoxes();
+      return;
+    }
+    const fresh = replace || !boxes.some((item) => item.role === "prompt");
+    const incoming = fresh ? baseProposalBoxes(data) : boxes;
+    const prompts = incoming.filter((item) => item.role === "prompt");
+    // origin==="local" 的 glyph 框（手动绘制/检测器）跨提议刷新保留；
+    // 只有后端生成的 proposal target 会被重建。切换模型时使用全新提议。
+    const localBoxes = incoming.filter(
+      (item) => item.role === "glyph" && item.origin !== "proposal",
+    );
+    const serverTargets = (data.target_boxes || [])
+      .map(normalizeProposalTarget)
+      .filter(Boolean);
+    const plan = planTargetAssignments(pointList, localBoxes, serverTargets);
+    const localAssignments = new Map();
+    const newTargets = [];
+    for (const assignment of plan) {
+      if (assignment.localId != null) {
+        localAssignments.set(assignment.localId, assignment);
+      } else if (assignment.serverTarget) {
+        newTargets.push(
+          makeBox({
+            role: "glyph",
+            target_order: assignment.order,
+            box: assignment.serverTarget.box,
+            angle: assignment.serverTarget.angle,
+            source: assignment.serverTarget.source || "match",
+            origin: "proposal",
+          }),
+        );
+      }
+    }
+    const updatedLocals = localBoxes.map((item) => {
+      const assignment = localAssignments.get(item.id);
+      if (assignment) {
+        const next = { ...item, target_order: assignment.order };
+        const angle = assignment.serverTarget?.angle ?? item.angle;
+        if (angle != null) next.angle = angle;
+        return next;
+      }
+      if (item.target_order != null) {
+        const next = { ...item };
+        delete next.target_order;
+        return next;
+      }
+      return item;
+    });
+    boxes = [...prompts, ...updatedLocals, ...newTargets];
+    syncBoxes();
+  }
+
   async function loadProposals(withPoints = false, model = activeModel, replace = false) {
     if (!current || mode !== "click") return;
     const name = current.name;
@@ -311,64 +372,7 @@
     try {
       const data = await api("/api/propose", payload);
       if (!current || current.name !== name || seq !== proposalSeq) return;
-      if (!photoStart) {
-        photoStart = Number(data.photo_start || 0);
-      }
-      if (!withPoints) {
-        boxes = baseProposalBoxes(data);
-        selectedBox = null;
-      } else {
-        const incoming = !replace && boxes.some((item) => item.role === "prompt")
-          ? boxes
-          : baseProposalBoxes(data);
-        const prompts = incoming.filter((item) => item.role === "prompt");
-        // origin==="local" 的 glyph 框（手动绘制/检测器）跨提议刷新保留；
-        // 只有后端生成的 proposal target 会被重建。切换模型时清空重建。
-        const localBoxes = replace
-          ? []
-          : incoming.filter(
-              (item) => item.role === "glyph" && item.origin !== "proposal",
-            );
-        const serverTargets = (data.target_boxes || [])
-          .map(normalizeProposalTarget)
-          .filter(Boolean);
-        const plan = planTargetAssignments(points, localBoxes, serverTargets);
-        const localAssignments = new Map();
-        const newTargets = [];
-        for (const assignment of plan) {
-          if (assignment.localId != null) {
-            localAssignments.set(assignment.localId, assignment);
-          } else if (assignment.serverTarget) {
-            newTargets.push(
-              makeBox({
-                role: "glyph",
-                target_order: assignment.order,
-                box: assignment.serverTarget.box,
-                angle: assignment.serverTarget.angle,
-                source: assignment.serverTarget.source || "match",
-                origin: "proposal",
-              }),
-            );
-          }
-        }
-        const updatedLocals = localBoxes.map((item) => {
-          const assignment = localAssignments.get(item.id);
-          if (assignment) {
-            const next = { ...item, target_order: assignment.order };
-            const angle = assignment.serverTarget?.angle ?? item.angle;
-            if (angle != null) next.angle = angle;
-            return next;
-          }
-          if (item.target_order != null) {
-            const next = { ...item };
-            delete next.target_order;
-            return next;
-          }
-          return item;
-        });
-        boxes = [...prompts, ...updatedLocals, ...newTargets];
-      }
-      syncBoxes();
+      applyProposal(data, withPoints, replace);
     } catch (_) {
       /* 框提议为尽力而为 */
     }
@@ -376,10 +380,43 @@
 
   async function detectWithModel() {
     if (!current || mode !== "click" || detecting) return;
+    const name = current.name;
     activeModel = selectedModel;
     detecting = true;
     try {
-      await loadProposals(points.length > 0, activeModel, true);
+      const data = await api("/api/detect", { name, model: activeModel });
+      if (!current || current.name !== name) return;
+      const nextPoints = (data.points || [])
+        .map((point) => [Number(point[0]), Number(point[1])])
+        .filter(
+          (point) =>
+            Number.isFinite(point[0]) &&
+            Number.isFinite(point[1]) &&
+            point[0] >= 0 &&
+            point[1] >= 0 &&
+            point[0] < natural.w &&
+            point[1] < natural.h,
+        );
+      if (!nextPoints.length) {
+        throw new Error(tr("label.detectNoPoints"));
+      }
+      proposalSeq += 1;
+      pointsKey = nextPoints.map((point) => point.join(",")).join(";");
+      onSetPoints(nextPoints);
+      applyProposal(data.proposal || {}, true, true, nextPoints);
+      pushToast(
+        tr("label.detectedPoints", {
+          count: nextPoints.length,
+          confidence: Number(data.confidence ?? 0).toFixed(2),
+        }),
+        "ok",
+      );
+    } catch (error) {
+      pushToast(
+        tr("toast.actionFailed", { error: String(error.message || error) }),
+        "error",
+        5000,
+      );
     } finally {
       detecting = false;
     }
@@ -394,6 +431,9 @@
     dragging = null;
     activeModel = "";
     photoStart = 0;
+    promptChars = "";
+    pointsKey = "";
+    onSetPoints([]);
     syncBoxes();
   }
 

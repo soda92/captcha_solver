@@ -301,6 +301,12 @@ import TrainTab from "./components/TrainTab.svelte";
     persistPoints();
   }
 
+  function setDetectedPoints(nextPoints) {
+    points = nextPoints.map((point) => [Number(point[0]), Number(point[1])]);
+    selectedPoint = points.length ? points.length - 1 : null;
+    persistPoints();
+  }
+
   function updatePoint(index, point) {
     points = points.map((item, currentIndex) =>
       currentIndex === index ? point : item,
@@ -797,6 +803,7 @@ import TrainTab from "./components/TrainTab.svelte";
       {selectedPoint}
       onSelectPoint={(index) => (selectedPoint = index)}
       onMovePoint={updatePoint}
+      onSetPoints={setDetectedPoints}
       onRemovePoint={removePoint}
       onSave={savePoints}
       onSkip={skip}
