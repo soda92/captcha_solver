@@ -225,6 +225,14 @@ Detect points runs the full YOLO + prompt-matching pipeline and fills the ordere
 The same source → target crop row (`PairPreviews.svelte`) is shown on Label and
 Review.
 
+### Fixed-background subtraction
+
+See [atrust-background-subtraction.md](atrust-background-subtraction.md): aTrust
+uses a handful of fixed background photos, so median background templates plus
+residual masking isolate glyphs and improve YOLO recall, template matching and
+labeler detection. Build the local template model with
+`python -m clickcaptcha.backgrounds build --samples datasets --provider atrust`.
+
 Human-reviewed boxes close the loop: review all boxes in a sample and mark them
 ✓ (partial samples are not treated as clean detector ground truth because
 unreviewed glyphs would become false negatives). Export reviewed samples and

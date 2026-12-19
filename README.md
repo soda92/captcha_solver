@@ -294,6 +294,21 @@ errors), matching validation; with three retries that is ~99.8% per login if
 independent. The labeler's live panel is ~96% exact on the newest samples. See
 [docs/vone-captcha.md](docs/vone-captcha.md).
 
+### Fixed-background subtraction
+
+aTrust uses a small set of fixed background photos. The background model
+clusters them by thumbnail, reconstructs each background with a per-pixel
+median, and replaces non-glyph pixels with gray before detection/matching so
+glyphs stand out cleanly. Build the local model from the bundled snapshot:
+
+```bash
+uv run --extra click python -m clickcaptcha.backgrounds build \
+  --samples datasets --provider atrust
+```
+
+See [docs/atrust-background-subtraction.md](docs/atrust-background-subtraction.md)
+for details and evaluation results.
+
 ## Bundled sample datasets
 
 `datasets/` is a sanitized snapshot of the local vpngui stores, so a clone can

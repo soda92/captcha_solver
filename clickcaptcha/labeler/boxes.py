@@ -159,6 +159,14 @@ def propose_boxes(
     image = cv2.imread(str(image_path), cv2.IMREAD_COLOR)
     if image is None:
         raise ValueError("could not decode image")
+    try:
+        from .. import backgrounds
+
+        bg_model = backgrounds.load_default_background_model()
+        if bg_model is not None:
+            image, _ = backgrounds.clean_image(image, bg_model)
+    except Exception:  # noqa: BLE001 - 背景模板为可选增强
+        pass
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     height, width = gray.shape
     clean_points = []

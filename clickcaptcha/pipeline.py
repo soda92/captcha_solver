@@ -170,10 +170,22 @@ def solve_image(
     conf: float = 0.15,
     imgsz: int = 416,
     device: str = "cpu",
+    background_model=None,
+    no_background: bool = False,
 ) -> dict:
     image = cv2.imread(str(image_path), cv2.IMREAD_COLOR)
     if image is None:
         raise ValueError(f"could not decode image: {image_path}")
+    if not no_background:
+        from clickcaptcha import backgrounds
+
+        bg_model = (
+            background_model
+            if background_model is not None
+            else backgrounds.load_default_background_model()
+        )
+        if bg_model is not None:
+            image, _ = backgrounds.clean_image(image, bg_model)
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     start = caption_start(gray)
     caption, glyph_boxes = caption_templates(gray, start)
@@ -227,8 +239,19 @@ def evaluate_pipeline(
     imgsz: int = 416,
     device: str = "cpu",
     tolerance: float = 15.0,
+    background_model=None,
+    no_background: bool = False,
 ) -> dict:
     model = load_yolo(model_path or default_model_path())
+    bg_model = None
+    if not no_background:
+        from clickcaptcha import backgrounds
+
+        bg_model = (
+            background_model
+            if background_model is not None
+            else backgrounds.load_default_background_model()
+        )
     entries = select_entries(
         samples_root,
         provider,
@@ -251,6 +274,10 @@ def evaluate_pipeline(
         if image is None:
             failures += 1
             continue
+        if bg_model is not None:
+            from clickcaptcha import backgrounds
+
+            image, _ = backgrounds.clean_image(image, bg_model)
         gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
         start = int(entry.get("photo_start") or caption_start(gray))
         if start <= 0 or start >= len(gray):
@@ -377,11 +404,18 @@ def main(argv=None) -> int:
     parser.add_argument("--imgsz", type=int, default=416)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--tolerance", type=float, default=15.0)
+    parser.add_argument("--background-model", type=Path, default=None)
+    parser.add_argument("--no-background", action="store_true")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     if not args.evaluate:
         parser.print_help()
         return 1
+    bg_model = None
+    if args.background_model is not None:
+        from clickcaptcha.backgrounds import load_background_model
+
+        bg_model = load_background_model(args.background_model)
     result = evaluate_pipeline(
         args.samples,
         args.provider,
@@ -392,6 +426,8 @@ def main(argv=None) -> int:
         imgsz=args.imgsz,
         device=args.device,
         tolerance=args.tolerance,
+        background_model=bg_model,
+        no_background=args.no_background,
     )
     if args.json:
         print(json.dumps(result, indent=2))
