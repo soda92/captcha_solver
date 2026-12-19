@@ -342,7 +342,7 @@
     pushHistory();
     const max = Math.max(pointCount, targetOrderMax, 1);
     const next = nextTargetOrder(selectedItem.target_order, max);
-    const nextBox = { ...selectedItem, reviewed: true };
+    const nextBox = { ...selectedItem };
     if (next === null) {
       delete nextBox.target_order;
       delete nextBox.angle;
@@ -357,7 +357,7 @@
     pushHistory();
     const max = Math.max(promptOrderMax, 1);
     const order = nextPromptOrder(selectedItem.order, max);
-    updateBoxObject({ ...selectedItem, order, reviewed: true });
+    updateBoxObject({ ...selectedItem, order });
   }
 
   function imageUrl(item) {
@@ -386,7 +386,7 @@
   function updateBox(id, nextBox) {
     boxes = boxes.map((item) =>
       item.id === id
-        ? { ...item, box: clampBox(nextBox, natural), reviewed: true }
+        ? { ...item, box: clampBox(nextBox, natural) }
         : item,
     );
   }
@@ -481,7 +481,6 @@
           role: "glyph",
           box,
           source: "manual",
-          reviewed: true,
         });
         boxes = [...boxes, item];
         selectedBox = item.id;
@@ -514,7 +513,7 @@
     if (!selectedItem) return;
     pushHistory();
     if (selectedItem.role === "prompt") {
-      const next = { ...selectedItem, role: "glyph", reviewed: true };
+      const next = { ...selectedItem, role: "glyph" };
       delete next.order;
       delete next.target_order;
       delete next.angle;
@@ -525,7 +524,6 @@
         ...selectedItem,
         role: "prompt",
         order: promptOrderMax + 1,
-        reviewed: true,
       };
       delete next.target_order;
       delete next.angle;
@@ -541,7 +539,6 @@
       ...selectedItem,
       role: "prompt",
       order,
-      reviewed: true,
     });
   }
 
@@ -556,7 +553,6 @@
     } else {
       next.target_order = Math.max(1, Number(value) || 1);
     }
-    next.reviewed = true;
     updateBoxObject(next);
   }
 

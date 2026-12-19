@@ -300,7 +300,7 @@ export function applyTargetAssignments<
     const order = orderByBox.get(item.id);
     if (order != null) {
       if (item.target_order === order) return item;
-      return { ...item, target_order: order, reviewed: true };
+      return { ...item, target_order: order };
     }
     if (item.target_order != null) {
       const next = { ...item };

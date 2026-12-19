@@ -636,7 +636,6 @@
           ? {
               ...item,
               box: [...candidate.box],
-              reviewed: true,
             }
           : item,
       );
@@ -696,7 +695,7 @@
   function updateBox(id, nextBox) {
     boxes = boxes.map((item) =>
       item.id === id
-        ? { ...item, box: clampBox(nextBox, natural), reviewed: true }
+        ? { ...item, box: clampBox(nextBox, natural) }
         : item,
     );
   }
@@ -741,7 +740,7 @@
     if (!selectedItem || selectedItem.role === "prompt") return;
     const max = Math.max(points.length, targetOrderMax, 1);
     const next = nextTargetOrder(selectedItem.target_order, max);
-    const nextBox = { ...selectedItem, reviewed: true };
+    const nextBox = { ...selectedItem };
     if (next === null) {
       delete nextBox.target_order;
       delete nextBox.angle;
@@ -755,7 +754,7 @@
     if (!selectedItem || selectedItem.role !== "prompt") return;
     const max = Math.max(promptOrderMax, 1);
     const order = nextPromptOrder(selectedItem.order, max);
-    updateBoxObject({ ...selectedItem, order, reviewed: true });
+    updateBoxObject({ ...selectedItem, order });
   }
 
   function markAllReviewed() {
@@ -771,7 +770,6 @@
       ...selectedItem,
       role: "prompt",
       order,
-      reviewed: true,
     });
   }
 
@@ -785,7 +783,6 @@
     } else {
       next.target_order = Math.max(1, Number(value) || 1);
     }
-    next.reviewed = true;
     updateBoxObject(next);
   }
 
@@ -908,7 +905,6 @@
           box,
           source: "manual",
           origin: "local",
-          reviewed: true,
         });
         boxes = [...boxes, item];
         selectedBox = item.id;
@@ -939,7 +935,7 @@
   function toggleRole() {
     if (!selectedItem) return;
     if (selectedItem.role === "prompt") {
-      const next = { ...selectedItem, role: "glyph", reviewed: true };
+      const next = { ...selectedItem, role: "glyph" };
       delete next.order;
       delete next.target_order;
       delete next.angle;
@@ -950,7 +946,6 @@
         ...selectedItem,
         role: "prompt",
         order: promptOrderMax + 1,
-        reviewed: true,
       };
       delete next.target_order;
       delete next.angle;
