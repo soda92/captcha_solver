@@ -8,6 +8,11 @@
   import ReviewTab from "./components/ReviewTab.svelte";
 import TrainTab from "./components/TrainTab.svelte";
   import { api, setProvider } from "./lib/api.js";
+  import {
+    activePointIndex,
+    nudgePoint,
+    removePointAt,
+  } from "./lib/pointEditing.js";
 
   const TABS = ["label", "review", "gallery", "train", "eval"];
 
@@ -275,10 +280,10 @@ import TrainTab from "./components/TrainTab.svelte";
   }
 
   function undo() {
-    points = points.slice(0, -1);
-    if (selectedPoint !== null && selectedPoint >= points.length) {
-      selectedPoint = points.length ? points.length - 1 : null;
-    }
+    if (!points.length) return;
+    const result = removePointAt(points, points.length - 1, selectedPoint);
+    points = result.points;
+    selectedPoint = result.selectedPoint;
     persistPoints();
   }
 
@@ -296,12 +301,9 @@ import TrainTab from "./components/TrainTab.svelte";
   }
 
   function removePoint(index) {
-    points = points.filter((_, currentIndex) => currentIndex !== index);
-    if (selectedPoint === index) {
-      selectedPoint = points.length ? Math.min(index, points.length - 1) : null;
-    } else if (selectedPoint !== null && selectedPoint > index) {
-      selectedPoint -= 1;
-    }
+    const result = removePointAt(points, index, selectedPoint);
+    points = result.points;
+    selectedPoint = result.selectedPoint;
     persistPoints();
   }
 
@@ -653,14 +655,10 @@ import TrainTab from "./components/TrainTab.svelte";
       event.preventDefault();
       const [dx, dy] = arrows[event.key];
       const step = event.shiftKey ? 5 : 1;
-      const pointIndex =
-        selectedPoint !== null && selectedPoint < points.length
-          ? selectedPoint
-          : points.length - 1;
-      const currentPoint = points[pointIndex];
-      const nx = Math.max(0, Math.min(natural.w - 1, currentPoint[0] + dx * step));
-      const ny = Math.max(0, Math.min(natural.h - 1, currentPoint[1] + dy * step));
-      updatePoint(pointIndex, [nx, ny]);
+      const pointIndex = activePointIndex(points, selectedPoint);
+      if (pointIndex < 0) return;
+      points = nudgePoint(points, pointIndex, dx * step, dy * step, natural);
+      persistPoints();
       return;
     }
     if (tab !== "label" || queueViewActive) return;

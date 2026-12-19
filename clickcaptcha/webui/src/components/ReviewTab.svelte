@@ -1,5 +1,12 @@
 <script>
   import PairPreviews from "./PairPreviews.svelte";
+  import {
+    boxLabel,
+    clampBox,
+    nextPromptOrder,
+    nextTargetOrder,
+    pickOverlapBox,
+  } from "../lib/boxInteraction.js";
 
   export let entries = [];
   export let index = 0;
@@ -248,8 +255,7 @@
     if (!selectedItem || selectedItem.role === "prompt") return;
     pushHistory();
     const max = Math.max(pointCount, targetOrderMax, 1);
-    const current = selectedItem.target_order ?? 0;
-    const next = current >= max ? null : current + 1;
+    const next = nextTargetOrder(selectedItem.target_order, max);
     const nextBox = { ...selectedItem, reviewed: true };
     if (next === null) {
       delete nextBox.target_order;
@@ -264,15 +270,8 @@
     if (!selectedItem || selectedItem.role !== "prompt") return;
     pushHistory();
     const max = Math.max(promptOrderMax, 1);
-    const current = Number(selectedItem.order) || 1;
-    const order = current >= max ? 1 : current + 1;
+    const order = nextPromptOrder(selectedItem.order, max);
     updateBoxObject({ ...selectedItem, order, reviewed: true });
-  }
-
-  function boxLabel(box) {
-    if (box.role === "prompt") return `P${box.order ?? ""}`;
-    if (box.target_order != null) return `T${box.target_order}`;
-    return "G";
   }
 
   function imageUrl(item) {
@@ -298,18 +297,10 @@
     };
   }
 
-  function clampBox(box) {
-    const x1 = Math.max(0, Math.min(natural.w - 2, Math.round(box[0])));
-    const y1 = Math.max(0, Math.min(natural.h - 2, Math.round(box[1])));
-    const x2 = Math.max(x1 + 1, Math.min(natural.w - 1, Math.round(box[2])));
-    const y2 = Math.max(y1 + 1, Math.min(natural.h - 1, Math.round(box[3])));
-    return [x1, y1, x2, y2];
-  }
-
   function updateBox(id, nextBox) {
     boxes = boxes.map((item) =>
       item.id === id
-        ? { ...item, box: clampBox(nextBox), reviewed: true }
+        ? { ...item, box: clampBox(nextBox, natural), reviewed: true }
         : item,
     );
   }
@@ -318,34 +309,13 @@
     boxes = boxes.map((item) => (item.id === next.id ? next : item));
   }
 
-  function boxesAtPoint(point, list) {
-    return list.filter((candidate) => {
-      const [x1, y1, x2, y2] = candidate.box;
-      return (
-        point.x >= x1 &&
-        point.x <= x2 &&
-        point.y >= y1 &&
-        point.y <= y2
-      );
-    });
-  }
-
-  function pickOverlapBox(point, clicked, list) {
-    const hits = boxesAtPoint(point, list);
-    if (hits.length <= 1) return clicked;
-    const stacked = [...hits].reverse();
-    const currentIndex = stacked.findIndex((item) => item.id === selectedBox);
-    if (currentIndex === -1) return stacked[0] || clicked;
-    return stacked[(currentIndex + 1) % stacked.length];
-  }
-
   function startDrag(event, item) {
     if (!editing || drawBox) return;
     event.stopPropagation();
     event.preventDefault();
     const point = naturalPoint(event);
     if (!point) return;
-    const picked = pickOverlapBox(point, item, shownBoxes);
+    const picked = pickOverlapBox(point, item, shownBoxes, selectedBox);
     selectedBox = picked.id;
     dragging = {
       id: picked.id,
@@ -417,7 +387,7 @@
         Math.min(drawing.y1, drawing.y2),
         Math.max(drawing.x1, drawing.x2),
         Math.max(drawing.y1, drawing.y2),
-      ]);
+      ], natural);
       if (box[2] - box[0] >= 4 && box[3] - box[1] >= 4) {
         pushHistory();
         const item = makeBox({

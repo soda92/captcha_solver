@@ -7,6 +7,14 @@
   import QueueView from "./QueueView.svelte";
   import VerifySection from "./VerifySection.svelte";
   import { api } from "../lib/api.js";
+  import {
+    boxLabel,
+    clampBox,
+    nextPromptOrder,
+    nextTargetOrder,
+    pickOverlapBox,
+  } from "../lib/boxInteraction.js";
+  import { clampPoint } from "../lib/pointEditing.js";
 
   export let mode = "click";
   export let provider = "";
@@ -290,24 +298,10 @@
     }
   }
 
-  function boxLabel(item) {
-    if (item.role === "prompt") return `P${item.order ?? ""}`;
-    if (item.target_order != null) return `T${item.target_order}`;
-    return "G";
-  }
-
-  function clampBox(box) {
-    const x1 = Math.max(0, Math.min(natural.w - 2, Math.round(box[0])));
-    const y1 = Math.max(0, Math.min(natural.h - 2, Math.round(box[1])));
-    const x2 = Math.max(x1 + 1, Math.min(natural.w - 1, Math.round(box[2])));
-    const y2 = Math.max(y1 + 1, Math.min(natural.h - 1, Math.round(box[3])));
-    return [x1, y1, x2, y2];
-  }
-
   function updateBox(id, nextBox) {
     boxes = boxes.map((item) =>
       item.id === id
-        ? { ...item, box: clampBox(nextBox), reviewed: true }
+        ? { ...item, box: clampBox(nextBox, natural), reviewed: true }
         : item,
     );
   }
@@ -351,8 +345,7 @@
   function cycleTargetOrder() {
     if (!selectedItem || selectedItem.role === "prompt") return;
     const max = Math.max(points.length, targetOrderMax, 1);
-    const current = selectedItem.target_order ?? 0;
-    const next = current >= max ? null : current + 1;
+    const next = nextTargetOrder(selectedItem.target_order, max);
     const nextBox = { ...selectedItem, reviewed: true };
     if (next === null) {
       delete nextBox.target_order;
@@ -366,8 +359,7 @@
   function cyclePromptOrder() {
     if (!selectedItem || selectedItem.role !== "prompt") return;
     const max = Math.max(promptOrderMax, 1);
-    const current = Number(selectedItem.order) || 1;
-    const order = current >= max ? 1 : current + 1;
+    const order = nextPromptOrder(selectedItem.order, max);
     updateBoxObject({ ...selectedItem, order, reviewed: true });
   }
 
@@ -422,8 +414,10 @@
     if (!pointDrag) return;
     const point = naturalPoint(event);
     if (!point) return;
-    const x = Math.max(0, Math.min(natural.w - 1, Math.round(point.x - pointDrag.offsetX)));
-    const y = Math.max(0, Math.min(natural.h - 1, Math.round(point.y - pointDrag.offsetY)));
+    const [x, y] = clampPoint(
+      [point.x - pointDrag.offsetX, point.y - pointDrag.offsetY],
+      natural,
+    );
     const currentPoint = points[pointDrag.index];
     if (currentPoint && currentPoint[0] === x && currentPoint[1] === y) return;
     pointDrag = { ...pointDrag, moved: true };
@@ -439,35 +433,13 @@
     }
   }
 
-  function boxesAtPoint(point, list) {
-    return list.filter((candidate) => {
-      const [x1, y1, x2, y2] = candidate.box;
-      return (
-        point.x >= x1 &&
-        point.x <= x2 &&
-        point.y >= y1 &&
-        point.y <= y2
-      );
-    });
-  }
-
-  function pickOverlapBox(point, clicked, list) {
-    const hits = boxesAtPoint(point, list);
-    if (hits.length <= 1) return clicked;
-    // 后绘制的框在视觉上层；同一点再次点击时循环切到下一层重叠框。
-    const stacked = [...hits].reverse();
-    const currentIndex = stacked.findIndex((item) => item.id === selectedBox);
-    if (currentIndex === -1) return stacked[0] || clicked;
-    return stacked[(currentIndex + 1) % stacked.length];
-  }
-
   function startDrag(event, item) {
     if (!editBoxes || drawBox) return;
     event.stopPropagation();
     event.preventDefault();
     const point = naturalPoint(event);
     if (!point) return;
-    const picked = pickOverlapBox(point, item, boxes);
+    const picked = pickOverlapBox(point, item, boxes, selectedBox);
     selectedBox = picked.id;
     dragging = {
       id: picked.id,
@@ -533,7 +505,7 @@
         Math.min(drawing.y1, drawing.y2),
         Math.max(drawing.x1, drawing.x2),
         Math.max(drawing.y1, drawing.y2),
-      ]);
+      ], natural);
       if (box[2] - box[0] >= 4 && box[3] - box[1] >= 4) {
         const item = makeBox({
           role: "glyph",
