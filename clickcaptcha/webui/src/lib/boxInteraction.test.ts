@@ -8,6 +8,7 @@ import {
   boxLabel,
   boxesAtPoint,
   clampBox,
+  demoteTargetBoxes,
   nextPromptOrder,
   nextTargetOrder,
   pickOverlapBox,
@@ -96,6 +97,30 @@ test("planTargetAssignments uses unique local boxes and falls back to server", (
   const fallback = planTargetAssignments([[25, 30]], [], server);
   assert.equal(fallback[0].localId, null);
   assert.equal(fallback[0].serverTarget?.order, 1);
+});
+
+test("demoteTargetBoxes keeps geometry as a local distractor box", () => {
+  const result = demoteTargetBoxes([
+    {
+      role: "glyph",
+      box: [10, 10, 30, 30] as BoxRect,
+      target_order: 2,
+      angle: -10,
+      origin: "proposal",
+    },
+    { role: "prompt", order: 1, box: [0, 0, 5, 5] as BoxRect, origin: "local" },
+  ]);
+  assert.deepEqual(result[0], {
+    role: "glyph",
+    box: [10, 10, 30, 30],
+    origin: "local",
+  });
+  assert.deepEqual(result[1], {
+    role: "prompt",
+    order: 1,
+    box: [0, 0, 5, 5],
+    origin: "local",
+  });
 });
 
 test("pointBoxCost ranks containing boxes before outside boxes", () => {

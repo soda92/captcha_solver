@@ -52,6 +52,24 @@ export function clampBox(
   return [x1, y1, x2, y2];
 }
 
+/** 把目标框降级为普通字形框，保留边界框作为干扰项，避免移动点后旧框消失。 */
+export function demoteTargetBoxes<
+  T extends {
+    role?: string;
+    target_order?: number | null;
+    angle?: number | null;
+    origin?: string;
+  },
+>(boxes: T[]): T[] {
+  return (boxes || []).map((item) => {
+    if (item.role !== "glyph" || item.target_order == null) return item;
+    const next = { ...item, origin: "local" } as T;
+    delete next.target_order;
+    delete next.angle;
+    return next;
+  });
+}
+
 export function boxLabel(item: {
   role?: string;
   order?: number | null;

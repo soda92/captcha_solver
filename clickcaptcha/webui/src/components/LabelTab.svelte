@@ -12,6 +12,7 @@
     boxLabel,
     boxesAtPoint,
     clampBox,
+    demoteTargetBoxes,
     nextPromptOrder,
     nextTargetOrder,
     pickOverlapBox,
@@ -289,7 +290,7 @@
           void loadProposals(true);
         } else {
           proposalSeq += 1;
-          boxes = boxes.filter((item) => item.target_order == null);
+          boxes = demoteTargetBoxes(boxes);
           syncBoxes();
         }
       }
@@ -388,10 +389,26 @@
     const incoming = fresh ? baseProposalBoxes(data) : boxes;
     const prompts = incoming.filter((item) => item.role === "prompt");
     // origin==="local" 的 glyph 框（手动绘制/检测器）跨提议刷新保留；
-    // 只有后端生成的 proposal target 会被重建。切换模型时使用全新提议。
-    const localBoxes = incoming.filter(
+    // 旧的 proposal target 也先降级为本地字形框候选，这样移动点击点后
+    // 旧目标框仍保留为干扰项（或重新分配为新目标），不会凭空消失。
+    const existingLocals = incoming.filter(
       (item) => item.role === "glyph" && item.origin !== "proposal",
     );
+    const demotedTargets = demoteTargetBoxes(
+      incoming.filter(
+        (item) => item.role === "glyph" && item.origin === "proposal",
+      ),
+    ).filter(
+      (item) =>
+        !existingLocals.some(
+          (local) =>
+            local.box[0] === item.box[0] &&
+            local.box[1] === item.box[1] &&
+            local.box[2] === item.box[2] &&
+            local.box[3] === item.box[3],
+        ),
+    );
+    const localBoxes = [...existingLocals, ...demotedTargets];
     const serverTargets = (data.target_boxes || [])
       .map(normalizeProposalTarget)
       .filter(Boolean);
