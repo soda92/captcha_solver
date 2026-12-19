@@ -53,6 +53,10 @@ from .store import (
 )
 
 
+from .proposal_detectors import (
+    list_proposal_yolo_models,
+    resolve_proposal_yolo,
+)
 from .routes.models import register_model_routes
 from .routes.train import register_train_routes
 
@@ -914,6 +918,10 @@ def create_site(contexts: list[LabelerContext], webui: Path):
             }
         )
 
+    @app.get("/api/propose/models")
+    def api_propose_models():
+        return jsonify({"models": list_proposal_yolo_models()})
+
     @app.post("/api/propose")
     def api_propose():
         payload = request.get_json(silent=True) or {}
@@ -926,9 +934,20 @@ def create_site(contexts: list[LabelerContext], webui: Path):
         image_path = context.inbox / name
         if not image_path.is_file():
             return fail(404, "image not found", "image_not_found")
+        detector_model = payload.get("model")
+        if detector_model is not None:
+            detector_model = str(detector_model).strip() or None
+        if detector_model and resolve_proposal_yolo(detector_model) is None:
+            return fail(400, "unknown detector model", "invalid_model")
         points = payload.get("points") or []
         try:
-            return jsonify(propose_boxes(image_path, points))
+            return jsonify(
+                propose_boxes(
+                    image_path,
+                    points,
+                    detector_model=detector_model,
+                )
+            )
         except Exception as exc:  # noqa: BLE001 - cv2/模型边界
             return fail(503, str(exc))
 

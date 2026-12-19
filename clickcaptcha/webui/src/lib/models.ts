@@ -49,6 +49,7 @@ export interface ProposalTarget {
 
 export interface ProposalResponse {
   photo_start?: number;
+  detector_model?: string | null;
   prompt_boxes?: ProposalBox[];
   target_boxes?: ProposalTarget[];
   glyph_boxes?: ProposalBox[];

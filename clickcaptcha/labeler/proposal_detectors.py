@@ -34,29 +34,87 @@ def _load_proposal_detector():
 
 
 _YOLO_CACHE: dict[str, object] = {}
+DEFAULT_YOLO_NAMES = ("atrust_yolo.pt", "atrust_yolo_smoke2.pt")
 
 
-def _load_proposal_yolo():
-    """如果已有训练好的 YOLO 字形检测器，则加载它。"""
+def _yolo_models_dir() -> Path:
+    return Path(__file__).resolve().parents[1] / "models"
+
+
+def list_proposal_yolo_models() -> list[dict]:
+    """列出可选的 aTrust YOLO 字形检测器（models 目录下的 atrust_yolo*.pt）。"""
+    models = _yolo_models_dir()
+    if not models.is_dir():
+        return []
+    paths = [
+        path
+        for path in models.iterdir()
+        if path.is_file()
+        and path.name.startswith("atrust_yolo")
+        and path.suffix == ".pt"
+    ]
+
+    def rank(path: Path) -> tuple[int, str]:
+        if path.name in DEFAULT_YOLO_NAMES:
+            return (DEFAULT_YOLO_NAMES.index(path.name), path.name)
+        return (len(DEFAULT_YOLO_NAMES), path.name)
+
+    default_name = _default_proposal_yolo_name()
+    return [
+        {
+            "id": path.name,
+            "name": path.stem,
+            "default": path.name == default_name,
+            "experimental": path.name not in DEFAULT_YOLO_NAMES,
+        }
+        for path in sorted(paths, key=rank)
+    ]
+
+
+def _default_proposal_yolo_name() -> str | None:
+    models = _yolo_models_dir()
+    for name in DEFAULT_YOLO_NAMES:
+        if (models / name).is_file():
+            return name
+    return None
+
+
+def resolve_proposal_yolo(name: str | None = None) -> Path | None:
+    """解析默认或显式指定的 YOLO 检测器；拒绝目录穿越和未知文件名。"""
+    models = _yolo_models_dir()
+    if name:
+        clean = str(name).strip()
+        if (
+            not clean
+            or Path(clean).name != clean
+            or not clean.startswith("atrust_yolo")
+            or not clean.endswith(".pt")
+        ):
+            return None
+        path = models / clean
+        return path if path.is_file() else None
+    default_name = _default_proposal_yolo_name()
+    return models / default_name if default_name else None
+
+
+def _load_proposal_yolo(name: str | None = None):
+    """如果已有训练好的 YOLO 字形检测器，则加载指定或默认模型。"""
     try:
         from ultralytics import YOLO
     except ImportError:
         return None
-    models = Path(__file__).resolve().parents[1] / "models"
-    for name in ("atrust_yolo.pt", "atrust_yolo_smoke2.pt"):
-        path = models / name
-        if not path.is_file():
-            continue
-        key = f"{path}:{path.stat().st_mtime_ns}"
-        if key not in _YOLO_CACHE:
-            try:
-                _YOLO_CACHE.clear()
-                _YOLO_CACHE[key] = YOLO(str(path))
-            except Exception as exc:  # noqa: BLE001 - 损坏的检查点
-                logger.debug("could not load YOLO %s: %s", path, exc)
-                continue
-        return _YOLO_CACHE.get(key)
-    return None
+    path = resolve_proposal_yolo(name)
+    if path is None:
+        return None
+    key = f"{path}:{path.stat().st_mtime_ns}"
+    if key not in _YOLO_CACHE:
+        try:
+            _YOLO_CACHE.clear()
+            _YOLO_CACHE[key] = YOLO(str(path))
+        except Exception as exc:  # noqa: BLE001 - 损坏的检查点
+            logger.debug("could not load YOLO %s: %s", path, exc)
+            return None
+    return _YOLO_CACHE.get(key)
 
 
 def _detect_yolo_boxes(

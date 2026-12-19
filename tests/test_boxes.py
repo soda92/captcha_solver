@@ -17,6 +17,7 @@ from clickcaptcha.labeler.boxes import (
     normalize_boxes,
     normalize_prompt_chars,
 )
+from clickcaptcha.labeler.proposal_detectors import resolve_proposal_yolo
 
 
 def sample_boxes():
@@ -99,6 +100,15 @@ class BoxHelpersTest(unittest.TestCase):
         self.assertEqual(normalize_prompt_chars(" A b\nC "), ["A", "b", "C"])
         self.assertEqual(normalize_prompt_chars([" 中 ", "", "文"]), ["中", "文"])
         self.assertEqual(normalize_prompt_chars(None), [])
+
+    def test_resolve_proposal_yolo_rejects_unsafe_names(self):
+        for name in (
+            "../atrust_yolo_smoke2.pt",
+            "models/atrust_yolo_smoke2.pt",
+            "atrust_yolo_smoke2.onnx",
+            "other.pt",
+        ):
+            self.assertIsNone(resolve_proposal_yolo(name))
 
     def test_boxes_from_proposal(self):
         boxes = normalize_boxes(
@@ -232,6 +242,44 @@ class BoxAPITest(unittest.TestCase):
             self.client.post("/api/propose", json={"name": "missing.jpg"}).status_code,
             404,
         )
+
+    def test_propose_models_list_and_selected_model(self):
+        with patch(
+            "clickcaptcha.labeler.web.list_proposal_yolo_models",
+            return_value=[{"id": "atrust_yolo_experimental.pt", "default": False}],
+        ):
+            listed = self.client.get("/api/propose/models")
+        self.assertEqual(listed.status_code, 200)
+        self.assertEqual(
+            listed.get_json()["models"][0]["id"], "atrust_yolo_experimental.pt"
+        )
+        proposal = {"prompt_boxes": [], "target_boxes": [], "glyph_boxes": []}
+        with patch(
+            "clickcaptcha.labeler.web.resolve_proposal_yolo",
+            return_value=self.image,
+        ), patch(
+            "clickcaptcha.labeler.web.propose_boxes", return_value=proposal
+        ) as propose:
+            response = self.client.post(
+                "/api/propose",
+                json={
+                    "name": "one.jpg",
+                    "model": "atrust_yolo_experimental.pt",
+                },
+            )
+        self.assertEqual(response.status_code, 200)
+        propose.assert_called_once_with(
+            self.image, [], detector_model="atrust_yolo_experimental.pt"
+        )
+        with patch(
+            "clickcaptcha.labeler.web.resolve_proposal_yolo", return_value=None
+        ):
+            invalid = self.client.post(
+                "/api/propose",
+                json={"name": "one.jpg", "model": "unknown.pt"},
+            )
+        self.assertEqual(invalid.status_code, 400)
+        self.assertEqual(invalid.get_json()["code"], "invalid_model")
 
     def test_backfill_adds_boxes_once(self):
         image = self.root / "backfill.png"

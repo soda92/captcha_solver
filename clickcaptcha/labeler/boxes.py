@@ -33,6 +33,7 @@ from .proposal_detectors import (
     _detect_yolo_boxes,
     _load_proposal_detector,
     _load_proposal_yolo,
+    resolve_proposal_yolo,
 )
 from .store import load_index, provider_dir, resolve_sample_image
 
@@ -144,6 +145,7 @@ def propose_boxes(
     image_path: Path | str,
     points: list[list[int]] | None = None,
     include_distractors: bool = True,
+    detector_model: str | None = None,
 ) -> dict:
     """为单张点击图像提议提示框/目标框/干扰框。"""
     try:
@@ -165,11 +167,13 @@ def propose_boxes(
     clean_points = clean_points[:3]
 
     start = caption_start(gray)
+    resolved_model = resolve_proposal_yolo(detector_model)
     proposal: dict = {
         "prompt_boxes": [],
         "target_boxes": [],
         "glyph_boxes": [],
         "photo_start": int(start) if start > 0 else 0,
+        "detector_model": resolved_model.name if resolved_model else None,
     }
     if start <= 0 or start >= height:
         return proposal
@@ -178,7 +182,7 @@ def propose_boxes(
     scene = cv2.GaussianBlur(gray[:start].astype(np.float32), (3, 3), 0)
     yolo_boxes: list[tuple[float, float, float, float, float]] = []
     try:
-        yolo_model = _load_proposal_yolo()
+        yolo_model = _load_proposal_yolo(detector_model)
         if yolo_model is not None:
             yolo_boxes = _detect_yolo_boxes(yolo_model, image[:start])
     except Exception as exc:  # noqa: BLE001 - 框提议为尽力而为

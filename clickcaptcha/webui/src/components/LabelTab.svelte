@@ -1,5 +1,5 @@
 <script>
-  import { onDestroy } from "svelte";
+  import { onDestroy, onMount } from "svelte";
 
   import HistoryPanel from "./HistoryPanel.svelte";
   import OverlapStack from "./OverlapStack.svelte";
@@ -74,6 +74,10 @@
   let proposalSeq = 0;
   let pointDrag = null;
   let hoverPoint = null;
+  let detectorModels = [];
+  let selectedModel = "";
+  let activeModel = "";
+  let detecting = false;
   $: tr = $i18nT;
   $: overlapStack =
     editBoxes && hoverPoint
@@ -86,6 +90,23 @@
     onBoxEditChange(false);
     onTextViewChange(false);
   });
+  onMount(() => {
+    void loadDetectorModels();
+  });
+
+  async function loadDetectorModels() {
+    try {
+      const data = await api("/api/propose/models");
+      detectorModels = data.models || [];
+      if (!detectorModels.some((model) => model.id === selectedModel)) {
+        const fallback =
+          detectorModels.find((model) => model.default) || detectorModels[0];
+        selectedModel = fallback ? fallback.id : "";
+      }
+    } catch (_) {
+      detectorModels = [];
+    }
+  }
   $: promptBoxCount = boxes.filter((item) => item.role === "prompt").length;
   $: targetBoxCount = boxes.filter((item) => item.target_order != null).length;
   $: distractorCount = boxes.filter(
@@ -178,6 +199,8 @@
       dragging = null;
       promptChars = "";
       photoStart = 0;
+      activeModel = "";
+      detecting = false;
       pointsKey = points.map((point) => point.join(",")).join(";");
       lens = { ...lens, visible: false };
       void loadProposals(points.length > 0);
@@ -278,11 +301,12 @@
     ];
   }
 
-  async function loadProposals(withPoints = false) {
+  async function loadProposals(withPoints = false, model = activeModel, replace = false) {
     if (!current || mode !== "click") return;
     const name = current.name;
     const seq = ++proposalSeq;
     const payload = { name };
+    if (model) payload.model = model;
     if (withPoints && points.length) payload.points = points;
     try {
       const data = await api("/api/propose", payload);
@@ -294,15 +318,17 @@
         boxes = baseProposalBoxes(data);
         selectedBox = null;
       } else {
-        const incoming = boxes.some((item) => item.role === "prompt")
+        const incoming = !replace && boxes.some((item) => item.role === "prompt")
           ? boxes
           : baseProposalBoxes(data);
         const prompts = incoming.filter((item) => item.role === "prompt");
         // origin==="local" 的 glyph 框（手动绘制/检测器）跨提议刷新保留；
-        // 只有后端生成的 proposal target 会被重建。
-        const localBoxes = incoming.filter(
-          (item) => item.role === "glyph" && item.origin !== "proposal",
-        );
+        // 只有后端生成的 proposal target 会被重建。切换模型时清空重建。
+        const localBoxes = replace
+          ? []
+          : incoming.filter(
+              (item) => item.role === "glyph" && item.origin !== "proposal",
+            );
         const serverTargets = (data.target_boxes || [])
           .map(normalizeProposalTarget)
           .filter(Boolean);
@@ -346,6 +372,29 @@
     } catch (_) {
       /* 框提议为尽力而为 */
     }
+  }
+
+  async function detectWithModel() {
+    if (!current || mode !== "click" || detecting) return;
+    activeModel = selectedModel;
+    detecting = true;
+    try {
+      await loadProposals(points.length > 0, activeModel, true);
+    } finally {
+      detecting = false;
+    }
+  }
+
+  function resetBoxes() {
+    proposalSeq += 1;
+    boxes = [];
+    selectedBox = null;
+    drawBox = false;
+    drawing = null;
+    dragging = null;
+    activeModel = "";
+    photoStart = 0;
+    syncBoxes();
   }
 
   function updateBox(id, nextBox) {
@@ -910,6 +959,37 @@
         </span>
       </div>
       <div class="toolbar">
+        {#if detectorModels.length}
+          <label class="hint">
+            {tr("label.detectorModel")}
+            <select bind:value={selectedModel} disabled={detecting}>
+              {#each detectorModels as model (model.id)}
+                <option value={model.id}>
+                  {model.name}{model.default ? ` (${tr("label.defaultModel")})` : ""}
+                </option>
+              {/each}
+            </select>
+          </label>
+        {/if}
+        <button
+          class="secondary"
+          on:click={detectWithModel}
+          disabled={!current || detecting || !selectedModel}
+          title={tr("label.detectWithModelTitle")}
+        >
+          {detecting ? tr("label.detecting") : tr("label.detectWithModel")}
+        </button>
+        <button
+          class="secondary"
+          on:click={resetBoxes}
+          disabled={!boxes.length}
+          title={tr("label.resetBoxesTitle")}
+        >
+          {tr("label.resetBoxes")}
+        </button>
+        {#if activeModel}
+          <span class="status">{tr("label.activeModel", { model: activeModel })}</span>
+        {/if}
         <button
           class="secondary"
           class:active={editBoxes}

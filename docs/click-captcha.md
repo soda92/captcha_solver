@@ -210,8 +210,13 @@ The Label tab calls `/api/propose` to prefill boxes: prompt glyphs from
 box (falling back to click + `_match_template`); remaining YOLO scene boxes
 become distractors (falling back to the heatmap detector if no YOLO model is
 present). `/api/propose` prefers `clickcaptcha/models/atrust_yolo.pt`, then
-`atrust_yolo_smoke2.pt`, and reloads the model when its mtime changes. The same
-source → target crop row (`PairPreviews.svelte`) is shown on Label and Review.
+`atrust_yolo_smoke2.pt`, and reloads the model when its mtime changes. The Label
+page toolbar also has a detector-model selector plus **Detect boxes** and
+**Reset boxes** buttons: any `clickcaptcha/models/atrust_yolo*.pt` checkpoint is
+listed, so copying an experimental checkpoint there (for example
+`atrust_yolo_experimental.pt`) lets you try it without replacing the default.
+The same source → target crop row (`PairPreviews.svelte`) is shown on Label and
+Review.
 
 Human-reviewed boxes close the loop: review all boxes in a sample and mark them
 ✓ (partial samples are not treated as clean detector ground truth because
