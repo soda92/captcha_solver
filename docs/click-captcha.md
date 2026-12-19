@@ -229,9 +229,14 @@ when `atrust_backgrounds.npz` exists. `/api/detect` additionally returns
 per-point confidence, row/assignment margins, top candidates, and overlap /
 occupancy conflict flags; the Label page colors point markers by confidence
 (red / amber / green), shows per-point chips with margins, and saves those
-signals in `suggestion_*` metadata. Assignment experiment modes
-`--assignment-mode sum|row_z|row_norm` are available; `sum` remains best on the
-current validation split.
+signals in `suggestion_*` metadata. Clicking a point chip (or `C` / Shift+C /
+double-clicking a marker) cycles through the top candidate positions and updates
+its target box; conflict chips offer a one-click **Fix conflicts** action that
+locks the higher-confidence point and moves the lower-confidence one to its next
+candidate. Assignment experiment modes `--assignment-mode sum|row_z|row_norm`
+are available; `sum` remains best on the current validation split. An ensemble
+test (smoke2 + cleanbg union/intersection) did not beat smoke2 on exact clicks,
+so it is not enabled by default.
 Label click mode accepts at most three points. When a sample saved after model
 detection is compared against its suggested target boxes, the Gallery records
 `suggestion_outcome` as `accepted` if all three final points stay inside their
