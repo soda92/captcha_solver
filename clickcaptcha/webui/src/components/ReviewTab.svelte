@@ -90,9 +90,9 @@
 
   function storedBgFilter() {
     try {
-      return localStorage.getItem("captcha.bgfilter") === "1";
+      return localStorage.getItem("captcha.bgfilter.v2") !== "0";
     } catch (_) {
-      return false;
+      return true;
     }
   }
 
@@ -117,7 +117,7 @@
   function toggleBgFilter(event) {
     bgFilter = event.target.checked;
     try {
-      localStorage.setItem("captcha.bgfilter", bgFilter ? "1" : "0");
+      localStorage.setItem("captcha.bgfilter.v2", bgFilter ? "1" : "0");
     } catch (_) {
       /* 存储不可用 */
     }
