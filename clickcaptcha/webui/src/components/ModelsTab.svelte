@@ -34,6 +34,13 @@
     return value ? `${(Number(value) / 1048576).toFixed(2)} MB` : "—";
   }
 
+  function shortTime(value) {
+    if (!value) return "—";
+    const text = String(value);
+    const match = text.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/);
+    return match ? `${match[1]} ${match[2]}` : text;
+  }
+
   function archLabel(arch) {
     const map = {
       bilstm: "train.arch.crnnBilstm",
@@ -285,7 +292,7 @@
                 {tr("models.evalSummary", {
                   images: model.evaluation.val_images,
                   error: model.evaluation.median_error_px ?? "—",
-                  at: model.evaluation.evaluated_at || "—",
+                  at: shortTime(model.evaluation.evaluated_at),
                 })}
               </p>
             {:else}
@@ -296,7 +303,7 @@
                 </div>
                 <div>
                   <span>{tr("models.generated")}</span>
-                  <strong>{model.generated_at || "—"}</strong>
+                  <strong>{shortTime(model.generated_at)}</strong>
                 </div>
               </div>
               <p class="hint model-meta">{tr("models.notEvaluated")}</p>

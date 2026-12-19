@@ -336,6 +336,11 @@ kbd {
   border-top: 1px solid var(--line);
 }
 .atrust-models h2 { font-size: 16px; margin: 0 0 6px; }
+.atrust-models .model-metrics strong {
+  font-size: 12px;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
 .train-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
