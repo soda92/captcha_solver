@@ -1,0 +1,135 @@
+# VONE architecture comparison
+
+Status snapshot: 2026-12-19. Production `clickcaptcha/models/vone.pth` remains
+the stable BiLSTM model; the Go runtime prototype uses the stable
+`crnn_conv` model exported as VONE2.
+
+## Method
+
+All runs use the same preprocessing and evaluation rules:
+
+- Native **200×60** VONE PNGs, grayscale + dominant-background threshold +
+  nearest resize.
+- Case-insensitive 37-class labels: blank + `0-9A-Z` (`0≠O`, `1≠L≠I`).
+- PHIS Conv/BN warm start (`model_phis.pth`).
+- Best checkpoint selected by validation character accuracy; metrics also
+  report fixed-length beam-4 exact/char accuracy (`beam=24`, `max_len=4`).
+- Exact validation image hashes are checked per split seed by `compare_vone.py`.
+
+`--seed` originally controlled both the train/val split and weight
+initialization. Later runs separate them with `--split-seed` / `--init-seed`
+so collapse causes can be isolated.
+
+## 1. Pilot: CRNN vs BiLSTM (336 verified snapshot)
+
+269 train / 67 val, 150 epochs, batch 16, lr `1e-3`, no augmentation.
+
+| arch | seed | greedy exact | char | beam-4 exact | beam-4 char | params | ONNX | CPU ms |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| CRNN (linear) | 0 | 77.6% | 94.0% | **91.0%** | **97.8%** | 398,309 | 1.52 MB | 2.65 |
+| CRNN (linear) | 1 | 0.0% | 6.3% | 0.0% | 3.7% | 398,309 | 1.52 MB | 2.69 |
+| BiLSTM | 0 | 85.1% | 96.3% | 92.5% | 97.8% | 793,573 | 3.03 MB | 3.65 |
+| BiLSTM | 1 | 82.1% | 94.8% | 89.6% | 97.4% | 793,573 | 3.03 MB | 3.58 |
+
+Linear CRNN seed 0 matched BiLSTM, but seed 1 collapsed to a fixed `"WL"`
+output with ~96% blank frames.
+
+## 2. Seed diagnostic (40 epochs, linear CRNN, lr 1e-3)
+
+| split seed | init seed | greedy exact | char | beam-4 exact | beam-4 char | result |
+|---:|---:|---:|---:|---:|---:|---|
+| 0 | 0 | 74.6% | 93.3% | 83.6% | 95.5% | OK |
+| 0 | 1 | 0.0% | 6.3% | 0.0% | 6.3% | collapse (`WL`) |
+| 1 | 0 | 77.6% | 93.3% | 85.1% | 96.3% | OK |
+| 1 | 1 | 0.0% | 6.3% | 0.0% | 3.7% | collapse (`WL`) |
+
+Conclusion: collapse is driven by **initialization / training RNG**, not the
+train/val split. Diagnostics also record `prediction_samples` and blank-frame
+fraction when validation char accuracy is below 20%.
+
+## 3. Stabilization attempts
+
+| config | snapshot | run | beam-4 exact | beam-4 char | result |
+| :--- | :--- | :--- | ---: | ---: | :--- |
+| CRNN lr `1e-3` | 336 verified | split 0 / init 1 | 0.0% | 6.3% | collapse (`WL`) |
+| CRNN lr `5e-4` | 336 verified | split 0 / init 1 | 0.0% | 0.0% | collapse |
+| CRNN lr `3e-4`, 120 ep | 336 verified | split 0 / init 1 | 77.6% | 92.5% | stable, undertrained |
+| CRNN lr `1e-3`, warmup 15 | 336→396* | split 0 / init 0 | 82.1% | 94.0% | stable |
+| CRNN lr `1e-3`, warmup 15 | 396 verified | split 0 / init 1 | 0.0% | 4.2% | still collapses (`WL`) |
+| CRNN `--augment`, lr `3e-4` | 336 verified | split 0 / init 0 | — | 74% char best | overfit; augmentation fixed later |
+| GRU lr `1e-3`, 150 ep | 336 verified | split 0 / init 1 | 0.0% | 4.1% | collapse (`WL`) |
+| `crnn_conv` dropout 0.1 | 336 verified | split 0 / init 0,1 | 82.1% / 85.1% | 94.8% / 95.5% | **stable both** |
+| `crnn_conv` dropout 0.0 | 396 verified | split 0 / init 0,1 | 83.1% / 83.1% | 93.7% / 94.4% | **stable both** |
+
+\* Snapshot was refreshed between the two runs of this entry, so compare its
+rows separately (the dataset-fingerprint guard now rejects mid-run changes).
+
+Notes:
+
+- Linear CRNN `--augment` originally transformed binary images into grayscale
+  while validation stayed binary; augmentation now re-binarizes
+  (`vone_data.py`). It has not been re-evaluated on the stabilized head yet.
+- Unidirectional GRU at lr `1e-3` also collapsed, so it did not solve the
+  stability problem by itself.
+- Linear CRNN warmup alone helped init 0 but did not prevent init 1 collapse.
+
+## 4. `crnn_conv` head
+
+`crnn_conv` adds a lightweight temporal head after the 4-layer CNN:
+
+```text
+CNN (T=50, C=256)
+  → LayerNorm(256)
+  → depthwise Conv1d(256, k=3, pad=1)
+  → pointwise Conv1d(256 → 256, k=1)
+  → ReLU
+  → residual add
+  → Linear(256 → 37)
+  → LogSoftmax
+```
+
+- Params: **465,637** (vs 793,573 BiLSTM)
+- ONNX size: **1.78 MB** (vs 3.03 MB BiLSTM)
+- CPU PyTorch latency: ~8 ms (vs ~3.6 ms BiLSTM)
+- Stable across split/init seeds tested; no CTC collapse observed.
+
+Accuracy at 100 epochs is ~83% beam exact / ~94% char, below BiLSTM's ~91% /
+~97.6%, but it is the only compact Go-feasible architecture that stayed stable
+across init seeds in these experiments.
+
+## 5. Pure-Go export and cross-check
+
+`scripts/export_go_vone_model.py` now exports both formats:
+
+- **VONE1** — linear CRNN (4× Conv + Linear + LogSoftmax)
+- **VONE2** — `crnn_conv` (4× Conv + LayerNorm + depthwise/pointwise Conv1d +
+  residual + Linear + LogSoftmax)
+
+The active embedded model in `vpn-gui/pkg/voneocr/vone_crnn.bin` is the
+`crnn_conv` checkpoint `compare-crnn_conv/vone_crnn_conv_split0_init1.pth`
+(validated: beam exact 83.1%, beam char 94.4% on 71 validation images).
+
+Cross-check on the full 396-image snapshot (including training images):
+
+- Go ↔ Python ONNX answers: **396/396 identical**
+- Go vs stored labels: **377/396** exact (full snapshot includes training data)
+- Pure-Go CPU latency: **~102 ms/image** (16-core Linux desktop)
+
+Go inference implements `LayerNorm`, depthwise/pointwise `Conv1d`, residual
+`Add`, ReLU, Linear, LogSoftmax and CTC prefix beam search (`beam=24`,
+`max_len=4`).
+
+## 6. Live gateway test
+
+Run politely (each verification is a real login attempt; 12 s + jitter spacing):
+
+```bash
+# build pure-Go solver
+(cd ../vpn-gui && go build -o /tmp/vonesolve ./cmd/vonesolve)
+
+./.venv/bin/python -m clickcaptcha.measure_vone \
+  --count 30 --interval 12 --jitter 3 \
+  --solver-cmd /tmp/vonesolve --save-samples
+```
+
+Results are recorded in the next update once the live run completes.

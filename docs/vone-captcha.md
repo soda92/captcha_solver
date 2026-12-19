@@ -185,12 +185,18 @@ Lowering the learning rate avoids the blank collapse, but at 120 epochs it
 still trails the seed-0 lr 1e-3 run (91.0% beam exact / 97.8% char). The
 unidirectional GRU head (`--arch gru`) is the next middle-ground candidate.
 
-**Pure-Go feasibility prototype**: `vpn-gui/pkg/voneocr` embeds the exported
-linear CRNN weights (`scripts/export_go_vone_model.py`) and runs Pillow-matching
-preprocessing, Conv/ReLU/MaxPool, Linear, LogSoftmax and CTC prefix beam search
-(`beam=24`, hard length 4) in pure Go. On all 369 snapshot images, Go and the
-Python ONNX solver produce **369/369 identical answers** (~140 ms/image CPU).
-It is a prototype only and is not wired into the production client.
+**Pure-Go implementation**: `vpn-gui/pkg/voneocr` embeds the exported stable
+`crnn_conv` weights (VONE2 format from `scripts/export_go_vone_model.py`) and
+runs Pillow-matching preprocessing, Conv/ReLU/MaxPool, LayerNorm,
+depthwise/pointwise Conv1d residual head, Linear, LogSoftmax and CTC prefix
+beam search (`beam=24`, hard length 4) in pure Go. The package also still
+supports VONE1 linear weights; `cmd/vonesolve` exposes the same model on
+stdin/stdout for `--captcha-cmd` and live tests.
+
+On the 396-image snapshot, Go and Python ONNX produce **396/396 identical
+answers** (~102 ms/image CPU). See
+[`vone-architecture-comparison.md`](vone-architecture-comparison.md) for all
+architecture results, stability diagnostics, and live-gateway measurements.
 
 ## Inference
 

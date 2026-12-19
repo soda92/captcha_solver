@@ -15,7 +15,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import random
+import shlex
+import subprocess
 import tempfile
 import time
 from pathlib import Path
@@ -43,6 +46,45 @@ def bucket(confidence) -> str:
     return "low"
 
 
+def predict_with_command(command: str, image_path: Path, timeout: float = 20.0) -> dict:
+    """用外部可执行求解器（PNG 经 stdin）预测；兼容纯文本或 JSON 输出。"""
+    proc = subprocess.run(
+        shlex.split(command),
+        input=image_path.read_bytes(),
+        capture_output=True,
+        timeout=timeout,
+        check=False,
+    )
+    if proc.returncode != 0:
+        detail = proc.stderr.decode("utf-8", "replace").strip() or f"exit {proc.returncode}"
+        raise RuntimeError(f"solver failed: {detail}")
+    raw = proc.stdout.decode("utf-8", "replace").strip()
+    if not raw:
+        raise RuntimeError("solver returned empty output")
+    text = raw.splitlines()[0].strip()
+    confidence = None
+    margin = None
+    try:
+        payload = json.loads(raw)
+    except ValueError:
+        payload = None
+    if isinstance(payload, dict):
+        text = str(payload.get("text") or payload.get("code") or "").strip()
+        if payload.get("confidence") is not None:
+            confidence = float(payload["confidence"])
+        if payload.get("margin") is not None:
+            margin = float(payload["margin"])
+    # 统一成 measure_vone 使用的归一化对数概率（<=0）；若求解器给的是
+    # 平均字符概率（0..1），取对数保持一致。
+    if confidence is not None and confidence > 0:
+        confidence = math.log(confidence)
+    return {
+        "text": text,
+        "confidence": round(confidence, 3) if confidence is not None else None,
+        "margin": round(margin, 3) if margin is not None else None,
+    }
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--profile", default="大红门Vone-AI6")
@@ -56,6 +98,11 @@ def main(argv=None) -> int:
         action="store_true",
         help="store gateway-accepted answers as verified samples (assisted)",
     )
+    parser.add_argument(
+        "--solver-cmd",
+        help="external solver command reading PNG on stdin (e.g. pure-Go vonesolve)",
+    )
+    parser.add_argument("--solver-timeout", type=float, default=20.0)
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     args = parser.parse_args(argv)
     if not 1 <= args.count <= 200:
@@ -73,11 +120,14 @@ def main(argv=None) -> int:
     model_path = (
         Path(__file__).resolve().parents[1] / "clickcaptcha" / "models" / "vone.pth"
     )
-    try:
-        stat = model_path.stat()
-        model_tag = f"{stat.st_mtime}:{stat.st_size}"
-    except OSError:
-        model_tag = ""
+    if args.solver_cmd:
+        model_tag = "cmd:" + args.solver_cmd
+    else:
+        try:
+            stat = model_path.stat()
+            model_tag = f"{stat.st_mtime}:{stat.st_size}"
+        except OSError:
+            model_tag = ""
     with tempfile.TemporaryDirectory(prefix="vone-measure-") as tmp:
         inbox = Path(tmp)
         fetcher = VoneFetcher(
@@ -105,7 +155,17 @@ def main(argv=None) -> int:
                 print("no image after retries; stopping", flush=True)
                 break
 
-            prediction = predict_text_sample(path, "")
+            try:
+                if args.solver_cmd:
+                    prediction = predict_with_command(
+                        args.solver_cmd, path, args.solver_timeout
+                    )
+                else:
+                    prediction = predict_text_sample(path, "")
+            except Exception as exc:  # noqa: BLE001 - 外部求解器/模型失败
+                print(f"{index}: solver error: {exc}; skipping", flush=True)
+                time.sleep(args.interval)
+                continue
             code = str(prediction.get("text") or "")
             if not code:
                 print(
