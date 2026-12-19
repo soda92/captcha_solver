@@ -269,6 +269,76 @@ def _nearest_yolo_box(
     return best_index
 
 
+def _point_box_cost(point: list[list[int]], box) -> float | None:
+    px, py = point[0], point[1]
+    outside = _point_box_distance(px, py, box)
+    if outside > 25.0:
+        return None
+    cx = (box[0] + box[2]) / 2.0
+    cy = (box[1] + box[3]) / 2.0
+    center_distance = math.hypot(px - cx, py - cy)
+    # 包含框明显优先于框外的候选；多个框重叠时用框中心距离区分，
+    # 避免所有包含框的距离都为 0 时只按置信度取“上面那个”。
+    penalty = 1_000_000.0 if outside > 0 else 0.0
+    return penalty + outside * 100.0 + center_distance
+
+
+def _assign_yolo_boxes(
+    points: list[list[int]],
+    yolo_boxes: list[tuple[float, float, float, float, float]],
+    max_distance: float = 25.0,
+) -> list[int | None]:
+    """把多个点击点全局匹配到互不重复的 YOLO 框（重叠字形场景）。
+
+    对 3 个目标点做小型回溯搜索；同一组框被多个点包含时，按框中心距离
+    选择更合适的一个，而不是先到先得地选中高置信度的上层框。
+    """
+    count = len(points)
+    if count == 0:
+        return []
+    if not yolo_boxes:
+        return [None] * count
+    costs: list[dict[int, float]] = []
+    for point in points:
+        point_costs: dict[int, float] = {}
+        for index, box in enumerate(yolo_boxes):
+            cost = _point_box_cost(point, box)
+            if cost is None:
+                continue
+            # max_distance 生效
+            if _point_box_distance(point[0], point[1], box) > max_distance:
+                continue
+            point_costs[index] = cost
+        costs.append(point_costs)
+    none_penalty = 1_000_000_000.0
+    best_total = float("inf")
+    best: list[int | None] = [None] * count
+
+    def visit(index: int, used: set[int], total: float, current: list):
+        nonlocal best_total, best
+        if total >= best_total:
+            return
+        if index == count:
+            best_total = total
+            best = list(current)
+            return
+        # 也可以不分配（例如检测框数量不足）
+        current.append(None)
+        visit(index + 1, used, total + none_penalty, current)
+        current.pop()
+        for box_index, cost in sorted(costs[index].items(), key=lambda item: item[1]):
+            if box_index in used:
+                continue
+            used.add(box_index)
+            current.append(box_index)
+            visit(index + 1, used, total + cost, current)
+            current.pop()
+            used.remove(box_index)
+
+    visit(0, set(), 0.0, [])
+    return best
+
+
 def propose_boxes(
     image_path: Path | str,
     points: list[list[int]] | None = None,
@@ -312,7 +382,10 @@ def propose_boxes(
             yolo_boxes = _detect_yolo_boxes(yolo_model, image[:start])
     except Exception as exc:  # noqa: BLE001 - 框提议为尽力而为
         logger.debug("YOLO proposals failed: %s", exc)
-    used_yolo: set[int] = set()
+    yolo_assignment = _assign_yolo_boxes(clean_points, yolo_boxes)
+    used_yolo: set[int] = {
+        index for index in yolo_assignment if index is not None
+    }
     target_sizes: list[tuple[float, float]] = []
     for order, box in enumerate(glyph_boxes, 1):
         prompt_box = _clamp_box(
@@ -327,9 +400,12 @@ def propose_boxes(
         if score < 0.15:
             scale = 0.0
             angle = 0
-        yolo_index = _nearest_yolo_box(clean_points[order - 1], yolo_boxes, used_yolo)
+        yolo_index = (
+            yolo_assignment[order - 1]
+            if order - 1 < len(yolo_assignment)
+            else None
+        )
         if yolo_index is not None:
-            used_yolo.add(yolo_index)
             y1, y2 = yolo_boxes[yolo_index][1], yolo_boxes[yolo_index][3]
             x1, x2 = yolo_boxes[yolo_index][0], yolo_boxes[yolo_index][2]
             target_box = _clamp_box([x1, y1, x2, y2], width, height)

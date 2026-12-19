@@ -9,6 +9,7 @@ from PIL import Image
 
 from clickcaptcha.labeler import create_app, load_index, save_sample
 from clickcaptcha.labeler.boxes import (
+    _assign_yolo_boxes,
     _nearest_yolo_box,
     backfill_boxes,
     boxes_from_proposal,
@@ -82,6 +83,17 @@ class BoxHelpersTest(unittest.TestCase):
         self.assertEqual(_nearest_yolo_box([25, 25], boxes, {0}), None)
         self.assertEqual(_nearest_yolo_box([65, 25], boxes, set()), 1)
         self.assertEqual(_nearest_yolo_box([180, 80], boxes, set()), None)
+
+    def test_assign_yolo_boxes_handles_overlap_by_center_distance(self):
+        boxes = [
+            (0.0, 0.0, 60.0, 60.0, 0.9),  # higher confidence, center (30, 30)
+            (20.0, 0.0, 80.0, 60.0, 0.8),  # center (50, 30)
+        ]
+        # 两个点都落在两个重叠框内；先给下面的点，也不应被高置信度上框抢走。
+        self.assertEqual(_assign_yolo_boxes([[55, 30], [25, 30]], boxes), [1, 0])
+        self.assertEqual(_assign_yolo_boxes([[25, 30]], boxes), [0])
+        self.assertEqual(_assign_yolo_boxes([], boxes), [])
+        self.assertEqual(_assign_yolo_boxes([[300, 300]], boxes), [None])
 
     def test_prompt_chars(self):
         self.assertEqual(normalize_prompt_chars(" A b\nC "), ["A", "b", "C"])

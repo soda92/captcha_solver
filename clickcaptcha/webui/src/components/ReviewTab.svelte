@@ -318,19 +318,41 @@
     boxes = boxes.map((item) => (item.id === next.id ? next : item));
   }
 
+  function boxesAtPoint(point, list) {
+    return list.filter((candidate) => {
+      const [x1, y1, x2, y2] = candidate.box;
+      return (
+        point.x >= x1 &&
+        point.x <= x2 &&
+        point.y >= y1 &&
+        point.y <= y2
+      );
+    });
+  }
+
+  function pickOverlapBox(point, clicked, list) {
+    const hits = boxesAtPoint(point, list);
+    if (hits.length <= 1) return clicked;
+    const stacked = [...hits].reverse();
+    const currentIndex = stacked.findIndex((item) => item.id === selectedBox);
+    if (currentIndex === -1) return stacked[0] || clicked;
+    return stacked[(currentIndex + 1) % stacked.length];
+  }
+
   function startDrag(event, item) {
     if (!editing || drawBox) return;
     event.stopPropagation();
     event.preventDefault();
-    selectedBox = item.id;
     const point = naturalPoint(event);
     if (!point) return;
-    pushHistory();
+    const picked = pickOverlapBox(point, item, shownBoxes);
+    selectedBox = picked.id;
     dragging = {
-      id: item.id,
+      id: picked.id,
       mode: "move",
       start: point,
-      orig: [...item.box],
+      orig: [...picked.box],
+      historyPushed: false,
     };
     svgEl?.setPointerCapture?.(event.pointerId);
   }
@@ -374,6 +396,10 @@
       return;
     }
     if (!dragging) return;
+    if (!dragging.historyPushed) {
+      pushHistory();
+      dragging = { ...dragging, historyPushed: true };
+    }
     const dx = point.x - dragging.start.x;
     const dy = point.y - dragging.start.y;
     const [x1, y1, x2, y2] = dragging.orig;
@@ -747,7 +773,7 @@
       <span>
         {drawBox
           ? "Drag on the image to draw one glyph box · Esc or N cancels"
-          : "Drag numbered markers to move points · drag boxes to move · corner handle resizes · select + Delete removes"}
+          : "Drag numbered markers to move points · drag boxes to move · click an overlapping box again to cycle underneath · corner handle resizes · select + Delete removes"}
       </span>
     </div>
   {/if}
@@ -849,7 +875,8 @@
       <details class="shortcut-help">
         <summary>Shortcuts &amp; legend</summary>
         <p class="dock-hint">
-          Blue = prompt · green = target · gray = glyph. Keyboard: Tab/Shift+Tab
+          Blue = prompt · green = target · gray = glyph. Click an overlapping
+          box again to cycle to the box underneath it. Keyboard: Tab/Shift+Tab
           next box · arrows nudge (Shift=5px) · Ctrl+arrows resize (Shift=5px) ·
           P prompt/glyph · O prompt order · T target order · R reviewed (✓) ·
           A mark all reviewed · H hide reviewed · Delete remove · N draw mode ·

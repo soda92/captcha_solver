@@ -395,18 +395,41 @@
     updateBoxObject(next);
   }
 
+  function boxesAtPoint(point, list) {
+    return list.filter((candidate) => {
+      const [x1, y1, x2, y2] = candidate.box;
+      return (
+        point.x >= x1 &&
+        point.x <= x2 &&
+        point.y >= y1 &&
+        point.y <= y2
+      );
+    });
+  }
+
+  function pickOverlapBox(point, clicked, list) {
+    const hits = boxesAtPoint(point, list);
+    if (hits.length <= 1) return clicked;
+    // 后绘制的框在视觉上层；同一点再次点击时循环切到下一层重叠框。
+    const stacked = [...hits].reverse();
+    const currentIndex = stacked.findIndex((item) => item.id === selectedBox);
+    if (currentIndex === -1) return stacked[0] || clicked;
+    return stacked[(currentIndex + 1) % stacked.length];
+  }
+
   function startDrag(event, item) {
     if (!editBoxes || drawBox) return;
     event.stopPropagation();
     event.preventDefault();
-    selectedBox = item.id;
     const point = naturalPoint(event);
     if (!point) return;
+    const picked = pickOverlapBox(point, item, boxes);
+    selectedBox = picked.id;
     dragging = {
-      id: item.id,
+      id: picked.id,
       mode: "move",
       start: point,
-      orig: [...item.box],
+      orig: [...picked.box],
     };
     svgEl?.setPointerCapture?.(event.pointerId);
   }
@@ -648,7 +671,7 @@
       <span>
         {drawBox
           ? "Drag on the image to draw one glyph box · Esc or N cancels"
-          : "Drag a box to move · corner handle to resize · select + Delete to remove"}
+          : "Drag a box to move · corner handle to resize · click an overlapping box again to cycle underneath · select + Delete to remove"}
       </span>
     </div>
   {/if}
@@ -753,8 +776,9 @@
         <details class="shortcut-help">
           <summary>Shortcuts &amp; legend</summary>
           <p class="dock-hint">
-            Blue = prompt · green = target · gray = glyph. Keyboard: Tab next
-            box · arrows nudge (Shift=5px) · Ctrl+arrows resize · P prompt/glyph ·
+            Blue = prompt · green = target · gray = glyph. Click an overlapping
+            box again to cycle to the box underneath it. Keyboard: Tab next box ·
+            arrows nudge (Shift=5px) · Ctrl+arrows resize · P prompt/glyph ·
             O prompt order · T target order · R reviewed · A all reviewed ·
             Delete remove · N draw · Ctrl+S save.
           </p>
