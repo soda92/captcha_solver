@@ -120,8 +120,9 @@ changing checkpoints so the `.eval.json` sidecar is not stale.
 
 ## Local serving for validation
 
-`clickcaptcha.atrust_server` wraps this pipeline as a warm loopback HTTP
-helper without changing the model or adding Python to the `vpngui` package:
+The packaged `vpngui-wails` app now bundles an ONNX export of this pipeline and
+starts it on demand over stdin/stdout. `clickcaptcha.atrust_server` remains the
+development/manual wrapper for the PyTorch checkpoints:
 
 ```bash
 ./.venv/bin/python -m clickcaptcha.atrust_server --host 127.0.0.1 --port 8099

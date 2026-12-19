@@ -313,9 +313,11 @@ mistakes from localisation mistakes.
 
 ## Integration
 
-The current detector + background + embedder pipeline is served by a warm local
-helper. Do not point the integration at `clickcaptcha/solver.py`, which is the
-older template matcher:
+The packaged `vpngui-wails` Arch package bundles an ONNX version of this
+pipeline and starts it itself over stdin/stdout; no manual helper or environment
+variable is needed there. The following local HTTP helper remains available for
+development and manual testing with the PyTorch checkpoints. Do not point either
+integration at `clickcaptcha/solver.py`, which is the older template matcher:
 
 ```bash
 ./.venv/bin/python -m clickcaptcha.atrust_server --host 127.0.0.1 --port 8099
