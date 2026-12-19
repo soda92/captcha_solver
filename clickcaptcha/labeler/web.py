@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import base64
-import json
 import math
 import shutil
 import threading
@@ -13,11 +12,6 @@ from pathlib import Path
 from flask import Flask, Response, jsonify, request, send_from_directory
 from PIL import Image
 
-from ..trainer.jobs import (
-    parse_compare_selection,
-    parse_optional_seed_list,
-    training_job,
-)
 from .boxes import (
     boxes_from_proposal,
     normalize_boxes,
@@ -54,6 +48,8 @@ from .store import (
     update_label,
 )
 
+
+from .routes.train import register_train_routes
 
 @dataclass
 class LabelerContext:
@@ -160,6 +156,8 @@ def create_site(contexts: list[LabelerContext], webui: Path):
         response = jsonify({"error": message})
         response.status_code = status
         return response
+
+    register_train_routes(app, fail)
 
     def current_context(payload: dict | None = None) -> LabelerContext:
         name = request.args.get("provider", "")
@@ -469,95 +467,6 @@ def create_site(contexts: list[LabelerContext], webui: Path):
         context = current_context(payload)
         context.paused = bool(payload.get("paused"))
         return jsonify({"paused": context.paused, "provider": context.provider})
-
-    @app.post("/api/train")
-    def api_train():
-        payload = request.get_json(silent=True) or {}
-        mode = str(payload.get("mode", "synthetic"))
-        if mode not in ("synthetic", "finetune", "detector", "vone", "compare_vone"):
-            return fail(
-                400, "mode must be synthetic, finetune, detector, vone or compare_vone"
-            )
-        try:
-            steps = int(payload.get("steps", 800) or 800)
-            batch = int(payload.get("batch", 32) or 32)
-        except (TypeError, ValueError):
-            return fail(400, "steps/batch must be integers")
-        if not 1 <= steps <= 40000 or not 1 <= batch <= 128:
-            return fail(400, "steps must be 1..40000 and batch 1..128")
-        arches_arg = seeds_arg = None
-        compare_options = {}
-        if mode == "compare_vone":
-            try:
-                arches_arg, seeds_arg = parse_compare_selection(
-                    payload.get("arches"), payload.get("seeds")
-                )
-                lr = float(payload.get("lr", 0.001))
-                warmup_epochs = int(payload.get("warmup_epochs", 0))
-                dropout = float(payload.get("dropout", 0.0))
-                lr_schedule = str(payload.get("lr_schedule", "constant"))
-                split_seeds = parse_optional_seed_list(
-                    payload.get("split_seeds"), "split_seeds"
-                )
-                init_seeds = parse_optional_seed_list(
-                    payload.get("init_seeds"), "init_seeds"
-                )
-            except (TypeError, ValueError) as exc:
-                return fail(400, str(exc))
-            if not 0 < lr <= 0.1:
-                return fail(400, "lr must be in (0, 0.1]")
-            if not 0 <= warmup_epochs <= 1000:
-                return fail(400, "warmup_epochs must be 0..1000")
-            if not 0 <= dropout < 1:
-                return fail(400, "dropout must be in [0, 1)")
-            if lr_schedule not in ("constant", "cosine"):
-                return fail(400, "lr_schedule must be constant or cosine")
-            compare_options = {
-                "lr": lr,
-                "warmup_epochs": warmup_epochs,
-                "dropout": dropout,
-                "augment": bool(payload.get("augment", False)),
-                "lr_schedule": lr_schedule,
-                "split_seeds": split_seeds,
-                "init_seeds": init_seeds,
-            }
-        if not training_job.start(
-            mode,
-            steps,
-            batch,
-            arches=arches_arg,
-            seeds=seeds_arg,
-            **compare_options,
-        ):
-            return fail(
-                409, "training already running, or the model to fine-tune is missing"
-            )
-        response = {
-            "started": True,
-            "mode": mode,
-            "steps": steps,
-            "batch": batch,
-        }
-        if mode == "compare_vone":
-            response.update({"arches": arches_arg, "seeds": seeds_arg})
-            response.update(compare_options)
-        return jsonify(response)
-
-    @app.post("/api/train/stop")
-    def api_train_stop():
-        return jsonify({"stopped": training_job.stop()})
-
-    @app.get("/api/train/status")
-    def api_train_status():
-        return jsonify(training_job.status())
-
-    @app.get("/api/train/metrics")
-    def api_train_metrics():
-        path = Path(__file__).resolve().parents[1] / "models" / "vone.json"
-        try:
-            return jsonify(json.loads(path.read_text(encoding="utf-8")))
-        except (OSError, ValueError):
-            return jsonify({})
 
     @app.get("/api/history")
     def api_history():
