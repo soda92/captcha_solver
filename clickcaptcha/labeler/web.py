@@ -606,10 +606,11 @@ def create_site(contexts: list[LabelerContext], webui: Path):
     @app.get("/api/labeled/list")
     def api_labeled_list():
         context = current_context()
+        default_kind = "text" if context.provider == "vone" else "click"
         entries = [
             {
                 **{k: v for k, v in entry.items() if not k.startswith("_")},
-                "kind": kind_of(entry),
+                "kind": entry.get("kind") or default_kind,
             }
             for entry in load_index(context.sample_root, context.provider)
         ]
