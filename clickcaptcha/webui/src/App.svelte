@@ -8,6 +8,7 @@
   import ReviewTab from "./components/ReviewTab.svelte";
 import TrainTab from "./components/TrainTab.svelte";
   import { api, setProvider } from "./lib/api.js";
+  import { serializeBoxes } from "./lib/models.js";
   import {
     activePointIndex,
     nudgePoint,
@@ -319,7 +320,7 @@ import TrainTab from "./components/TrainTab.svelte";
       await api("/api/save", {
         name: current.name,
         points,
-        boxes: currentBoxes,
+        boxes: serializeBoxes(currentBoxes),
         prompt_chars: currentPromptChars,
         photo_start: currentPhotoStart,
         boxes_source: currentBoxes.length ? "review" : "auto",

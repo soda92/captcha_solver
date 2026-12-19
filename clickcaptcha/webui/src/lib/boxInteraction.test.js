@@ -55,3 +55,45 @@ test("boxLabel and order cycling", () => {
   assert.equal(nextPromptOrder(3, 3), 1);
   assert.equal(nextPromptOrder(1, 3), 2);
 });
+
+import {
+  planTargetAssignments,
+  pointBoxCost,
+} from "./boxInteraction.js";
+
+test("planTargetAssignments prefers a manual local box over a proposal target", () => {
+  const local = [
+    { id: 7, role: "glyph", box: [30, 30, 70, 70], source: "manual", origin: "local" },
+  ];
+  const server = [
+    { order: 1, box: [40, 40, 60, 60], angle: 12, source: "match" },
+  ];
+  const plan = planTargetAssignments([[50, 50]], local, server);
+  assert.equal(plan[0].localId, 7);
+  assert.equal(plan[0].serverTarget.angle, 12);
+});
+
+test("planTargetAssignments uses unique local boxes and falls back to server", () => {
+  const local = [
+    { id: 1, box: [0, 0, 60, 60] },
+    { id: 2, box: [40, 0, 100, 60] },
+  ];
+  const server = [
+    { order: 1, box: [10, 10, 30, 30] },
+    { order: 2, box: [70, 10, 90, 30] },
+  ];
+  // Both points are inside both local boxes; assignment should use both uniquely.
+  const plan = planTargetAssignments([[25, 30], [55, 30]], local, server);
+  assert.deepEqual(plan.map((item) => item.localId), [1, 2]);
+  // No local boxes: use proposal targets per order.
+  const fallback = planTargetAssignments([[25, 30]], [], server);
+  assert.equal(fallback[0].localId, null);
+  assert.equal(fallback[0].serverTarget.order, 1);
+});
+
+test("pointBoxCost ranks containing boxes before outside boxes", () => {
+  const inside = pointBoxCost([25, 25], [0, 0, 50, 50]);
+  const outside = pointBoxCost([55, 25], [0, 0, 50, 50]);
+  assert.ok(inside < outside);
+  assert.equal(pointBoxCost([100, 100], [0, 0, 10, 10]), null);
+});

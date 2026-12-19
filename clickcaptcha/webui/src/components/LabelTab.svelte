@@ -13,7 +13,9 @@
     nextPromptOrder,
     nextTargetOrder,
     pickOverlapBox,
+    planTargetAssignments,
   } from "../lib/boxInteraction.js";
+  import { normalizeBox, normalizeProposalTarget } from "../lib/models.js";
   import { clampPoint } from "../lib/pointEditing.js";
 
   export let mode = "click";
@@ -234,7 +236,8 @@
   }
 
   function makeBox(raw) {
-    return { id: ++boxSeq, role: "glyph", ...raw };
+    const normalized = normalizeBox(raw, { origin: raw.origin || "local" });
+    return { id: raw.id ?? ++boxSeq, ...(normalized || {}) };
   }
 
   function syncBoxes() {
@@ -249,6 +252,7 @@
           order: item.order,
           box: item.box,
           source: "caption",
+          origin: "local",
         }),
       ),
       ...(data.glyph_boxes || []).map((item) =>
@@ -256,6 +260,7 @@
           role: "glyph",
           box: item.box,
           source: item.source || "detector",
+          origin: "local",
         }),
       ),
     ];
@@ -277,20 +282,53 @@
         boxes = baseProposalBoxes(data);
         selectedBox = null;
       } else {
-        const targets = (data.target_boxes || []).map((item) =>
-          makeBox({
-            role: "glyph",
-            target_order: item.order,
-            box: item.box,
-            angle: item.angle,
-            source: "match",
-          }),
-        );
-        const hasBase = boxes.some((item) => item.role === "prompt");
-        const base = hasBase
-          ? boxes.filter((item) => item.target_order == null)
+        const incoming = boxes.some((item) => item.role === "prompt")
+          ? boxes
           : baseProposalBoxes(data);
-        boxes = [...base, ...targets];
+        const prompts = incoming.filter((item) => item.role === "prompt");
+        // origin==="local" 的 glyph 框（手动绘制/检测器）跨提议刷新保留；
+        // 只有后端生成的 proposal target 会被重建。
+        const localBoxes = incoming.filter(
+          (item) => item.role === "glyph" && item.origin !== "proposal",
+        );
+        const serverTargets = (data.target_boxes || [])
+          .map(normalizeProposalTarget)
+          .filter(Boolean);
+        const plan = planTargetAssignments(points, localBoxes, serverTargets);
+        const localAssignments = new Map();
+        const newTargets = [];
+        for (const assignment of plan) {
+          if (assignment.localId != null) {
+            localAssignments.set(assignment.localId, assignment);
+          } else if (assignment.serverTarget) {
+            newTargets.push(
+              makeBox({
+                role: "glyph",
+                target_order: assignment.order,
+                box: assignment.serverTarget.box,
+                angle: assignment.serverTarget.angle,
+                source: assignment.serverTarget.source || "match",
+                origin: "proposal",
+              }),
+            );
+          }
+        }
+        const updatedLocals = localBoxes.map((item) => {
+          const assignment = localAssignments.get(item.id);
+          if (assignment) {
+            const next = { ...item, target_order: assignment.order };
+            const angle = assignment.serverTarget?.angle ?? item.angle;
+            if (angle != null) next.angle = angle;
+            return next;
+          }
+          if (item.target_order != null) {
+            const next = { ...item };
+            delete next.target_order;
+            return next;
+          }
+          return item;
+        });
+        boxes = [...prompts, ...updatedLocals, ...newTargets];
       }
       syncBoxes();
     } catch (_) {
@@ -511,11 +549,15 @@
           role: "glyph",
           box,
           source: "manual",
+          origin: "local",
           reviewed: true,
         });
         boxes = [...boxes, item];
         selectedBox = item.id;
         syncBoxes();
+        if (points.length) {
+          void loadProposals(true);
+        }
       }
       drawing = null;
       drawBox = false;

@@ -7,6 +7,7 @@
     nextTargetOrder,
     pickOverlapBox,
   } from "../lib/boxInteraction.js";
+  import { normalizeBox, serializeBoxes } from "../lib/models.js";
 
   export let entries = [];
   export let index = 0;
@@ -136,7 +137,8 @@
     : "";
 
   function makeBox(raw) {
-    return { id: ++boxSeq, role: "glyph", ...raw };
+    const normalized = normalizeBox(raw, { origin: raw.origin || "local" });
+    return { id: raw.id ?? ++boxSeq, ...(normalized || {}) };
   }
 
   function loadBoxesFromEntry(item) {
@@ -532,10 +534,7 @@
   async function saveBoxes() {
     if (!entry || !canSaveBoxes || saving) return;
     saving = true;
-    const payload = boxes.map((item) => {
-      const { id, ...rest } = item;
-      return rest;
-    });
+    const payload = serializeBoxes(boxes);
     const result = await onSaveBoxes(
       entry.image_sha256,
       payload,
