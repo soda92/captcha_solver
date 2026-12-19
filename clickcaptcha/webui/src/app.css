@@ -47,13 +47,24 @@ header {
 }
 header h1 { font-size: 16px; margin: 0; font-weight: 600; }
 header .stats { color: var(--muted); font-size: 13px; }
-nav { display: flex; gap: 4px; margin-left: auto; }
+nav { display: flex; gap: 4px; margin-left: auto; align-items: center; }
+nav a,
 nav button {
   background: transparent;
   border: 1px solid transparent;
   color: var(--muted);
 }
+nav a {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 12px;
+  border-radius: 6px;
+  font-size: 14px;
+  text-decoration: none;
+}
+nav a:hover { color: var(--text); }
 nav button.theme { margin-left: 8px; border-color: var(--line); color: var(--text); }
+nav a.active,
 nav button.active {
   color: var(--text);
   border-color: var(--line);
@@ -675,7 +686,7 @@ button.reviewed-toggle.active {
 header { padding: 8px 14px; gap: 10px; }
 header h1 { font-size: 15px; }
 header .stats { font-size: 12px; }
-nav button { padding: 4px 8px; font-size: 12px; }
+nav a, nav button { padding: 4px 8px; font-size: 12px; }
 main { padding: 10px 14px 14px; }
 .toolbar { margin: 6px 0; gap: 5px; }
 .hint { margin-bottom: 8px; }

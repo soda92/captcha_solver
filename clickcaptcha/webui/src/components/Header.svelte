@@ -22,6 +22,28 @@
   $: calibrationText = stats.calibration
     ? ` · threshold ${stats.calibration.threshold}`
     : "";
+
+  function tabHref(nextTab) {
+    const params = new URLSearchParams();
+    if (provider) params.set("provider", provider);
+    params.set("tab", nextTab);
+    return `?${params.toString()}`;
+  }
+
+  function handleTabClick(event, nextTab) {
+    if (event.defaultPrevented) return;
+    if (
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return; // let browser open a new tab/window for modified clicks
+    }
+    event.preventDefault();
+    dispatch("select", nextTab);
+  }
 </script>
 
 <header>
@@ -47,11 +69,36 @@
     {#if session.count} · session {session.count} ({session.perMinute}/min){/if}
   </span>
   <nav>
-    <button class:active={tab === "label"} on:click={() => dispatch("select", "label")}>Label</button>
-    <button class:active={tab === "review"} on:click={() => dispatch("select", "review")}>Review</button>
-    <button class:active={tab === "gallery"} on:click={() => dispatch("select", "gallery")}>Gallery</button>
-    <button class:active={tab === "eval"} on:click={() => dispatch("select", "eval")}>Evaluate</button>
-    <button class:active={tab === "train"} on:click={() => dispatch("select", "train")}>Train</button>
+    <a
+      href={tabHref("label")}
+      class:active={tab === "label"}
+      aria-current={tab === "label" ? "page" : undefined}
+      on:click={(event) => handleTabClick(event, "label")}
+    >Label</a>
+    <a
+      href={tabHref("review")}
+      class:active={tab === "review"}
+      aria-current={tab === "review" ? "page" : undefined}
+      on:click={(event) => handleTabClick(event, "review")}
+    >Review</a>
+    <a
+      href={tabHref("gallery")}
+      class:active={tab === "gallery"}
+      aria-current={tab === "gallery" ? "page" : undefined}
+      on:click={(event) => handleTabClick(event, "gallery")}
+    >Gallery</a>
+    <a
+      href={tabHref("eval")}
+      class:active={tab === "eval"}
+      aria-current={tab === "eval" ? "page" : undefined}
+      on:click={(event) => handleTabClick(event, "eval")}
+    >Evaluate</a>
+    <a
+      href={tabHref("train")}
+      class:active={tab === "train"}
+      aria-current={tab === "train" ? "page" : undefined}
+      on:click={(event) => handleTabClick(event, "train")}
+    >Train</a>
     <button
       class="theme"
       title={paused ? "Resume automatic fetching" : "Pause automatic fetching"}
