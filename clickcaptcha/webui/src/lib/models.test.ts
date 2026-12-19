@@ -6,7 +6,7 @@ import {
   normalizeProposalTarget,
   serializeBox,
   serializeBoxes,
-} from "./models.js";
+} from "./models.ts";
 
 test("normalizeBox separates UI origin from persisted source", () => {
   const manual = normalizeBox({
@@ -18,6 +18,7 @@ test("normalizeBox separates UI origin from persisted source", () => {
     reviewed: true,
     char: "甲",
   });
+  assert.ok(manual);
   assert.deepEqual(manual, {
     id: 4,
     role: "glyph",
@@ -31,26 +32,32 @@ test("normalizeBox separates UI origin from persisted source", () => {
     { role: "glyph", target_order: "2", angle: 3.5, box: [1, 2, 3, 4] },
     { origin: "proposal" },
   );
+  assert.ok(proposal);
   assert.equal(proposal.origin, "proposal");
   assert.equal(proposal.target_order, 2);
   assert.equal(proposal.angle, 3.5);
 });
 
 test("serializeBox strips UI-only id/origin and keeps backend schema", () => {
-  const boxes = [
-    normalizeBox({ id: 1, role: "prompt", order: 1, box: [0, 0, 10, 10] }),
-    normalizeBox(
-      {
-        id: 2,
-        role: "glyph",
-        target_order: 1,
-        angle: -5,
-        box: [20, 20, 40, 40],
-        source: "manual",
-      },
-      { origin: "proposal" },
-    ),
-  ];
+  const prompt = normalizeBox({
+    id: 1,
+    role: "prompt",
+    order: 1,
+    box: [0, 0, 10, 10],
+  });
+  const target = normalizeBox(
+    {
+      id: 2,
+      role: "glyph",
+      target_order: 1,
+      angle: -5,
+      box: [20, 20, 40, 40],
+      source: "manual",
+    },
+    { origin: "proposal" },
+  );
+  assert.ok(prompt && target);
+  const boxes = [prompt, target];
   assert.deepEqual(serializeBoxes(boxes), [
     { role: "prompt", box: [0, 0, 10, 10], source: "caption", order: 1 },
     {
@@ -61,8 +68,8 @@ test("serializeBox strips UI-only id/origin and keeps backend schema", () => {
       angle: -5,
     },
   ]);
-  assert.equal("id" in serializeBox(boxes[0]), false);
-  assert.equal("origin" in serializeBox(boxes[1]), false);
+  assert.equal("id" in serializeBox(prompt), false);
+  assert.equal("origin" in serializeBox(target), false);
 });
 
 test("normalizeBox and normalizeProposalTarget reject malformed boxes", () => {

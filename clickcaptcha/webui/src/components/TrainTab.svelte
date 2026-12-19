@@ -1,7 +1,7 @@
 <script>
   import { onDestroy, onMount, tick } from "svelte";
 
-  import { api } from "../lib/api.js";
+  import { api } from "../lib/api.ts";
 
   function storedSteps() {
     try {

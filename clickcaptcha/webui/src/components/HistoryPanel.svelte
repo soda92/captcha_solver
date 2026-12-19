@@ -1,7 +1,7 @@
 <script>
   import { onDestroy } from "svelte";
 
-  import { api } from "../lib/api.js";
+  import { api } from "../lib/api.ts";
 
   export let provider = "";
   export let version = 0;

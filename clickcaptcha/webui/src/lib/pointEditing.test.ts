@@ -1,12 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
+import type { Point } from "./models.ts";
+
 import {
   activePointIndex,
   clampPoint,
   nudgePoint,
   removePointAt,
-} from "./pointEditing.js";
+} from "./pointEditing.ts";
 
 const natural = { w: 200, h: 100 };
 
@@ -16,7 +18,7 @@ test("clampPoint stays inside image bounds", () => {
 });
 
 test("nudgePoint moves only the selected point", () => {
-  const points = [[10, 10], [50, 50]];
+  const points: Point[] = [[10, 10], [50, 50]];
   assert.deepEqual(nudgePoint(points, 1, -5, 600, natural), [
     [10, 10],
     [45, 99],
@@ -25,7 +27,7 @@ test("nudgePoint moves only the selected point", () => {
 });
 
 test("removePointAt keeps selection sensible", () => {
-  const points = [[1, 1], [2, 2], [3, 3]];
+  const points: Point[] = [[1, 1], [2, 2], [3, 3]];
   assert.deepEqual(removePointAt(points, 1, 1), {
     points: [[1, 1], [3, 3]],
     selectedPoint: 1,

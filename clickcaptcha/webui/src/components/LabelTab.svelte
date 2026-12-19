@@ -6,7 +6,7 @@
   import PredictionBox from "./PredictionBox.svelte";
   import QueueView from "./QueueView.svelte";
   import VerifySection from "./VerifySection.svelte";
-  import { api } from "../lib/api.js";
+  import { api } from "../lib/api.ts";
   import {
     boxLabel,
     clampBox,
@@ -14,9 +14,9 @@
     nextTargetOrder,
     pickOverlapBox,
     planTargetAssignments,
-  } from "../lib/boxInteraction.js";
-  import { normalizeBox, normalizeProposalTarget } from "../lib/models.js";
-  import { clampPoint } from "../lib/pointEditing.js";
+  } from "../lib/boxInteraction.ts";
+  import { normalizeBox, normalizeProposalTarget } from "../lib/models.ts";
+  import { clampPoint } from "../lib/pointEditing.ts";
 
   export let mode = "click";
   export let provider = "";

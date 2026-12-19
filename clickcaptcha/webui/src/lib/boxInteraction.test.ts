@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
+import type { BoxRect } from "./models.ts";
+
 import {
   boxContainsPoint,
   boxLabel,
@@ -9,10 +11,15 @@ import {
   nextPromptOrder,
   nextTargetOrder,
   pickOverlapBox,
-} from "./boxInteraction.js";
+} from "./boxInteraction.ts";
 
 const natural = { w: 100, h: 80 };
-const boxes = [
+const boxes: Array<{
+  id: number;
+  role: string;
+  target_order?: number;
+  box: BoxRect;
+}> = [
   { id: 1, role: "glyph", box: [10, 10, 60, 60] },
   { id: 2, role: "glyph", target_order: 1, box: [30, 10, 90, 60] },
   { id: 3, role: "glyph", box: [200, 200, 220, 220] },
@@ -59,28 +66,28 @@ test("boxLabel and order cycling", () => {
 import {
   planTargetAssignments,
   pointBoxCost,
-} from "./boxInteraction.js";
+} from "./boxInteraction.ts";
 
 test("planTargetAssignments prefers a manual local box over a proposal target", () => {
   const local = [
-    { id: 7, role: "glyph", box: [30, 30, 70, 70], source: "manual", origin: "local" },
+    { id: 7, box: [30, 30, 70, 70] as BoxRect },
   ];
   const server = [
-    { order: 1, box: [40, 40, 60, 60], angle: 12, source: "match" },
+    { order: 1, box: [40, 40, 60, 60] as BoxRect, angle: 12, source: "match" },
   ];
   const plan = planTargetAssignments([[50, 50]], local, server);
   assert.equal(plan[0].localId, 7);
-  assert.equal(plan[0].serverTarget.angle, 12);
+  assert.equal(plan[0].serverTarget?.angle, 12);
 });
 
 test("planTargetAssignments uses unique local boxes and falls back to server", () => {
   const local = [
-    { id: 1, box: [0, 0, 60, 60] },
-    { id: 2, box: [40, 0, 100, 60] },
+    { id: 1, box: [0, 0, 60, 60] as BoxRect },
+    { id: 2, box: [40, 0, 100, 60] as BoxRect },
   ];
   const server = [
-    { order: 1, box: [10, 10, 30, 30] },
-    { order: 2, box: [70, 10, 90, 30] },
+    { order: 1, box: [10, 10, 30, 30] as BoxRect },
+    { order: 2, box: [70, 10, 90, 30] as BoxRect },
   ];
   // Both points are inside both local boxes; assignment should use both uniquely.
   const plan = planTargetAssignments([[25, 30], [55, 30]], local, server);
@@ -88,12 +95,12 @@ test("planTargetAssignments uses unique local boxes and falls back to server", (
   // No local boxes: use proposal targets per order.
   const fallback = planTargetAssignments([[25, 30]], [], server);
   assert.equal(fallback[0].localId, null);
-  assert.equal(fallback[0].serverTarget.order, 1);
+  assert.equal(fallback[0].serverTarget?.order, 1);
 });
 
 test("pointBoxCost ranks containing boxes before outside boxes", () => {
   const inside = pointBoxCost([25, 25], [0, 0, 50, 50]);
   const outside = pointBoxCost([55, 25], [0, 0, 50, 50]);
-  assert.ok(inside < outside);
+  assert.ok(inside !== null && outside !== null && inside < outside);
   assert.equal(pointBoxCost([100, 100], [0, 0, 10, 10]), null);
 });

@@ -7,13 +7,13 @@
   import LabelTab from "./components/LabelTab.svelte";
   import ReviewTab from "./components/ReviewTab.svelte";
 import TrainTab from "./components/TrainTab.svelte";
-  import { api, setProvider } from "./lib/api.js";
-  import { serializeBoxes } from "./lib/models.js";
+  import { api, setProvider } from "./lib/api.ts";
+  import { serializeBoxes } from "./lib/models.ts";
   import {
     activePointIndex,
     nudgePoint,
     removePointAt,
-  } from "./lib/pointEditing.js";
+  } from "./lib/pointEditing.ts";
 
   const TABS = ["label", "review", "gallery", "train", "eval"];
 

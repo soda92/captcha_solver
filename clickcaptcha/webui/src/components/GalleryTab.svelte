@@ -1,5 +1,5 @@
 <script>
-  import { api } from "../lib/api.js";
+  import { api } from "../lib/api.ts";
 
   export let provider = "";
   export let onOpen = () => {};

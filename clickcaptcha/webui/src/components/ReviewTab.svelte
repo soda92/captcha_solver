@@ -6,8 +6,8 @@
     nextPromptOrder,
     nextTargetOrder,
     pickOverlapBox,
-  } from "../lib/boxInteraction.js";
-  import { normalizeBox, serializeBoxes } from "../lib/models.js";
+  } from "../lib/boxInteraction.ts";
+  import { normalizeBox, serializeBoxes } from "../lib/models.ts";
 
   export let entries = [];
   export let index = 0;

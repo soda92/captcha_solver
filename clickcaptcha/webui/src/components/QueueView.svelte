@@ -1,7 +1,7 @@
 <script>
   import { onDestroy, onMount } from "svelte";
 
-  import { api } from "../lib/api.js";
+  import { api } from "../lib/api.ts";
   import QueueRow from "./QueueRow.svelte";
 
   export let provider = "";
