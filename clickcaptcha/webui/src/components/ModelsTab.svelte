@@ -10,6 +10,7 @@
   let dataset = null;
   let atrust = null;
   let loading = false;
+  let evaluatingModel = "";
   let error = "";
   let archFilter = "all";
   $: tr = $i18nT;
@@ -58,6 +59,22 @@
       error = tr("models.loadFailed", { error: String(err.message || err) });
     } finally {
       loading = false;
+    }
+  }
+
+  async function evaluateAtrustModel(modelId) {
+    if (evaluatingModel) return;
+    evaluatingModel = modelId;
+    error = "";
+    try {
+      const data = await api("/api/atrust/models/evaluate", { model: modelId });
+      if (atrust && data.models) {
+        atrust = { ...atrust, models: data.models };
+      }
+    } catch (err) {
+      error = tr("models.evalFailed", { error: String(err.message || err) });
+    } finally {
+      evaluatingModel = "";
     }
   }
 
@@ -245,19 +262,57 @@
               </div>
               <span class="tag">YOLO</span>
             </div>
-            <div class="model-metrics">
-              <div>
-                <span>{tr("models.checkpoint")}</span>
-                <strong>{mb(model.checkpoint_bytes)}</strong>
+            {#if model.evaluation}
+              <div class="model-metrics">
+                <div>
+                  <span>{tr("models.detectorRecall")}</span>
+                  <strong>{pct(model.evaluation.detector_recall)}</strong>
+                </div>
+                <div>
+                  <span>{tr("models.exactSix")}</span>
+                  <strong>{pct(model.evaluation.exact_six_rate)}</strong>
+                </div>
+                <div>
+                  <span>{tr("models.pointAccuracy")}</span>
+                  <strong>{pct(model.evaluation.point_accuracy)}</strong>
+                </div>
+                <div>
+                  <span>{tr("models.exactClick")}</span>
+                  <strong>{pct(model.evaluation.exact_rate)}</strong>
+                </div>
               </div>
-              <div>
-                <span>{tr("models.generated")}</span>
-                <strong>{model.generated_at || "—"}</strong>
+              <p class="hint model-meta">
+                {tr("models.evalSummary", {
+                  images: model.evaluation.val_images,
+                  error: model.evaluation.median_error_px ?? "—",
+                  at: model.evaluation.evaluated_at || "—",
+                })}
+              </p>
+            {:else}
+              <div class="model-metrics">
+                <div>
+                  <span>{tr("models.checkpoint")}</span>
+                  <strong>{mb(model.checkpoint_bytes)}</strong>
+                </div>
+                <div>
+                  <span>{tr("models.generated")}</span>
+                  <strong>{model.generated_at || "—"}</strong>
+                </div>
               </div>
+              <p class="hint model-meta">{tr("models.notEvaluated")}</p>
+            {/if}
+            <div class="toolbar">
+              <button
+                class="secondary"
+                on:click={() => evaluateAtrustModel(model.id)}
+                disabled={Boolean(evaluatingModel)}
+              >
+                {evaluatingModel === model.id
+                  ? tr("models.evaluating")
+                  : tr("models.runEval")}
+              </button>
+              <span class="hint">{tr("models.selectInLabel")}</span>
             </div>
-            <p class="hint model-meta">
-              {tr("models.selectInLabel")}
-            </p>
           </article>
         {/each}
       </div>

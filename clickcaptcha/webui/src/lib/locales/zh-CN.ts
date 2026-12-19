@@ -502,4 +502,13 @@ export const zhCN: Record<MessageKey, string> = {
   "models.experimentalModel": "实验",
   "models.selectInLabel": "在标注页下拉框中选中该检测器，然后点击“模型检测”。",
   "models.atrustEmpty": "clickcaptcha/models 中没有找到 aTrust YOLO 检测器模型。",
+  "models.detectorRecall": "目标召回",
+  "models.exactSix": "6 框全对",
+  "models.pointAccuracy": "逐点准确率",
+  "models.exactClick": "完全正确点击",
+  "models.evalSummary": "{images} 张验证图 · 误差中位数 {error}px · {at}",
+  "models.notEvaluated": "尚未评估 — 点击“评估”在内置验证集上运行。",
+  "models.runEval": "评估",
+  "models.evaluating": "评估中…",
+  "models.evalFailed": "评估失败：{error}",
 };

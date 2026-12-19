@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 from pathlib import Path
 
-from flask import Blueprint, jsonify
+from flask import Blueprint, jsonify, request
 
 BACKUP_SUFFIXES = (".prev.pth", ".candidate.pth", ".prior.pth", ".tmp")
 
@@ -78,6 +79,13 @@ def _atrust_models(root: Path) -> dict:
         for path in sorted(models_dir.glob("atrust_yolo*.pt")):
             if not path.is_file():
                 continue
+            evaluation = None
+            eval_path = path.with_suffix(".eval.json")
+            if eval_path.is_file():
+                try:
+                    evaluation = json.loads(eval_path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    evaluation = None
             detectors.append(
                 {
                     "id": path.name,
@@ -86,6 +94,7 @@ def _atrust_models(root: Path) -> dict:
                     "experimental": path.name != default_name,
                     "checkpoint_bytes": path.stat().st_size,
                     "generated_at": _file_timestamp(path),
+                    "evaluation": evaluation,
                 }
             )
     detectors.sort(key=lambda item: (not item["is_default"], item["id"]))
@@ -151,6 +160,62 @@ def register_model_routes(app, fail) -> None:
     def api_atrust_models():
         root = Path(__file__).resolve().parents[3]
         return jsonify(_atrust_models(root))
+
+    @blueprint.post("/api/atrust/models/evaluate")
+    def api_atrust_model_evaluate():
+        root = Path(__file__).resolve().parents[3]
+        payload = request.get_json(silent=True) or {}
+        model_id = str(payload.get("model", "")).strip()
+        if (
+            not model_id
+            or Path(model_id).name != model_id
+            or not model_id.startswith("atrust_yolo")
+            or not model_id.endswith(".pt")
+        ):
+            return fail(400, "invalid model id", "invalid_model")
+        model_path = root / "clickcaptcha" / "models" / model_id
+        if not model_path.is_file():
+            return fail(404, "model not found", "model_not_found")
+        samples_root = root / "datasets"
+        if not (samples_root / "atrust" / "index.jsonl").is_file():
+            return fail(404, "aTrust dataset snapshot not found", "dataset_not_found")
+        try:
+            from ...pipeline import evaluate_pipeline
+
+            result = evaluate_pipeline(
+                samples_root,
+                "atrust",
+                model_path=model_path,
+                split="val",
+            )
+        except Exception as exc:  # noqa: BLE001 - 模型评估边界
+            return fail(503, str(exc), "evaluation_failed")
+        evaluation = {
+            "evaluated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+            "split": result.get("split", "val"),
+            "val_images": result.get("images", 0),
+            "detector_recall": result.get("detector_recall", 0.0),
+            "exact_six_rate": result.get("candidates_exact_six_rate", 0.0),
+            "point_accuracy": result.get("point_accuracy", 0.0),
+            "exact_rate": result.get("exact_rate", 0.0),
+            "median_error_px": result.get("median_error_px", 0.0),
+            "tolerance_px": result.get("tolerance_px", 15.0),
+        }
+        try:
+            model_path.with_suffix(".eval.json").write_text(
+                json.dumps(evaluation, indent=2), encoding="utf-8"
+            )
+        except OSError:
+            pass
+        data = _atrust_models(root)
+        return jsonify(
+            {
+                "ok": True,
+                "model": model_id,
+                "evaluation": evaluation,
+                "models": data["models"],
+            }
+        )
 
     @blueprint.get("/api/vone/models")
     def api_vone_models():

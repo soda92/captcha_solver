@@ -500,6 +500,15 @@ export const en = {
   "models.experimentalModel": "experimental",
   "models.selectInLabel": "Select this detector in the Label page dropdown before pressing Detect.",
   "models.atrustEmpty": "No aTrust YOLO detector models found in clickcaptcha/models.",
+  "models.detectorRecall": "target recall",
+  "models.exactSix": "exact-six boxes",
+  "models.pointAccuracy": "point accuracy",
+  "models.exactClick": "exact click",
+  "models.evalSummary": "{images} val images · median error {error}px · {at}",
+  "models.notEvaluated": "Not evaluated yet — click Evaluate to run on the bundled validation split.",
+  "models.runEval": "Evaluate",
+  "models.evaluating": "Evaluating…",
+  "models.evalFailed": "Evaluation failed: {error}",
 } as const;
 
 export type MessageKey = keyof typeof en;
