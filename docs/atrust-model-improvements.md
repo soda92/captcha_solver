@@ -1,0 +1,178 @@
+# aTrust model improvement plan
+
+> Status: ideas and experiments for the aTrust click pipeline.
+> Last updated: 2026-12-20. Current model card: [atrust-model.md](atrust-model.md).
+> The bundled dataset has grown to 328 labels (302 fully reviewed); checkpoints
+> currently in `clickcaptcha/models/` were trained/evaluated on the earlier
+> 285-sample snapshot, so the first step is to rerun the fixed validation split
+> with new checkpoints.
+
+## Training cost overview
+
+The two training jobs optimize different parts of the pipeline and therefore
+have very different cost profiles:
+
+- **Embedder (`clickcaptcha.trainer.train`)**: starts from the synthetic
+  `embedder.pt` CNN and runs real-pair triplet fine-tuning (for example 800
+  optimizer steps, batch 32). Each step only processes 32x32 grayscale crops
+  through a small 128-d CNN; no full image, detector, augmentation pipeline or
+  mAP validation is involved. That is why it finishes quickly on CPU.
+- **YOLO detector (`scripts/train_clean_background_detector.sh`)**: rebuilds
+  background templates, exports the clean-background dataset, then trains
+  YOLO11n for 20 epochs at 416x416, batch 8. Each epoch runs dozens of
+  full-image forward/backward batches through the backbone/neck/head (box,
+  class and DFL losses), then a full validation pass with NMS/mAP, EMA and
+  checkpointing. CPU-only training makes this much slower even though the epoch
+  count looks small compared with 800 embedder steps.
+
+All retrains should use a fresh run directory under git-ignored `runs/` (see
+`scripts/retrain_atrust.sh`) so candidates never overwrite the active models or
+each other.
+
+## Improvement experiments
+
+### 1. Hard-example mining in Review
+
+**What:** Prioritize samples with `suggestion_outcome == "edited"`, low point
+margins, or point conflicts instead of labeling random new images.
+
+**Why it should help:** Random samples are mostly easy and repeat patterns the
+model already knows. Edited points and low-margin decisions sit near the
+decision boundary (usually similar-looking glyphs, rotated/low-contrast glyphs
+or overlapping boxes). Training or reviewing those cases adds far more
+information per label, especially for the embedder's assignment step. It also
+reduces the chance that the reported accuracy is dominated by easy samples.
+
+**How to measure:** track per-point accepted rate on the fixed validation split
+and the count of edited samples whose model prediction was the wrong glyph.
+Watch point #2/#3 separately because they currently have lower acceptance than
+point #1.
+
+### 2. Retest detector/embedder combinations on the new snapshot
+
+**What:** Compare on the same validation split:
+
+- current `smoke2` + current `embedder_ft`
+- `smoke2` + new 328 embedder
+- `cleanbg328` + current/new embedder
+- optionally reviewed-only detector training vs all six-box samples
+
+**Why it should help:** The 328 snapshot adds new backgrounds, layouts and
+reviewed corrections. Old background templates and detector weights may miss
+new glyph positions/styles; refreshing templates and fine-tuning on the new
+distribution should raise target recall and reduce missing/extra boxes.
+However, a detector that produces exactly six boxes can still have lower exact
+click accuracy if its boxes localize slightly differently, so promote only when
+end-to-end exact click improves on the fixed split.
+
+**Trade-off:** Reviewed-only data has cleaner boxes but much less volume; use
+it as a comparison, not automatically as the default. Larger `imgsz` (512/640)
+or more epochs may improve small-glyph recall but increase CPU inference and
+training cost.
+
+### 3. Strengthen the embedder
+
+**What:** Try:
+
+- `--background-negatives` (real pairs with background patches as negatives)
+- rotation/scale/light contrast augmentation on real crops
+- more real steps (1200-1600) with validation early stopping
+- sweep `--embedder-weight` around `0.15-0.4`
+- optionally a stronger metric-learning objective/head (e.g. harder negative
+  mining or classification/ArcFace auxiliary loss)
+
+**Why it should help:**
+
+- **Background negatives** teach the embedder that photo texture is not a
+  glyph, reducing false similarity in cluttered regions.
+- **Rotation/scale/contrast augmentation** exposes the network to the exact
+  variations present in scene glyphs (caption glyphs are upright, scene glyphs
+  are rotated and shaded), improving invariance without collecting more data.
+- **More steps with early stopping** let the small CNN converge further while
+  retaining the best validation checkpoint instead of the last one.
+- **Weight tuning** balances geometric template correlation and learned
+  semantic similarity. Too much embedder weight can override a good local
+  template match; too little wastes the fine-tuned representation. A fixed
+  validation sweep selects the best trade-off rather than guessing.
+
+### 4. Improve assignment, reranking and abstention
+
+**What:**
+
+- Tune assignment objective (`sum` vs `row_z` vs `row_norm`) and candidate
+  top-k reranking.
+- Use per-point confidence/margin thresholds to abstain or let the caller retry
+  when an assignment is ambiguous.
+- Use detector confidence plus template and embedder scores as a combined
+  ranking signal for overlapping glyphs.
+
+**Why it should help:** Most remaining end-to-end errors are assignment errors
+(clicking a similar distractor) rather than missing glyphs. Margins encode
+ambiguity: a wrong glyph often has a close runner-up, while a clear match has
+a large gap. Abstaining on low-margin samples avoids guaranteed wrong login
+attempts, and for a gateway allowing retries this can lower the all-attempts
+failure rate even if it reduces automatic coverage slightly. Reranking with
+multiple signals breaks ties in overlapping boxes where local template scores
+alone are noisy.
+
+**How to measure:** bucket exact-click accuracy by confidence/margin; choose a
+threshold that maximizes expected login success under the retry budget, not
+just raw coverage. Confirm the threshold on held-out validation data.
+
+### 5. Detector recall repair and complementary detectors
+
+**What:** Keep residual connected-component repair for missing boxes, and
+compare clean-background detection with raw-image detection (union,
+intersection, or detector-specific disagreement handling).
+
+**Why it should help:** Residual masks catch small/clipped glyphs that YOLO
+scores below threshold because background subtraction gives near-perfect
+contrast. Conversely, raw images retain texture cues when the background model
+falls back to an unknown photo. Combining them can restore the sixth box while
+filtering residual noise with size/aspect/score constraints. Use an ensemble
+only when it improves the fixed validation split; full ensembling increases CPU
+latency.
+
+### 6. Failure-mode analysis before changing architecture
+
+**What:** On the fixed 78-image validation split, categorize every failure as:
+
+1. detector missed target / extra box / wrong localization
+2. assignment picked the wrong glyph box
+3. localization error but correct glyph (distance >15 px)
+4. caption prompt parse failure
+
+**Why it should help:** The pipeline's metrics are separable: target recall
+measures detector recall, exact-six measures box count, point accuracy measures
+assignment/localization, and exact click requires all three points within
+tolerance. Classifying errors prevents spending time on the embedder when the
+real bottleneck is a missing box (or vice versa). It also gives a direct
+regression metric for each proposed change.
+
+### 7. Calibration and live acceptance checks
+
+**What:** Keep the 15 px validation tolerance as a proxy, track confidence
+calibration, and run small polite live measurements when a low-risk account is
+available. Report the expected 3-attempt error rate using the measured
+per-attempt exact rate.
+
+**Why it should help:** Offline tolerance may differ from the gateway's
+acceptance radius, and validation splits are small (78 images). Calibration
+connects model confidence to actual acceptance, while live checks catch
+distribution shifts that offline validation misses. Use confidence buckets to
+decide when automatic submission is safe and when fallback to the interactive
+dialog is preferable.
+
+## Evaluation protocol and guardrails
+
+- Compare every candidate on the **same deterministic validation split** and
+  report target recall, exact-six rate, point accuracy, exact click, and median
+  error.
+- Never promote a model based on a training-set or embedder-only score alone;
+  require an end-to-end val improvement (especially exact click).
+- Store every retrain under `runs/atrust-<timestamp>/` and keep previous
+  checkpoints available for rollback.
+- Log changed predictions and outcomes with the existing `labeler_audit` JSON
+  lines so regressions can be traced to specific samples.
+- Prefer small, isolated experiments: one change per run, then promote only the
+  measured winner and update [atrust-model.md](atrust-model.md) with results.

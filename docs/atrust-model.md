@@ -162,6 +162,11 @@ attempts and fetches a new CAPTCHA after each failure. That is a client-side
 loop cap, not proof of the gateway's own limit. The 15 px tolerance is an
 evaluation proxy; the gateway's exact acceptance radius is not known.
 
+## Improvement ideas
+
+See [atrust-model-improvements.md](atrust-model-improvements.md) for prioritized
+experiment ideas, expected benefits and the fixed-split evaluation protocol.
+
 ## Retraining checklist
 
 1. Review/fix boxes, then export data or let the background script export the

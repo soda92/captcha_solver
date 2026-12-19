@@ -277,6 +277,12 @@ proposal detector in earnest. For clean-background detector retraining use
 `scripts/train_clean_background_detector.sh`; all current checkpoints and their
 validation metrics are documented in [atrust-model.md](atrust-model.md).
 
+## Model improvement plan
+
+See [atrust-model-improvements.md](atrust-model-improvements.md) for training
+cost breakdown, prioritized accuracy experiments and the fixed-split evaluation
+protocol.
+
 ## Postmortems
 
 - [Gallery Edit opens an empty Review editor for box-less samples](postmortems/2026-12-20-review-edit-empty-boxes.md)
