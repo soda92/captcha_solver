@@ -1,5 +1,6 @@
 <script>
   import { api } from "../lib/api.ts";
+  import { t as i18nT } from "../lib/i18n.ts";
 
   export let provider = "";
   export let onOpen = () => {};
@@ -11,10 +12,10 @@
   let error = "";
   let message = "";
   const SIZE_OPTIONS = [
-    { value: "small", label: "Small thumbnails", cols: 4, rows: 3 },
-    { value: "medium", label: "Medium thumbnails", cols: 3, rows: 2 },
-    { value: "large", label: "Large thumbnails", cols: 2, rows: 2 },
-    { value: "xlarge", label: "Extra large thumbnails", cols: 1, rows: 1 },
+    { value: "small", label: "gallery.size.small", cols: 4, rows: 3 },
+    { value: "medium", label: "gallery.size.medium", cols: 3, rows: 2 },
+    { value: "large", label: "gallery.size.large", cols: 2, rows: 2 },
+    { value: "xlarge", label: "gallery.size.xlarge", cols: 1, rows: 1 },
   ];
   const FILTER_VALUES = [
     "unreviewed",
@@ -27,6 +28,7 @@
   let size = storedSize();
   let savingSha = "";
   let lastProvider = null;
+  $: tr = $i18nT;
 
   $: if (provider !== lastProvider) {
     lastProvider = provider;
@@ -196,7 +198,7 @@
       } else {
         await load();
       }
-      message = "Marked reviewed.";
+      message = tr("gallery.markedReviewed");
       onChanged();
     } catch (err) {
       error = String(err.message || err);
@@ -207,34 +209,32 @@
 </script>
 
 <p class="hint">
-  Glyph box gallery for click samples. Review thumbnails, jump straight into
-  edit for incorrect boxes, or mark an obviously correct sample reviewed in
-  one click.
+  {tr("gallery.hint")}
 </p>
 <div class="toolbar">
   <label class="hint">
-    filter
+    {tr("gallery.filter")}
     <select
       id="gallery-filter"
       name="gallery-filter"
       value={filter}
       on:change={(event) => setFilter(event.target.value)}
     >
-      <option value="unreviewed">unreviewed ({counts.unreviewed})</option>
-      <option value="reviewed">reviewed ({counts.reviewed})</option>
-      <option value="partial">partially reviewed ({counts.partial})</option>
-      <option value="missing-boxes">missing boxes ({counts.missing})</option>
-      <option value="all">all ({counts.all})</option>
+      <option value="unreviewed">{tr("gallery.filter.unreviewed", { count: counts.unreviewed })}</option>
+      <option value="reviewed">{tr("gallery.filter.reviewed", { count: counts.reviewed })}</option>
+      <option value="partial">{tr("gallery.filter.partial", { count: counts.partial })}</option>
+      <option value="missing-boxes">{tr("gallery.filter.missing", { count: counts.missing })}</option>
+      <option value="all">{tr("gallery.filter.all", { count: counts.all })}</option>
     </select>
   </label>
-  <span class="hint">size</span>
-  <div class="icon-toggles" role="group" aria-label="Gallery thumbnail size">
+  <span class="hint">{tr("gallery.size")}</span>
+  <div class="icon-toggles" role="group" aria-label={tr("gallery.sizeAria")}>
     {#each SIZE_OPTIONS as option (option.value)}
       <button
         class="secondary icon-toggle"
         class:active={size === option.value}
-        title={option.label}
-        aria-label={option.label}
+        title={tr(option.label)}
+        aria-label={tr(option.label)}
         aria-pressed={size === option.value}
         on:click={() => setSize(option.value)}
       >
@@ -247,10 +247,14 @@
     {/each}
   </div>
   <button class="secondary" on:click={load} disabled={loading}>
-    {loading ? "Loading…" : "Refresh"}
+    {loading ? tr("common.loading") : tr("common.refresh")}
   </button>
   <span class="status">
-    {shown.length} shown · {counts.reviewed} reviewed / {counts.unreviewed} unreviewed
+    {tr("gallery.status", {
+      shown: shown.length,
+      reviewed: counts.reviewed,
+      unreviewed: counts.unreviewed,
+    })}
   </span>
 </div>
 {#if error}
@@ -260,9 +264,9 @@
   <p class="msg ok-msg">{message}</p>
 {/if}
 {#if !loading && !clickEntries.length}
-  <p class="empty">No click samples for this provider.</p>
+  <p class="empty">{tr("gallery.emptyProvider")}</p>
 {:else if !loading && !shown.length}
-  <p class="empty">No samples match this filter.</p>
+  <p class="empty">{tr("gallery.emptyFilter")}</p>
 {:else}
   <div class={`gallery-grid size-${size}`}>
     {#each shown as entry (entry.image_sha256)}
@@ -312,18 +316,18 @@
         <div class="gallery-meta">
           <div class="gallery-badges">
             {#if stats.allReviewed}
-              <span class="tag ok-tag">✓ reviewed {stats.reviewed}/{stats.total}</span>
+              <span class="tag ok-tag">{tr("gallery.reviewedTag", { reviewed: stats.reviewed, total: stats.total })}</span>
             {:else if stats.reviewed}
               <span class="tag warn-tag">
-                {stats.reviewed}/{stats.total} reviewed
+                {tr("gallery.partialTag", { reviewed: stats.reviewed, total: stats.total })}
               </span>
             {:else}
-              <span class="tag">unreviewed</span>
+              <span class="tag">{tr("gallery.unreviewedTag")}</span>
             {/if}
             {#if stats.missing}
-              <span class="tag warn-tag">missing boxes</span>
+              <span class="tag warn-tag">{tr("gallery.missingTag")}</span>
             {/if}
-            <span class="tag">{entry.boxes_source || "none"}</span>
+            <span class="tag">{entry.boxes_source || tr("gallery.sourceNone")}</span>
           </div>
           <code class="gallery-sha">{entry.image_sha256.slice(0, 12)}</code>
         </div>
@@ -331,25 +335,25 @@
           <button
             class="secondary"
             on:click={() => onEdit(entry.image_sha256)}
-            title="Jump to Review and immediately open Edit points & boxes"
-          >Edit</button>
+            title={tr("gallery.jumpEditTitle")}
+          >{tr("common.edit")}</button>
           <button
             class="secondary"
             on:click={() => onOpen(entry.image_sha256)}
-            title="Open this sample in Review"
-          >Open</button>
+            title={tr("gallery.openTitle")}
+          >{tr("common.open")}</button>
           {#if !stats.allReviewed}
             <button
               class="secondary reviewed-toggle"
               on:click={() => markReviewed(entry)}
               disabled={savingSha !== "" || !stats.complete}
               title={stats.complete
-                ? "Mark all boxes reviewed without opening Edit"
-                : "Fix missing prompt/target boxes with Edit first"}
+                ? tr("gallery.markTitle")
+                : tr("gallery.fixFirstTitle")}
             >
               {savingSha === entry.image_sha256
-                ? "Saving…"
-                : "✓ Mark reviewed"}
+                ? tr("common.saving")
+                : tr("gallery.markReviewed")}
             </button>
           {/if}
         </div>

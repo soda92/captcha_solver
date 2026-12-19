@@ -163,6 +163,7 @@ class LabelerAPITest(unittest.TestCase):
         )
         self.assertEqual(bad.status_code, 400)
         self.assertIn("rejected", bad.get_json()["error"])
+        self.assertEqual(bad.get_json()["code"], "captcha_rejected")
         self.assertEqual(load_index(self.samples, "vone"), [])
 
         good = client.post(

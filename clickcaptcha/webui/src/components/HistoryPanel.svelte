@@ -2,6 +2,7 @@
   import { onDestroy } from "svelte";
 
   import { api } from "../lib/api.ts";
+  import { t as i18nT } from "../lib/i18n.ts";
 
   export let provider = "";
   export let version = 0;
@@ -16,6 +17,7 @@
   let mismatchesOnly = false;
   let lastKey = "";
   let limit = storedLimit();
+  $: tr = $i18nT;
 
   function storedLimit() {
     try {
@@ -126,31 +128,31 @@
 
 <div class="accuracy-panel">
   <div class="accuracy-head">
-    <strong>Model accuracy</strong>
+    <strong>{tr("history.title")}</strong>
     {#if metrics}
-      <span class="metric">exact {pct(metrics.exact)}</span>
-      <span class="metric">char {pct(metrics.char_accuracy)}</span>
-      <span class="muted">{metrics.rows} scored</span>
-      {#if loading}<span class="muted">updating…</span>{/if}
+      <span class="metric">{tr("history.exact", { value: pct(metrics.exact) })}</span>
+      <span class="metric">{tr("history.char", { value: pct(metrics.char_accuracy) })}</span>
+      <span class="muted">{tr("history.scored", { count: metrics.rows })}</span>
+      {#if loading}<span class="muted">{tr("history.updating")}</span>{/if}
     {:else if loading}
-      <span class="muted">scoring the latest {limit}…</span>
+      <span class="muted">{tr("history.scoring", { limit })}</span>
     {:else if error}
       <span class="muted">{error}</span>
     {:else}
-      <span class="muted">no scored history yet</span>
+      <span class="muted">{tr("history.none")}</span>
     {/if}
     <button class="secondary" on:click={() => (expanded = !expanded)}>
-      {expanded ? "Hide history" : "Show history"}
+      {expanded ? tr("history.hide") : tr("history.show")}
     </button>
   </div>
 
   {#if metrics}
     <p class="hint accuracy-detail">
-      high {pct(buckets.high.rate)} ({buckets.high.rows}) ·
-      medium {pct(buckets.medium.rate)} ({buckets.medium.rows}) ·
-      low {pct(buckets.low.rate)} ({buckets.low.rows})
+      {tr("history.high", { rate: pct(buckets.high.rate), rows: buckets.high.rows })} ·
+      {tr("history.medium", { rate: pct(buckets.medium.rate), rows: buckets.medium.rows })} ·
+      {tr("history.low", { rate: pct(buckets.low.rate), rows: buckets.low.rows })}
       {#if metrics.unassisted_rows}
-        · unassisted {pct(metrics.unassisted_exact)} ({metrics.unassisted_rows})
+        · {tr("history.unassisted", { rate: pct(metrics.unassisted_exact), rows: metrics.unassisted_rows })}
       {/if}
     </p>
   {/if}
@@ -158,7 +160,7 @@
   {#if expanded}
     <div class="toolbar accuracy-toolbar">
       <label class="hint">
-        latest
+        {tr("history.latest")}
         <select
           id="history-limit"
           name="history-limit"
@@ -186,11 +188,11 @@
           type="checkbox"
           bind:checked={mismatchesOnly}
         />
-        mismatches only
+        {tr("history.mismatchesOnly")}
       </label>
       {#if data}<span class="muted">{data.scored} / {data.total_text}</span>{/if}
       <button class="secondary" on:click={exportMismatches} disabled={!data}>
-        Export mismatches
+        {tr("history.exportMismatches")}
       </button>
     </div>
     {#if rows.length}
@@ -198,17 +200,19 @@
         {#each rows as row (row.sha256)}
           <div class="history-row">
             <span class:ok={row.exact} class:miss={!row.exact}>{row.exact ? "✓" : "✗"}</span>
-            <span class="muted">you</span><code>{row.label}</code>
-            <span class="muted">model</span><code>{row.suggestion || "(empty)"}</code>
-            <span class="muted">d={row.distance}</span>
-            <span class="muted">{bucket(row.confidence)}</span>
-            {#if row.assisted}<span class="tag">assisted</span>{/if}
-            {#if row.verified}<span class="tag">verified</span>{/if}
+            <span class="muted">{tr("history.you")}</span><code>{row.label}</code>
+            <span class="muted">{tr("history.model")}</span><code>{row.suggestion || tr("history.empty")}</code>
+            <span class="muted">{tr("history.distance", { distance: row.distance })}</span>
+            <span class="muted">{bucket(row.confidence) === "?"
+              ? "?"
+              : tr(`prediction.level.${bucket(row.confidence)}`)}</span>
+            {#if row.assisted}<span class="tag">{tr("history.assisted")}</span>{/if}
+            {#if row.verified}<span class="tag">{tr("history.verified")}</span>{/if}
           </div>
         {/each}
       </div>
     {:else if !loading}
-      <p class="empty">No rows match the current filter.</p>
+      <p class="empty">{tr("history.noRows")}</p>
     {/if}
   {/if}
 </div>

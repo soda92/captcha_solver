@@ -1,9 +1,12 @@
 <script>
+  import { t as i18nT } from "../lib/i18n.ts";
+
   export let boxes = [];
   export let image = "";
   export let natural = { w: 0, h: 0 };
   export let chars = "";
 
+  $: tr = $i18nT;
   $: pairs = buildPairs(boxes, chars);
 
   function buildPairs(items, charText) {
@@ -48,7 +51,7 @@
 </script>
 
 {#if pairs.length}
-  <div class="pair-previews compact" aria-label="source to target glyph crops">
+  <div class="pair-previews compact" aria-label={tr("pair.aria")}>
     {#each pairs as pair (pair.order)}
       <div class="pair-card">
         <span class="pair-title">
@@ -58,20 +61,20 @@
           <div
             class="crop"
             style={cropStyle(pair.prompt.box)}
-            title={`source prompt P${pair.order}${pair.prompt.reviewed ? " ✓" : ""}`}
+            title={tr("pair.sourcePrompt", { order: pair.order }) + (pair.prompt.reviewed ? " ✓" : "")}
           ></div>
         {:else}
-          <div class="crop missing" title="missing prompt box"></div>
+          <div class="crop missing" title={tr("pair.missingPrompt")}></div>
         {/if}
         <span class="pair-arrow">→</span>
         {#if pair.target}
           <div
             class="crop"
             style={cropStyle(pair.target.box)}
-            title={`target T${pair.order}${pair.target.reviewed ? " ✓" : ""}`}
+            title={tr("pair.target", { order: pair.order }) + (pair.target.reviewed ? " ✓" : "")}
           ></div>
         {:else}
-          <div class="crop missing" title="missing target box"></div>
+          <div class="crop missing" title={tr("pair.missingTarget")}></div>
         {/if}
       </div>
     {/each}

@@ -152,8 +152,11 @@ def create_site(contexts: list[LabelerContext], webui: Path):
         key = text_model_key()
         return f"{key[0]}:{key[1]}" if key else ""
 
-    def fail(status: int, message: str):
-        response = jsonify({"error": message})
+    def fail(status: int, message: str, code: str | None = None):
+        payload = {"error": message}
+        if code:
+            payload["code"] = code
+        response = jsonify(payload)
         response.status_code = status
         return response
 
@@ -261,10 +264,10 @@ def create_site(contexts: list[LabelerContext], webui: Path):
         inbox = context.inbox
         name = str(payload.get("name", ""))
         if not name or "/" in name or "\\" in name or name.startswith("."):
-            return fail(400, "invalid file name")
+            return fail(400, "invalid file name", "invalid_file_name")
         image_path = inbox / name
         if not image_path.is_file():
-            return fail(404, "image not found (already labeled?)")
+            return fail(404, "image not found (already labeled?)", "image_not_found")
         gateway = gateway_index(inbox).get(name, "")
         verified = False
         try:
@@ -276,7 +279,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
             if kind == "save":
                 points = payload.get("points") or []
                 if not isinstance(points, list) or not 1 <= len(points) <= 10:
-                    return fail(400, "expected 1..10 points")
+                    return fail(400, "expected 1..10 points", "invalid_points")
                 with Image.open(image_path) as opened:
                     image_width, image_height = opened.size
                 prompt_chars = normalize_prompt_chars(payload.get("prompt_chars") or [])
@@ -359,19 +362,21 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                 if payload.get("verify"):
                     fetcher = context.fetcher
                     if fetcher is None or not hasattr(fetcher, "verify_code"):
-                        return fail(400, "live verification is not enabled")
+                        return fail(400, "live verification is not enabled", "verification_unavailable")
                     record = fetch_records(inbox).get(name, {})
                     cgid = record.get("cgid") or ""
                     if not cgid and getattr(fetcher, "last_image", "") != name:
                         return fail(
                             409,
                             "this image predates verification support; fetch it again",
+                            "verification_no_cgid",
                         )
                     if verify_record_expired(record, image_path):
                         return fail(
                             409,
                             "captcha verification expired (image fetched too long ago); "
                             "save without verification or fetch a new image",
+                            "verification_expired",
                         )
                     result = fetcher.verify_code(code, cgid or None)
                     if not result["accepted"]:
@@ -379,6 +384,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                             400,
                             "gateway rejected the captcha: "
                             + (result["message"] or f"Ret={result['ret']}"),
+                            "captcha_rejected",
                         )
                     verified = True
                 extra: dict = {}
@@ -423,7 +429,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
         entries = load_index(context.sample_root, context.provider)
         entry = next((e for e in entries if str(e.get("image_sha256")) == sha), None)
         if not entry or not entry.get("_file"):
-            return fail(404, "sample not found")
+            return fail(404, "sample not found", "sample_not_found")
         source = Path(entry["_file"])
         try:
             if kind == "delete":
@@ -613,7 +619,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
         entries = load_index(context.sample_root, context.provider)
         entry = next((e for e in entries if str(e.get("image_sha256")) == sha), None)
         if not entry or not entry.get("_file"):
-            return fail(404, "sample not found")
+            return fail(404, "sample not found", "sample_not_found")
         data = Path(entry["_file"]).read_bytes()
         content_type = "image/jpeg" if image_suffix(data) == "jpg" else "image/png"
         return Response(data, mimetype=content_type)
@@ -623,10 +629,10 @@ def create_site(contexts: list[LabelerContext], webui: Path):
         context = current_context()
         name = request.args.get("name", "")
         if not name or "/" in name or "\\" in name or name.startswith("."):
-            return fail(400, "invalid file name")
+            return fail(400, "invalid file name", "invalid_file_name")
         path = context.inbox / name
         if not path.is_file():
-            return fail(404, "image not found")
+            return fail(404, "image not found", "image_not_found")
         data = path.read_bytes()
         content_type = "image/jpeg" if image_suffix(data) == "jpg" else "image/png"
         return Response(data, mimetype=content_type)
@@ -734,13 +740,13 @@ def create_site(contexts: list[LabelerContext], webui: Path):
         payload = request.get_json(silent=True) or {}
         context = current_context(payload)
         if context.mode != "click":
-            return fail(400, "box proposals are only available in click mode")
+            return fail(400, "box proposals are only available in click mode", "box_mode_only")
         name = str(payload.get("name", ""))
         if not name or "/" in name or "\\" in name or name.startswith("."):
-            return fail(400, "invalid file name")
+            return fail(400, "invalid file name", "invalid_file_name")
         image_path = context.inbox / name
         if not image_path.is_file():
-            return fail(404, "image not found")
+            return fail(404, "image not found", "image_not_found")
         points = payload.get("points") or []
         try:
             return jsonify(propose_boxes(image_path, points))
@@ -778,14 +784,14 @@ def create_site(contexts: list[LabelerContext], webui: Path):
         payload = request.get_json(silent=True) or {}
         context = current_context(payload)
         if context.mode != "click":
-            return fail(400, "box editing is only available in click mode")
+            return fail(400, "box editing is only available in click mode", "box_mode_only")
         sha = str(payload.get("sha", ""))
         if not sha:
-            return fail(400, "sha is required")
+            return fail(400, "sha is required", "invalid_input")
         entries = load_index(context.sample_root, context.provider)
         entry = next((e for e in entries if str(e.get("image_sha256")) == sha), None)
         if not entry or not entry.get("_file"):
-            return fail(404, "sample not found")
+            return fail(404, "sample not found", "sample_not_found")
         image_path = Path(entry["_file"])
         try:
             with Image.open(image_path) as image:
@@ -794,23 +800,23 @@ def create_site(contexts: list[LabelerContext], webui: Path):
             return fail(404, f"cannot read sample image: {exc}")
         boxes = normalize_boxes(payload.get("boxes") or [], width, height)
         if not boxes:
-            return fail(400, "expected at least one box")
+            return fail(400, "expected at least one box", "invalid_boxes")
         raw_points = payload.get("points")
         points: list[list[int]] | None = None
         if raw_points is not None:
             if not isinstance(raw_points, list) or not 1 <= len(raw_points) <= 10:
-                return fail(400, "expected 1..10 points")
+                return fail(400, "expected 1..10 points", "invalid_points")
             points = []
             for item in raw_points:
                 if not isinstance(item, (list, tuple)) or len(item) < 2:
-                    return fail(400, "invalid point")
+                    return fail(400, "invalid point", "invalid_points")
                 try:
                     x = round(float(item[0]))
                     y = round(float(item[1]))
                 except (TypeError, ValueError):
-                    return fail(400, "invalid point")
+                    return fail(400, "invalid point", "invalid_points")
                 if not (0 <= x < width and 0 <= y < height):
-                    return fail(400, "point outside image")
+                    return fail(400, "point outside image", "invalid_points")
                 points.append([x, y])
         prompt_chars = normalize_prompt_chars(payload.get("prompt_chars") or [])
         try:
@@ -832,7 +838,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
         except OSError as exc:
             return fail(500, str(exc))
         if updated is None:
-            return fail(404, "sample not found in index")
+            return fail(404, "sample not found in index", "sample_not_found")
         return jsonify({"ok": True, "entry": updated})
 
     @app.post("/api/labeled/correct")
@@ -842,19 +848,19 @@ def create_site(contexts: list[LabelerContext], webui: Path):
         sha = str(payload.get("sha", ""))
         label = sanitize_code(str(payload.get("label", "")))
         if not sha or not label:
-            return fail(400, "sha and label are required")
+            return fail(400, "sha and label are required", "invalid_input")
         entries = load_index(context.sample_root, context.provider)
         entry = next((e for e in entries if str(e.get("image_sha256")) == sha), None)
         if not entry:
-            return fail(404, "sample not found")
+            return fail(404, "sample not found", "sample_not_found")
         if entry.get("verified"):
-            return fail(409, "verified samples keep their label")
+            return fail(409, "verified samples keep their label", "verified_locked")
         try:
             updated = update_label(context.sample_root, context.provider, sha, label)
         except OSError as exc:
             return fail(500, str(exc))
         if updated is None:
-            return fail(404, "sample not found in index")
+            return fail(404, "sample not found in index", "sample_not_found")
         predictions.pop((context.provider, sha), None)
         return jsonify({"ok": True, "label": label})
 
@@ -864,7 +870,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
         context = current_context(payload)
         sha = str(payload.get("sha", ""))
         if not sha:
-            return fail(400, "sha is required")
+            return fail(400, "sha is required", "invalid_input")
         key = (context.provider, sha)
         with prediction_lock:
             if key in predictions:
@@ -874,7 +880,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                 (e for e in entries if str(e.get("image_sha256")) == sha), None
             )
             if not entry or not entry.get("_file"):
-                return fail(404, "sample not found")
+                return fail(404, "sample not found", "sample_not_found")
             kind = entry.get("kind") or (
                 "text" if context.provider == "vone" else "click"
             )
@@ -888,7 +894,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                         Path(entry["_file"]), entry.get("points") or []
                     )
             except ImportError:
-                return fail(503, "solver extra not installed (uv sync --extra click)")
+                return fail(503, "solver extra not installed (uv sync --extra click)", "solver_unavailable")
             except FileNotFoundError as exc:
                 return fail(503, str(exc))
             except Exception as exc:  # noqa: BLE001 - 求解器边界
@@ -900,7 +906,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
     def api_eval():
         context = current_context()
         if not work_lock.acquire(blocking=False):
-            return fail(409, "another evaluation/calibration is running")
+            return fail(409, "another evaluation/calibration is running", "work_busy")
         try:
             return jsonify(
                 {"output": run_evaluation(context.sample_root, context.provider)}
@@ -918,7 +924,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
         if split not in ("train", "val", "all"):
             return fail(400, "split must be train, val or all")
         if not work_lock.acquire(blocking=False):
-            return fail(409, "another evaluation/calibration is running")
+            return fail(409, "another evaluation/calibration is running", "work_busy")
         try:
             return jsonify(
                 {
@@ -936,7 +942,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
     def api_calibrate():
         context = current_context()
         if not work_lock.acquire(blocking=False):
-            return fail(409, "another evaluation/calibration is running")
+            return fail(409, "another evaluation/calibration is running", "work_busy")
         try:
             return jsonify(calibrate(context.sample_root, context.provider))
         except Exception as exc:  # noqa: BLE001 - 命令行边界

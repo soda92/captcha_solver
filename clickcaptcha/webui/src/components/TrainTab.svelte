@@ -2,6 +2,7 @@
   import { onDestroy, onMount, tick } from "svelte";
 
   import { api } from "../lib/api.ts";
+  import { t as i18nT } from "../lib/i18n.ts";
 
   function storedSteps() {
     try {
@@ -41,6 +42,7 @@
   let logEl = null;
   let stick = true;
   let metrics = null;
+  $: tr = $i18nT;
 
   $: progress = (() => {
     const re = /epoch (\d+)\/(\d+)/g;
@@ -154,80 +156,73 @@
   onDestroy(() => clearInterval(timer));
 </script>
 
-<p class="hint">
-  Training is global, not tied to the selected provider. The jobs train
-  <strong>two different solvers</strong>; only <strong>Train VONE</strong> and
-  <strong>Compare VONE</strong> affect VONE.
-</p>
+<p class="hint">{tr("train.intro")}</p>
 
 <div class="toolbar">
   <label class="hint">
-    steps
+    {tr("train.steps")}
     <input id="train-steps" name="steps" type="text" bind:value={steps} style="width:90px" />
   </label>
-  <span class="hint">epochs for VONE / compare · steps for the click jobs</span>
+  <span class="hint">{tr("train.stepsHint")}</span>
   {#if status.running}
     <span class="status">
-      running ({status.seconds}s){#if progress}
-        · epoch {progress.done}/{progress.total} ({progress.pct}%){#if eta}
-        · ~{Math.ceil(eta / 60)}m left{/if}
+      {tr("train.running", { seconds: status.seconds })}{#if progress}
+        · {tr("train.epochProgress", { done: progress.done, total: progress.total, pct: progress.pct })}{#if eta}
+        · {tr("train.eta", { minutes: Math.ceil(eta / 60) })}{/if}
       {/if}
     </span>
   {:else if status.returncode !== null}
-    <span class="status">last run exited {status.returncode}</span>
+    <span class="status">{tr("train.exited", { code: status.returncode })}</span>
   {/if}
   {#if status.running}
-    <button class="secondary" on:click={stop}>Stop training</button>
+    <button class="secondary" on:click={stop}>{tr("train.stop")}</button>
   {/if}
 </div>
 {#if status.mode}
   <p class="hint">
-    Job: <code>{status.mode}</code>
-    {#if status.config?.arches}· arches <code>{status.config.arches}</code>{/if}
-    {#if status.config?.lr}· lr {status.config.lr}{/if}
-    {#if status.config?.warmup_epochs !== undefined}· warmup {status.config.warmup_epochs}{/if}
-    {#if status.config?.dropout !== undefined}· dropout {status.config.dropout}{/if}
-    {#if status.config?.augment}· augment{/if}
+    {tr("train.job", { mode: status.mode })}
+    {#if status.config?.arches}· {tr("train.arches")} <code>{status.config.arches}</code>{/if}
+    {#if status.config?.lr}· {tr("train.lr")} {status.config.lr}{/if}
+    {#if status.config?.warmup_epochs !== undefined}· {tr("train.warmup")} {status.config.warmup_epochs}{/if}
+    {#if status.config?.dropout !== undefined}· {tr("train.dropout")} {status.config.dropout}{/if}
+    {#if status.config?.augment}· {tr("train.augment")}{/if}
   </p>
 {/if}
 
 <div class="train-grid">
   <section class="train-card">
-    <h3>VONE text solver <span class="tag">VONE</span></h3>
+    <h3>{tr("train.voneTitle")} <span class="tag">VONE</span></h3>
     <p class="hint">
-      Trains the 4-character text CRNN on the VONE sample store. This is the
-      model used by the VONE Label/Review tabs and the accuracy panel.
-      “steps” = epochs. Writes <code>clickcaptcha/models/vone.pth</code> plus a
-      metrics JSON; the previous model is kept as <code>vone.prev.pth</code>.
+      {tr("train.voneDesc")}
     </p>
     <div class="toolbar">
       <button class="primary" on:click={() => start("vone")} disabled={status.running}>
-        Train VONE (text)
+        {tr("train.trainVone")}
       </button>
       <button
         class="secondary"
         on:click={() => start("compare_vone")}
         disabled={status.running}
       >
-        Compare VONE
+        {tr("train.compareVone")}
       </button>
     </div>
     <div class="toolbar">
       <label class="hint">
-        arches
+        {tr("train.arches")}
         <select id="train-compare-arches" name="compare-arches" bind:value={compareArches}>
-          <option value="crnn,bilstm">CRNN + BiLSTM</option>
-          <option value="crnn_conv">CRNN Conv1d</option>
-          <option value="crnn">CRNN linear</option>
-          <option value="gru">GRU</option>
-          <option value="crnn_conv,crnn">CRNN Conv1d + linear</option>
-          <option value="crnn_conv,bilstm">CRNN Conv1d + BiLSTM</option>
-          <option value="gru,crnn_conv">GRU + CRNN Conv1d</option>
-          <option value="crnn_conv,crnn,bilstm,gru">All architectures</option>
+          <option value="crnn,bilstm">{tr("train.arch.crnnBilstm")}</option>
+          <option value="crnn_conv">{tr("train.arch.crnnConv")}</option>
+          <option value="crnn">{tr("train.arch.crnnLinear")}</option>
+          <option value="gru">{tr("train.arch.gru")}</option>
+          <option value="crnn_conv,crnn">{tr("train.arch.crnnConvLinear")}</option>
+          <option value="crnn_conv,bilstm">{tr("train.arch.crnnConvBilstm")}</option>
+          <option value="gru,crnn_conv">{tr("train.arch.gruCrnnConv")}</option>
+          <option value="crnn_conv,crnn,bilstm,gru">{tr("train.arch.all")}</option>
         </select>
       </label>
       <label class="hint">
-        seeds
+        {tr("train.seeds")}
         <input
           id="train-compare-seeds"
           name="compare-seeds"
@@ -237,7 +232,7 @@
         />
       </label>
       <label class="hint">
-        epochs
+        {tr("train.epochs")}
         <input
           id="train-compare-epochs"
           name="compare-epochs"
@@ -249,7 +244,7 @@
     </div>
     <div class="toolbar">
       <label class="hint">
-        lr
+        {tr("train.lr")}
         <input
           id="train-compare-lr"
           name="compare-lr"
@@ -259,7 +254,7 @@
         />
       </label>
       <label class="hint">
-        warmup
+        {tr("train.warmup")}
         <input
           id="train-compare-warmup"
           name="compare-warmup"
@@ -269,7 +264,7 @@
         />
       </label>
       <label class="hint">
-        dropout
+        {tr("train.dropout")}
         <input
           id="train-compare-dropout"
           name="compare-dropout"
@@ -279,14 +274,14 @@
         />
       </label>
       <label class="hint">
-        schedule
+        {tr("train.schedule")}
         <select
           id="train-compare-schedule"
           name="compare-schedule"
           bind:value={compareSchedule}
         >
-          <option value="constant">constant</option>
-          <option value="cosine">cosine</option>
+          <option value="constant">{tr("train.scheduleConstant")}</option>
+          <option value="cosine">{tr("train.scheduleCosine")}</option>
         </select>
       </label>
       <label class="hint">
@@ -296,106 +291,98 @@
           type="checkbox"
           bind:checked={compareAugment}
         />
-        augment
+        {tr("train.augment")}
       </label>
     </div>
     <div class="toolbar">
       <label class="hint">
-        split seeds (optional)
+        {tr("train.splitSeeds")}
         <input
           id="train-compare-split-seeds"
           name="compare-split-seeds"
           type="text"
-          placeholder="use seeds"
+          placeholder={tr("train.useSeeds")}
           bind:value={compareSplitSeeds}
           style="width:90px"
         />
       </label>
       <label class="hint">
-        init seeds (optional)
+        {tr("train.initSeeds")}
         <input
           id="train-compare-init-seeds"
           name="compare-init-seeds"
           type="text"
-          placeholder="use seeds"
+          placeholder={tr("train.useSeeds")}
           bind:value={compareInitSeeds}
           style="width:90px"
         />
       </label>
       <span class="hint">
-        set both for a split × init grid; leaves one blank to reuse <code>seeds</code>
+        {tr("train.gridHint")}
       </span>
     </div>
     <p class="hint">
-      Comparison runs the selected architecture(s) and seeds on the verified
-      VONE snapshot in <code>datasets/</code>. CRNN + BiLSTM writes
-      <code>models/compare-pilot/</code>; other selections write
-      <code>models/compare-&lt;arches&gt;/</code>. Production
-      <code>vone.pth</code> is untouched.
+      {tr("train.compareDesc")}
     </p>
   </section>
 
   <section class="train-card">
-    <h3>aTrust click solver <span class="tag">aTrust</span></h3>
+    <h3>{tr("train.trustTitle")} <span class="tag">aTrust</span></h3>
     <p class="hint">
-      Trains the click-glyph pipeline for the aTrust “click the characters”
-      CAPTCHA. <strong>None of these affect VONE.</strong> Run pretrain before
-      fine-tune; the detector is independent.
+      {tr("train.trustDesc")}
     </p>
     <div class="toolbar">
       <button class="secondary" on:click={() => start("synthetic")} disabled={status.running}>
-        Pretrain (synthetic)
+        {tr("train.pretrain")}
       </button>
       <button class="secondary" on:click={() => start("finetune")} disabled={status.running}>
-        Fine-tune on labels
+        {tr("train.finetune")}
       </button>
       <button class="secondary" on:click={() => start("detector")} disabled={status.running}>
-        Train detector
+        {tr("train.detector")}
       </button>
     </div>
     <ul class="hint train-outputs">
-      <li><strong>Pretrain</strong> — synthetic CJK fonts + photo crops → <code>embedder.pt</code></li>
-      <li><strong>Fine-tune</strong> — <code>embedder.pt</code> + your caption↔click pairs → <code>embedder_ft.pt</code> (needs pretrain first)</li>
-      <li><strong>Train detector</strong> — synthetic heatmap localizer → <code>detector.pt</code></li>
+      <li>{tr("train.pretrainOut")}</li>
+      <li>{tr("train.finetuneOut")}</li>
+      <li>{tr("train.detectorOut")}</li>
     </ul>
   </section>
 </div>
 
 <details class="train-help">
-  <summary>Which button should I use?</summary>
+  <summary>{tr("train.helpSummary")}</summary>
   <table>
     <thead>
-      <tr><th>Button</th><th>For</th><th>Data</th><th>Output</th></tr>
+      <tr><th>{tr("train.colButton")}</th><th>{tr("train.colFor")}</th><th>{tr("train.colData")}</th><th>{tr("train.colOutput")}</th></tr>
     </thead>
     <tbody>
       <tr>
-        <td>Train VONE (text)</td><td>VONE</td>
-        <td>VONE text sample store</td><td><code>vone.pth</code></td>
+        <td>{tr("train.trainVone")}</td><td>VONE</td>
+        <td>{tr("train.rowVoneData")}</td><td><code>vone.pth</code></td>
       </tr>
       <tr>
-        <td>Compare VONE</td><td>VONE</td>
-        <td>verified VONE snapshot</td>
+        <td>{tr("train.compareVone")}</td><td>VONE</td>
+        <td>{tr("train.rowCompareData")}</td>
         <td><code>compare-*/comparison.json</code></td>
       </tr>
       <tr>
-        <td>Pretrain (synthetic)</td><td>aTrust click</td>
-        <td>synthetic CJK fonts + photo crops</td><td><code>embedder.pt</code></td>
+        <td>{tr("train.pretrain")}</td><td>{tr("train.rowTrustClick")}</td>
+        <td>{tr("train.rowPretrainData")}</td><td><code>embedder.pt</code></td>
       </tr>
       <tr>
-        <td>Fine-tune on labels</td><td>aTrust click</td>
-        <td><code>embedder.pt</code> + your click pairs</td>
+        <td>{tr("train.finetune")}</td><td>{tr("train.rowTrustClick")}</td>
+        <td>{tr("train.rowFinetuneData")}</td>
         <td><code>embedder_ft.pt</code></td>
       </tr>
       <tr>
-        <td>Train detector</td><td>aTrust click</td>
-        <td>synthetic heatmaps</td><td><code>detector.pt</code></td>
+        <td>{tr("train.detector")}</td><td>{tr("train.rowTrustClick")}</td>
+        <td>{tr("train.rowDetectorData")}</td><td><code>detector.pt</code></td>
       </tr>
     </tbody>
   </table>
   <p class="hint">
-    After adding VONE labels, run <strong>Train VONE</strong>. The three click
-    jobs feed the aTrust Evaluate/Review tools, not the VONE model. Training is
-    an experiment console until there are a few hundred labels.
+    {tr("train.helpNote")}
   </p>
 </details>
 
@@ -404,10 +391,16 @@
 {/if}
 {#if metrics && metrics.images}
   <p class="hint">
-    Last VONE run: greedy exact {metrics.exact}, char {metrics.char_accuracy};
-    beam-4 exact {metrics.beam_exact ?? "—"}, char {metrics.beam_char_accuracy ?? "—"}
-    on {metrics.images} images ({metrics.epochs} epochs, {metrics.generated_at}).
+    {tr("train.lastRun", {
+      exact: metrics.exact,
+      char: metrics.char_accuracy,
+      beamExact: metrics.beam_exact ?? "—",
+      beamChar: metrics.beam_char_accuracy ?? "—",
+      images: metrics.images,
+      epochs: metrics.epochs,
+      generated: metrics.generated_at,
+    })}
   </p>
 {/if}
-<pre class="out" bind:this={logEl} on:scroll={onLogScroll}>{status.log || "No training run yet."}</pre>
+<pre class="out" bind:this={logEl} on:scroll={onLogScroll}>{status.log || tr("train.noRun")}</pre>
 <p class="msg">{message}</p>

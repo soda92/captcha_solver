@@ -7,6 +7,7 @@
     nextTargetOrder,
     pickOverlapBox,
   } from "../lib/boxInteraction.ts";
+  import { t as i18nT } from "../lib/i18n.ts";
   import { normalizeBox, serializeBoxes } from "../lib/models.ts";
 
   export let entries = [];
@@ -51,6 +52,7 @@
   let quickSaving = false;
   let copiedLink = false;
   let lastEditRequest = -1;
+  $: tr = $i18nT;
 
   $: entry = entries[index];
   $: kind = entry ? entry.kind || mode : "click";
@@ -114,27 +116,40 @@
   $: boxWarning = !editing
     ? ""
     : targetBoxCount < pointCount
-      ? `Target boxes ${targetBoxCount}/${pointCount}`
+      ? tr("box.warning.target", { have: targetBoxCount, need: pointCount })
       : promptBoxCount < pointCount
-        ? `Prompt boxes ${promptBoxCount}/${pointCount}`
+        ? tr("box.warning.prompt", { have: promptBoxCount, need: pointCount })
         : "";
 
   $: meta = entry
     ? [
-        `label: ${entry.label || ""}`,
-        `kind: ${kind}`,
-        `verified: ${entry.verified ? "yes" : "no"}`,
-        `points: ${JSON.stringify(entry.points || [])}`,
-        `boxes: ${(entry.boxes || []).length} (${entry.boxes_source || "none"})`,
-        `reviewed boxes: ${(entry.boxes || []).filter((b) => b.reviewed).length}/${(entry.boxes || []).length}`,
-        `photo_start: ${entry.photo_start ?? ""}`,
-        `prompt_chars: ${(entry.prompt_chars || []).join("")}`,
-        `gateway: ${entry.gateway || ""}`,
-        `captured: ${entry.captured_at || ""}`,
-        `source: ${entry.source || ""}`,
-        `sha256: ${entry.image_sha256 || ""}`,
+        `${tr("review.meta.label")}: ${entry.label || ""}`,
+        `${tr("review.meta.kind")}: ${kind}`,
+        `${tr("review.meta.verified")}: ${entry.verified ? tr("common.yes") : tr("common.no")}`,
+        `${tr("review.meta.points")}: ${JSON.stringify(entry.points || [])}`,
+        `${tr("review.meta.boxes")}: ${(entry.boxes || []).length} (${entry.boxes_source || tr("gallery.sourceNone")})`,
+        `${tr("review.meta.reviewedBoxes")}: ${(entry.boxes || []).filter((b) => b.reviewed).length}/${(entry.boxes || []).length}`,
+        `${tr("review.meta.photoStart")}: ${entry.photo_start ?? ""}`,
+        `${tr("review.meta.promptChars")}: ${(entry.prompt_chars || []).join("")}`,
+        `${tr("review.meta.gateway")}: ${entry.gateway || ""}`,
+        `${tr("review.meta.captured")}: ${entry.captured_at || ""}`,
+        `${tr("review.meta.source")}: ${entry.source || ""}`,
+        `${tr("review.meta.sha")}: ${entry.image_sha256 || ""}`,
       ].join("\n")
     : "";
+
+  function filterLabel(value) {
+    const map = {
+      all: "review.filter.all",
+      verified: "review.filter.verified",
+      unverified: "review.filter.unverified",
+      "missing-boxes": "review.filter.missingBoxes",
+      "auto-boxes": "review.filter.autoBoxes",
+      "reviewed-boxes": "review.filter.reviewedBoxes",
+      "unreviewed-boxes": "review.filter.unreviewedGlyphs",
+    };
+    return tr(map[value] || "review.filter.all");
+  }
 
   function makeBox(raw) {
     const normalized = normalizeBox(raw, { origin: raw.origin || "local" });
@@ -581,7 +596,7 @@
     try {
       await navigator.clipboard.writeText(window.location.href);
     } catch (_) {
-      window.prompt("Copy sample link", window.location.href);
+      window.prompt(tr("review.copyPrompt"), window.location.href);
     }
     copiedLink = true;
     setTimeout(() => {
@@ -696,8 +711,8 @@
 />
 
 <p class="hint">
-  Confirmed samples. Green = your clicks, orange = the solver's prediction.
-  {#if entry?.verified}✓ This sample was verified against the gateway.{/if}
+  {tr("review.hint")}
+  {#if entry?.verified}{tr("review.verifiedHint")}{/if}
 </p>
 <p class="msg">{message}</p>
 <div class="toolbar">
@@ -708,41 +723,39 @@
     disabled={editing}
     on:change={(event) => onFilter(event.target.value)}
   >
-    <option value="all">all</option>
-    <option value="verified">verified</option>
-    <option value="unverified">unverified</option>
+    <option value="all">{tr("review.filter.all")}</option>
+    <option value="verified">{tr("review.filter.verified")}</option>
+    <option value="unverified">{tr("review.filter.unverified")}</option>
     {#if mode === "click"}
-      <option value="missing-boxes">missing boxes</option>
-      <option value="auto-boxes">auto boxes</option>
-      <option value="reviewed-boxes">reviewed boxes</option>
-      <option value="unreviewed-boxes">unreviewed glyphs</option>
+      <option value="missing-boxes">{tr("review.filter.missingBoxes")}</option>
+      <option value="auto-boxes">{tr("review.filter.autoBoxes")}</option>
+      <option value="reviewed-boxes">{tr("review.filter.reviewedBoxes")}</option>
+      <option value="unreviewed-boxes">{tr("review.filter.unreviewedGlyphs")}</option>
     {/if}
   </select>
-  <span class="status">{entries.length} shown</span>
+  <span class="status">{tr("review.shown", { count: entries.length })}</span>
   {#if entry}
     <button
       class="secondary"
       on:click={copyLink}
-      title="Copy URL with provider, tab and sample SHA"
-    >{copiedLink ? "Link copied!" : "Copy link"}</button>
+      title={tr("review.copyTitle")}
+    >{copiedLink ? tr("review.linkCopied") : tr("review.copyLink")}</button>
   {/if}
   {#if kind === "click" && entry && !editing}
-    <button class="secondary" on:click={startEdit}>Edit points &amp; boxes (E)</button>
-    <button class="secondary" on:click={onNextUnreviewed}>Next unreviewed (U)</button>
+    <button class="secondary" on:click={startEdit}>{tr("review.editPointsBoxes")}</button>
+    <button class="secondary" on:click={onNextUnreviewed}>{tr("review.nextUnreviewed")}</button>
   {/if}
 </div>
 {#if !entries.length}
   <p class="empty">
-    {filter === "all" ? "No labeled samples yet." : `No ${filter} samples.`}
+    {filter === "all" ? tr("review.emptyAll") : tr("review.emptyFilter", { filter: filterLabel(filter) })}
   </p>
 {:else if entry}
   {#if editing}
     <div class="mode-banner" class:draw={drawBox}>
-      <strong>{drawBox ? "DRAW BOX" : "EDIT POINTS & BOXES"}</strong>
+      <strong>{drawBox ? tr("box.banner.draw") : tr("box.banner.editReview")}</strong>
       <span>
-        {drawBox
-          ? "Drag on the image to draw one glyph box · Esc or N cancels"
-          : "Drag numbered markers to move points · drag boxes to move · click an overlapping box again to cycle underneath · corner handle resizes · select + Delete removes"}
+        {drawBox ? tr("box.banner.drawHint") : tr("box.banner.editReviewHint")}
       </span>
     </div>
   {/if}
@@ -753,7 +766,7 @@
     class:box-editing={editing}
     class:box-drawing={editing && drawBox}
   >
-    <img bind:this={imgEl} src={imageUrl(entry)} alt="labeled captcha" draggable="false"
+    <img bind:this={imgEl} src={imageUrl(entry)} alt={tr("review.imageAlt")} draggable="false"
          style={`width:min(${Math.min(natural.w * 2, 860)}px, max(260px, calc((100vh - 265px) * ${(natural.w / Math.max(1, natural.h)).toFixed(4)})))`} />
     <svg
       bind:this={svgEl}
@@ -809,7 +822,7 @@
         class="marker review"
         class:editable={editing && !drawBox}
         class:dragging={pointDrag && pointDrag.index === i}
-        title={editing ? `Drag point ${i + 1}` : undefined}
+        title={editing ? tr("review.dragPoint", { n: i + 1 }) : undefined}
         on:pointerdown={(event) => startPointDrag(event, i)}
         style={`left:${(point[0] / natural.w) * 100}%;top:${(point[1] / natural.h) * 100}%`}
       >
@@ -819,7 +832,7 @@
     {#if prediction && prediction.coordinates && !editing}
       {#each prediction.coordinates as point, i}
         <span class="marker predicted"
-              title={`error ${prediction.errors?.[i] ?? "?"} px`}
+              title={tr("review.errorPx", { value: prediction.errors?.[i] ?? "?" })}
               style={`left:${(point[0] / natural.w) * 100}%;top:${(point[1] / natural.h) * 100}%`}>
           {i + 1}
         </span>
@@ -842,14 +855,9 @@
         <p class="hint warn dock-line">{boxWarning}</p>
       {/if}
       <details class="shortcut-help">
-        <summary>Shortcuts &amp; legend</summary>
+        <summary>{tr("box.shortcutsSummary")}</summary>
         <p class="dock-hint">
-          Blue = prompt · green = target · gray = glyph. Click an overlapping
-          box again to cycle to the box underneath it. Keyboard: Tab/Shift+Tab
-          next box · arrows nudge (Shift=5px) · Ctrl+arrows resize (Shift=5px) ·
-          P prompt/glyph · O prompt order · T target order · R reviewed (✓) ·
-          A mark all reviewed · H hide reviewed · Delete remove · N draw mode ·
-          Ctrl+Z undo · Ctrl+S save. Click Save boxes to persist changes.
+          {tr("box.helpReview")}
         </p>
       </details>
       <div class="toolbar">
@@ -857,73 +865,74 @@
           class="secondary"
           on:click={undo}
           disabled={!undoStack.length}
-          title="Undo last box/point edit (Ctrl+Z)"
-        >↶ Undo (Ctrl+Z)</button>
+          title={tr("box.undoEditTitle")}
+        >{tr("box.undoReview")}</button>
         <button
           class="secondary"
           on:click={redo}
           disabled={!redoStack.length}
-          title="Redo edit (Ctrl+Shift+Z)"
-        >↷ Redo (Ctrl+Shift+Z)</button>
+          title={tr("box.redoTitle")}
+        >{tr("box.redoReview")}</button>
         <button
           class="secondary mode-toggle"
           class:active={drawBox}
-          title={drawBox ? "Cancel drawing (Esc)" : "Draw a new glyph box (N)"}
+          title={drawBox ? tr("box.cancelDrawTitle") : tr("box.drawTitle")}
           on:click={() => {
             drawBox = !drawBox;
             drawing = null;
             if (drawBox) selectedBox = null;
           }}
         >
-          {drawBox ? "Drawing… (N/Esc)" : "+ Glyph box (N)"}
+          {drawBox ? tr("box.drawing") : tr("box.drawGlyph")}
         </button>
         <button
           class="secondary danger-outline"
-          title="Remove the selected box (Delete / Backspace)"
+          title={tr("box.removeBoxTitle")}
           on:click={deleteSelected}
           disabled={!canDeleteSelected}
         >
-          − Remove box (Del)
+          {tr("box.removeBox")}
         </button>
         <button
           class="secondary reviewed-toggle"
           class:active={selectedItem?.reviewed}
-          title="Toggle reviewed mark on the selected box (R)"
+          title={tr("box.markReviewedTitle")}
           on:click={toggleReviewed}
           disabled={!selectedItem}
         >
-          {selectedItem?.reviewed ? "✓ Reviewed (R)" : "Mark reviewed (R)"}
+          {selectedItem?.reviewed ? tr("box.reviewed") : tr("box.markReviewed")}
         </button>
         <button
           class="secondary"
           on:click={markAllReviewed}
           disabled={!boxes.length || reviewedBoxCount === boxes.length}
-          title="Mark every box in this sample reviewed"
-        >Mark all reviewed (A)</button>
+          title={tr("box.markAllTitleReview")}
+        >{tr("box.markAllReviewed")}</button>
         <label class="hint">
           <input
             type="checkbox"
             checked={hideReviewed}
             on:change={toggleHideReviewed}
           />
-          Hide reviewed (H)
+          {tr("box.hideReviewed")}
         </label>
         <button
           class="secondary"
-          title="Switch prompt / glyph role (P)"
+          title={tr("box.switchRoleTitle")}
           on:click={toggleRole}
           disabled={!selectedItem}
         >
-          Prompt ⇄ Glyph (P)
+          {tr("box.promptGlyph")}
         </button>
         {#if selectedItem}
           <span class="tag selected-tag">
-            selected {boxLabel(selectedItem)}
-            {selectedItem.reviewed ? " · reviewed" : " · unreviewed"}
+            {selectedItem.reviewed
+              ? tr("box.selectedReviewed", { label: boxLabel(selectedItem) })
+              : tr("box.selectedUnreviewed", { label: boxLabel(selectedItem) })}
           </span>
           {#if selectedItem.role === "prompt"}
             <label class="hint">
-              prompt #
+              {tr("box.promptHash")}
               <select value={selectedItem.order ?? 1} on:change={setPromptOrder}>
                 {#each Array(Math.max(promptOrderMax, 3)).fill(0) as _, i}
                   <option value={i + 1}>{i + 1}</option>
@@ -932,26 +941,26 @@
             </label>
           {:else}
             <label class="hint">
-              role
+              {tr("box.role")}
               <select
                 value={selectedItem.target_order ?? "glyph"}
                 on:change={setTargetOrder}
               >
-                <option value="glyph">glyph (distractor)</option>
+                <option value="glyph">{tr("box.glyphDistractor")}</option>
                 {#each Array(Math.max(targetOrderMax, 3)).fill(0) as _, i}
-                  <option value={i + 1}>target {i + 1}</option>
+                  <option value={i + 1}>{tr("box.targetN", { n: i + 1 })}</option>
                 {/each}
               </select>
             </label>
           {/if}
         {/if}
         <label class="hint">
-          prompt chars
+          {tr("box.promptChars")}
           <input
             type="text"
             value={promptChars}
             on:input={onPromptChars}
-            placeholder="optional"
+            placeholder={tr("box.optional")}
             style="width:100px"
           />
         </label>
@@ -960,63 +969,75 @@
           on:click={saveBoxes}
           disabled={!canSaveBoxes || saving}
         >
-          {saving ? "Saving…" : "Save boxes (Ctrl+S)"}
+          {saving ? tr("common.saving") : tr("review.saveBoxes")}
         </button>
         <button class="secondary" on:click={cancelEdit} disabled={saving}>
-          Cancel
+          {tr("common.cancel")}
         </button>
         <span class="status">
-          {promptBoxCount} prompt · {targetBoxCount}/{pointCount} target ·
-          {distractorCount} glyph · {reviewedBoxCount}/{boxes.length} reviewed
+          {tr("box.counts", {
+            prompt: promptBoxCount,
+            target: targetBoxCount,
+            points: pointCount,
+            glyph: distractorCount,
+            reviewed: reviewedBoxCount,
+            total: boxes.length,
+          })}
         </span>
       </div>
     </div>
   {:else}
     <pre class="meta">{meta}</pre>
     {#if predictionLoading}
-      <p class="hint">Running the model on this sample…</p>
+      <p class="hint">{tr("review.runningModel")}</p>
     {:else if predictionError}
-      <p class="msg">Prediction unavailable: {predictionError}</p>
+      <p class="msg">{tr("review.predictionError", { error: predictionError })}</p>
     {:else if prediction && prediction.text !== undefined}
       <p class="hint">
-        Model: <strong class="code-font">{prediction.text || "(empty)"}</strong>
-        {prediction.exact
-          ? "· matches the label"
-          : `· ${prediction.distance} edit(s) from the label`}
+        {tr("review.modelLine", {
+          text: prediction.text || tr("history.empty"),
+          result: prediction.exact
+            ? tr("review.matchesLabel")
+            : tr("review.editsFromLabel", { distance: prediction.distance }),
+        })}
         {#if prediction.confidence !== undefined}
-          · confidence {prediction.confidence} (margin {prediction.margin})
+          {tr("review.confidence", {
+            confidence: prediction.confidence,
+            margin: prediction.margin,
+          })}
         {/if}
       </p>
     {:else if prediction}
       <p class="hint">
-        Solver: confidence {prediction.confidence}, {prediction.exact
-          ? "accepted"
-          : "miss"} (≤{prediction.tolerance}px); errors: [{(
-          prediction.errors || []
-        ).join(", ")}] px
+        {tr("review.solverLine", {
+          confidence: prediction.confidence,
+          result: prediction.exact ? tr("review.accepted") : tr("review.miss"),
+          tolerance: prediction.tolerance,
+          errors: (prediction.errors || []).join(", "),
+        })}
       </p>
     {/if}
     <div class="action-dock">
       <div class="toolbar">
-        <button class="secondary" on:click={onPrev} disabled={index === 0}>← Previous</button>
-        <button class="secondary" on:click={onNext} disabled={index >= entries.length - 1}>Next →</button>
+        <button class="secondary" on:click={onPrev} disabled={index === 0}>{tr("review.prev")}</button>
+        <button class="secondary" on:click={onNext} disabled={index >= entries.length - 1}>{tr("review.next")}</button>
         {#if kind === "click"}
           <button
             class="secondary reviewed-toggle"
             class:active={allBoxesReviewed}
             title={canQuickReview
-              ? "Mark all boxes in this sample reviewed and save (R)"
+              ? tr("review.markAllTitleQuick")
               : allBoxesReviewed
-                ? "All boxes are reviewed"
-                : "Fix missing prompt/target boxes with Edit first"}
+                ? tr("review.allReviewedTitle")
+                : tr("gallery.fixFirstTitle")}
             on:click={quickMarkReviewed}
             disabled={!canQuickReview || quickSaving}
           >
             {quickSaving
-              ? "Saving…"
+              ? tr("common.saving")
               : allBoxesReviewed
-                ? "✓ Reviewed"
-                : "✓ Mark reviewed (R)"}
+                ? tr("review.reviewedQuick")
+                : tr("review.markReviewedQuick")}
           </button>
         {/if}
         <span class="status">{index + 1} / {entries.length}</span>
@@ -1026,18 +1047,18 @@
             on:click={() => onCorrect(prediction.text)}
             disabled={entry.verified}
             title={entry.verified
-              ? "verified labels are locked"
-              : "replace the stored label with the model output"}
+              ? tr("review.verifiedLockedTitle")
+              : tr("review.replaceLabelTitle")}
           >
-            Use model answer
+            {tr("review.useModelAnswer")}
           </button>
         {/if}
         <button
           class="secondary"
           on:click={onRelabel}
-          title="Edit points and boxes in the Label tab"
-        >Move back to queue</button>
-        <button class="danger" on:click={onDelete}>Delete</button>
+          title={tr("review.moveBackTitle")}
+        >{tr("review.moveBackQueue")}</button>
+        <button class="danger" on:click={onDelete}>{tr("review.delete")}</button>
       </div>
     </div>
   {/if}

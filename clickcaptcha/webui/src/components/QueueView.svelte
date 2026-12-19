@@ -2,6 +2,7 @@
   import { onDestroy, onMount } from "svelte";
 
   import { api } from "../lib/api.ts";
+  import { t as i18nT } from "../lib/i18n.ts";
   import QueueRow from "./QueueRow.svelte";
 
   export let provider = "";
@@ -18,6 +19,7 @@
   let refreshTimer = null;
   let filter = "all";
   const REFRESH_MS = 2000;
+  $: tr = $i18nT;
 
   function statusRank(item) {
     if (item.verify_expired) return 2;
@@ -92,8 +94,8 @@
         used_suggestion: usedSuggestion,
       });
       message = data.verified
-        ? `${name}: verified and saved`
-        : `${name}: saved without verification`;
+        ? tr("queue.savedVerified", { name })
+        : tr("queue.savedUnverified", { name });
       await onChanged(true);
       await load();
       return true;
@@ -107,7 +109,7 @@
     error = "";
     try {
       await api("/api/skip", { name });
-      message = `${name}: skipped`;
+      message = tr("queue.skipped", { name });
       await onChanged(false);
       await load();
     } catch (err) {
@@ -117,28 +119,27 @@
 </script>
 
 <p class="hint">
-  Queue view: all pending text CAPTCHA images with the same verify/save controls.
-  Fresh images can be gateway-verified; expired ones save without verification.
+  {tr("queue.hint")}
 </p>
 <div class="toolbar">
   <button class="secondary" on:click={load} disabled={loading}>
-    {loading ? "Loading…" : "Refresh queue"}
+    {loading ? tr("common.loading") : tr("queue.refresh")}
   </button>
   <label class="hint">
-    show
+    {tr("queue.show")}
     <select
       id="queue-filter"
       name="queue-filter"
       value={filter}
       on:change={(event) => (filter = event.target.value)}
     >
-      <option value="all">all ({items.length})</option>
-      <option value="ready">verify ready</option>
-      <option value="expired">expired</option>
+      <option value="all">{tr("queue.all")} ({items.length})</option>
+      <option value="ready">{tr("queue.ready")}</option>
+      <option value="expired">{tr("queue.expired")}</option>
     </select>
   </label>
   <span class="status">
-    {shownItems.length} of {items.length} queued · ready first
+    {tr("queue.status", { shown: shownItems.length, total: items.length })}
   </span>
 </div>
 {#if error}
@@ -148,9 +149,9 @@
   <p class="msg ok-msg">{message}</p>
 {/if}
 {#if !loading && !items.length}
-  <p class="empty">Queue is empty. New images will be fetched automatically.</p>
+  <p class="empty">{tr("queue.empty")}</p>
 {:else if !loading && !shownItems.length}
-  <p class="empty">No queued images match this filter.</p>
+  <p class="empty">{tr("queue.noMatch")}</p>
 {:else}
   <div class="queue-list">
     {#each shownItems as item, index (item.name)}

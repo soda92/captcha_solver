@@ -15,6 +15,7 @@
     pickOverlapBox,
     planTargetAssignments,
   } from "../lib/boxInteraction.ts";
+  import { t as i18nT } from "../lib/i18n.ts";
   import { normalizeBox, normalizeProposalTarget } from "../lib/models.ts";
   import { clampPoint } from "../lib/pointEditing.ts";
 
@@ -69,6 +70,7 @@
   let pointsKey = "";
   let proposalSeq = 0;
   let pointDrag = null;
+  $: tr = $i18nT;
   $: selectedItem = boxes.find((item) => item.id === selectedBox) || null;
   $: onBoxEditChange(editBoxes);
   $: onTextViewChange(mode === "text" && textView === "queue");
@@ -97,9 +99,9 @@
   $: boxWarning =
     editBoxes && current
       ? targetBoxCount < points.length
-        ? `Target boxes ${targetBoxCount}/${points.length}`
+        ? tr("box.warning.target", { have: targetBoxCount, need: points.length })
         : promptBoxCount < points.length
-          ? `Prompt boxes ${promptBoxCount}/${points.length}`
+          ? tr("box.warning.prompt", { have: promptBoxCount, need: points.length })
           : ""
       : "";
   $: canDeleteSelected = Boolean(selectedItem);
@@ -706,21 +708,21 @@
       class="secondary"
       class:active={textView === "single"}
       on:click={() => setTextView("single")}
-    >Single</button>
+    >{tr("label.single")}</button>
     <button
       class="secondary"
       class:active={textView === "queue"}
       on:click={() => setTextView("queue")}
-    >Queue ({queue})</button>
+    >{tr("label.queue", { count: queue })}</button>
   {/if}
   <button
     class="secondary"
     class:active={paused}
-    title={paused ? "Resume automatic CAPTCHA fetching" : "Stop automatic CAPTCHA fetching"}
+    title={paused ? tr("header.resumeFetchingTitle") : tr("header.stopFetchingTitle")}
     on:click={onToggleFetch}
-  >{paused ? "Resume fetching" : "Stop fetching"}</button>
+  >{paused ? tr("header.resumeFetching") : tr("header.stopFetching")}</button>
   {#if paused}
-    <span class="status">fetch paused</span>
+    <span class="status">{tr("header.fetchPaused")}</span>
   {/if}
 </div>
 {#if mode !== "click" && textView === "queue"}
@@ -734,17 +736,14 @@
   <p class="hint">{hint}</p>
   {#if !current}
     <p class="empty">
-      Waiting for images. Fetching starts automatically when fewer than
-      {prefetch} are queued.
+      {tr("label.waiting", { prefetch })}
     </p>
   {:else}
   {#if mode === "click" && editBoxes}
     <div class="mode-banner" class:draw={drawBox}>
-      <strong>{drawBox ? "DRAW BOX" : "EDIT BOXES"}</strong>
+      <strong>{drawBox ? tr("box.banner.draw") : tr("box.banner.editLabel")}</strong>
       <span>
-        {drawBox
-          ? "Drag on the image to draw one glyph box · Esc or N cancels"
-          : "Drag a box to move · corner handle to resize · click an overlapping box again to cycle underneath · select + Delete to remove"}
+        {drawBox ? tr("box.banner.drawHint") : tr("box.banner.editLabelHint")}
       </span>
     </div>
   {/if}
@@ -757,7 +756,7 @@
     on:click={handleClick}
     role="presentation"
   >
-    <img bind:this={imgEl} src={current.image} alt="captcha" draggable="false"
+    <img bind:this={imgEl} src={current.image} alt={tr("label.captchaAlt")} draggable="false"
          style={`width:min(${Math.min(natural.w * 2, 860)}px, max(260px, calc((100vh - 265px) * ${(natural.w / Math.max(1, natural.h)).toFixed(4)})))`}
          on:mousemove={handleMove} on:mouseleave={handleLeave} />
     {#if mode === "click"}
@@ -819,7 +818,7 @@
             class:selected={selectedPoint === index}
             class:dragging={pointDrag && pointDrag.index === index}
             title={mode === "click"
-              ? `Point ${index + 1}: click to select · drag to move · Delete removes`
+              ? tr("label.pointTitle", { n: index + 1 })
               : undefined}
             on:pointerdown={(event) => startPointDrag(event, index)}
             on:click={(event) => event.stopPropagation()}
@@ -861,28 +860,24 @@
           <p class="hint warn dock-line">{boxWarning}</p>
         {/if}
         <details class="shortcut-help">
-          <summary>Shortcuts &amp; legend</summary>
+          <summary>{tr("box.shortcutsSummary")}</summary>
           <p class="dock-hint">
-            Blue = prompt · green = target · gray = glyph. Click an overlapping
-            box again to cycle to the box underneath it. Keyboard: Tab next box ·
-            arrows nudge (Shift=5px) · Ctrl+arrows resize · P prompt/glyph ·
-            O prompt order · T target order · R reviewed · A all reviewed ·
-            Delete remove · N draw · Ctrl+S save.
+            {tr("box.helpLabel")}
           </p>
         </details>
       {/if}
       <div class="toolbar">
-        <button class="secondary" on:click={onUndo} disabled={!points.length} title="Undo last click (Ctrl+Z)">Undo (Ctrl+Z)</button>
-        <button class="secondary" on:click={onClear} disabled={!points.length}>Clear</button>
+        <button class="secondary" on:click={onUndo} disabled={!points.length} title={tr("box.undoTitle")}>{tr("box.undo")}</button>
+        <button class="secondary" on:click={onClear} disabled={!points.length}>{tr("label.clear")}</button>
         {#if selectedPoint !== null && points[selectedPoint]}
           <button
             class="secondary danger-outline"
             on:click={() => onRemovePoint(selectedPoint)}
-            title="Remove the selected point (Delete / Backspace)"
-          >Remove point {selectedPoint + 1} (Del)</button>
+            title={tr("label.removePointTitle")}
+          >{tr("label.removePoint", { n: selectedPoint + 1 })}</button>
         {/if}
-        <button class="primary" on:click={onSave} disabled={!points.length} title="Save points (Enter)">Save (Enter)</button>
-        <button class="secondary" on:click={onSkip} title="Skip image (S)">Skip (S)</button>
+        <button class="primary" on:click={onSave} disabled={!points.length} title={tr("label.savePointsTitle")}>{tr("label.saveEnter")}</button>
+        <button class="secondary" on:click={onSkip} title={tr("label.skipTitle")}>{tr("label.skipS")}</button>
         <label class="hint">
           <input
             id="magnifier"
@@ -891,11 +886,11 @@
             checked={magnifier}
             on:change={toggleMagnifier}
           />
-          Magnifier
+          {tr("label.magnifier")}
         </label>
         <span class="status">
-          {points.length} point{points.length === 1 ? "" : "s"}{#if selectedPoint !== null && points[selectedPoint]}
-            · selected #{selectedPoint + 1}{/if}
+          {tr("label.pointsCount", { count: points.length })}{#if selectedPoint !== null && points[selectedPoint]}
+            · {tr("label.selectedPoint", { n: selectedPoint + 1 })}{/if}
         </span>
       </div>
       <div class="toolbar">
@@ -903,62 +898,63 @@
           class="secondary"
           class:active={editBoxes}
           on:click={toggleEdit}
-          title="Toggle box editing (Escape exits draw mode)"
+          title={tr("box.toggleEditTitle")}
         >
-          {editBoxes ? "Done boxes (E)" : "Edit boxes (E)"}
+          {editBoxes ? tr("box.doneBoxes") : tr("box.editBoxes")}
         </button>
         {#if editBoxes}
           <button
             class="secondary mode-toggle"
             class:active={drawBox}
-            title={drawBox ? "Cancel drawing (Esc)" : "Draw a new glyph box (N)"}
+            title={drawBox ? tr("box.cancelDrawTitle") : tr("box.drawTitle")}
             on:click={() => {
               drawBox = !drawBox;
               drawing = null;
               if (drawBox) selectedBox = null;
             }}
           >
-            {drawBox ? "Drawing… (N/Esc)" : "+ Glyph box (N)"}
+            {drawBox ? tr("box.drawing") : tr("box.drawGlyph")}
           </button>
           <button
             class="secondary danger-outline"
-            title="Remove the selected box (Delete / Backspace)"
+            title={tr("box.removeBoxTitle")}
             on:click={deleteSelected}
             disabled={!canDeleteSelected}
           >
-            − Remove box (Del)
+            {tr("box.removeBox")}
           </button>
           <button
             class="secondary reviewed-toggle"
             class:active={selectedItem?.reviewed}
-            title="Toggle reviewed mark on the selected box (R)"
+            title={tr("box.markReviewedTitle")}
             on:click={toggleReviewed}
             disabled={!selectedItem}
           >
-            {selectedItem?.reviewed ? "✓ Reviewed (R)" : "Mark reviewed (R)"}
+            {selectedItem?.reviewed ? tr("box.reviewed") : tr("box.markReviewed")}
           </button>
           <button
             class="secondary"
             on:click={markAllReviewed}
             disabled={!boxes.length || reviewedBoxCount === boxes.length}
-            title="Mark every box in this sample reviewed (A)"
-          >Mark all reviewed (A)</button>
+            title={tr("box.markAllTitle")}
+          >{tr("box.markAllReviewed")}</button>
           <button
             class="secondary"
-            title="Switch prompt / glyph role (P)"
+            title={tr("box.switchRoleTitle")}
             on:click={toggleRole}
             disabled={!selectedItem}
           >
-            Prompt ⇄ Glyph (P)
+            {tr("box.promptGlyph")}
           </button>
           {#if selectedItem}
             <span class="tag selected-tag">
-              selected {boxLabel(selectedItem)}
-              {selectedItem.reviewed ? " · reviewed" : " · unreviewed"}
+              {selectedItem.reviewed
+                ? tr("box.selectedReviewed", { label: boxLabel(selectedItem) })
+                : tr("box.selectedUnreviewed", { label: boxLabel(selectedItem) })}
             </span>
             {#if selectedItem.role === "prompt"}
               <label class="hint">
-                prompt #
+                {tr("box.promptHash")}
                 <select value={selectedItem.order ?? 1} on:change={setPromptOrder}>
                   {#each Array(Math.max(promptOrderMax, 3)).fill(0) as _, i}
                     <option value={i + 1}>{i + 1}</option>
@@ -967,32 +963,38 @@
               </label>
             {:else}
               <label class="hint">
-                role
+                {tr("box.role")}
                 <select
                   value={selectedItem.target_order ?? "glyph"}
                   on:change={setTargetOrder}
                 >
-                  <option value="glyph">glyph (distractor)</option>
+                  <option value="glyph">{tr("box.glyphDistractor")}</option>
                   {#each Array(Math.max(targetOrderMax, 3)).fill(0) as _, i}
-                    <option value={i + 1}>target {i + 1}</option>
+                    <option value={i + 1}>{tr("box.targetN", { n: i + 1 })}</option>
                   {/each}
                 </select>
               </label>
             {/if}
           {/if}
           <label class="hint">
-            prompt chars
+            {tr("box.promptChars")}
             <input
               type="text"
               value={promptChars}
               on:input={onPromptChars}
-              placeholder="optional"
+              placeholder={tr("box.optional")}
               style="width:100px"
             />
           </label>
           <span class="status">
-            {promptBoxCount} prompt · {targetBoxCount}/{points.length} target ·
-            {distractorCount} glyph · {reviewedBoxCount}/{boxes.length} reviewed
+            {tr("box.counts", {
+              prompt: promptBoxCount,
+              target: targetBoxCount,
+              points: points.length,
+              glyph: distractorCount,
+              reviewed: reviewedBoxCount,
+              total: boxes.length,
+            })}
           </span>
         {/if}
       </div>

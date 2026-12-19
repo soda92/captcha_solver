@@ -1,6 +1,8 @@
 <script>
   import { createEventDispatcher } from "svelte";
 
+  import { locale, setLocale, t as i18nT } from "../lib/i18n.ts";
+
   export let stats = {};
   export let tab = "label";
   export let theme = "dark";
@@ -10,17 +12,21 @@
   export let cooldown = 0;
   export let session = { count: 0, perMinute: 0 };
   const dispatch = createEventDispatcher();
+  $: tr = $i18nT;
 
   $: fetchText = stats.fetch && stats.fetch.max
-    ? `fetched ${stats.fetch.count || 0}/${stats.fetch.max} today`
-    : `fetched ${(stats.fetch && stats.fetch.count) || 0} today`;
+    ? tr("header.fetched", {
+        count: stats.fetch.count || 0,
+        max: stats.fetch.max,
+      })
+    : tr("header.fetchedUncapped", { count: (stats.fetch && stats.fetch.count) || 0 });
   $: pacing = paused
-    ? "fetch paused"
+    ? tr("header.fetchPaused")
     : cooldown > 0
-      ? `next fetch ${cooldown}s`
+      ? tr("header.nextFetch", { seconds: cooldown })
       : "";
   $: calibrationText = stats.calibration
-    ? ` · threshold ${stats.calibration.threshold}`
+    ? ` · ${tr("header.threshold", { threshold: stats.calibration.threshold })}`
     : "";
 
   function tabHref(nextTab) {
@@ -44,17 +50,21 @@
     event.preventDefault();
     dispatch("select", nextTab);
   }
+
+  function changeLocale(event) {
+    setLocale(event.target.value);
+  }
 </script>
 
 <header>
-  <h1>CAPTCHA labeler</h1>
+  <h1>{tr("app.title")}</h1>
   {#if providers.length > 1}
     <select
       id="provider"
       name="provider"
       class="theme"
       value={provider}
-      title="Provider"
+      title={tr("header.providerTitle")}
       on:change={(event) => dispatch("provider", event.target.value)}
     >
       {#each providers as item}
@@ -63,10 +73,19 @@
     </select>
   {/if}
   <span class="stats">
-    queue {stats.queue} · labeled {stats.labeled_click} click/{stats.labeled_text} text ·
-    {fetchText} · {stats.interval}s · prefetch {stats.prefetch}{calibrationText}
+    {tr("header.queue", { count: stats.queue })} ·
+    {tr("header.labeled", {
+      click: stats.labeled_click,
+      text: stats.labeled_text,
+    })} · {fetchText} · {tr("header.interval", { seconds: stats.interval })} ·
+    {tr("header.prefetch", { count: stats.prefetch })}{calibrationText}
     {#if pacing} · {pacing}{/if}
-    {#if session.count} · session {session.count} ({session.perMinute}/min){/if}
+    {#if session.count}
+      · {tr("header.session", {
+        count: session.count,
+        rate: session.perMinute,
+      })}
+    {/if}
   </span>
   <nav>
     <a
@@ -74,50 +93,67 @@
       class:active={tab === "label"}
       aria-current={tab === "label" ? "page" : undefined}
       on:click={(event) => handleTabClick(event, "label")}
-    >Label</a>
+    >{tr("nav.label")}</a>
     <a
       href={tabHref("review")}
       class:active={tab === "review"}
       aria-current={tab === "review" ? "page" : undefined}
       on:click={(event) => handleTabClick(event, "review")}
-    >Review</a>
+    >{tr("nav.review")}</a>
     <a
       href={tabHref("gallery")}
       class:active={tab === "gallery"}
       aria-current={tab === "gallery" ? "page" : undefined}
       on:click={(event) => handleTabClick(event, "gallery")}
-    >Gallery</a>
+    >{tr("nav.gallery")}</a>
     <a
       href={tabHref("eval")}
       class:active={tab === "eval"}
       aria-current={tab === "eval" ? "page" : undefined}
       on:click={(event) => handleTabClick(event, "eval")}
-    >Evaluate</a>
+    >{tr("nav.evaluate")}</a>
     <a
       href={tabHref("train")}
       class:active={tab === "train"}
       aria-current={tab === "train" ? "page" : undefined}
       on:click={(event) => handleTabClick(event, "train")}
-    >Train</a>
+    >{tr("nav.train")}</a>
     <button
       class="theme"
-      title={paused ? "Resume automatic fetching" : "Pause automatic fetching"}
+      title={paused
+        ? tr("header.resumeFetchingTitle")
+        : tr("header.stopFetchingTitle")}
       on:click={() => dispatch("toggleFetch")}
     >
-      {paused ? "Resume fetching" : "Stop fetching"}
+      {paused ? tr("header.resumeFetching") : tr("header.stopFetching")}
     </button>
-    <button class="theme" title="Keyboard help (?)" on:click={() => dispatch("help")}>?</button>
+    <button
+      class="theme"
+      title={tr("header.helpTitle")}
+      on:click={() => dispatch("help")}
+    >?</button>
+    <select
+      id="locale"
+      name="locale"
+      class="theme"
+      title={tr("header.languageTitle")}
+      value={$locale}
+      on:change={changeLocale}
+    >
+      <option value="en">EN</option>
+      <option value="zh-CN">中文</option>
+    </select>
     <select
       id="theme"
       name="theme"
       class="theme"
-      title="Theme"
+      title={tr("header.themeTitle")}
       value={theme}
       on:change={(event) => dispatch("theme", event.target.value)}
     >
-      <option value="auto">Auto</option>
-      <option value="dark">Dark</option>
-      <option value="light">Light</option>
+      <option value="auto">{tr("header.themeAuto")}</option>
+      <option value="dark">{tr("header.themeDark")}</option>
+      <option value="light">{tr("header.themeLight")}</option>
     </select>
   </nav>
 </header>

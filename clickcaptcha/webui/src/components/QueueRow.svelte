@@ -1,4 +1,5 @@
 <script>
+  import { t as i18nT } from "../lib/i18n.ts";
   import PredictionBox from "./PredictionBox.svelte";
   import VerifySection from "./VerifySection.svelte";
 
@@ -11,6 +12,7 @@
   export let onSkip = () => {};
 
   let verifyRef = null;
+  $: tr = $i18nT;
 
   function formatAge(seconds) {
     if (seconds === null || seconds === undefined) return "";
@@ -30,24 +32,24 @@
     <div class="queue-row-head">
       <span class="tag">{item.name}</span>
       {#if index === 0}
-        <span class="tag active-tag">active · shortcuts</span>
+        <span class="tag active-tag">{tr("queue.active")}</span>
       {/if}
       {#if item.verify_expired}
         <span class="tag warn-tag">
-          verify expired{#if item.age_seconds !== null && item.age_seconds !== undefined}
-            · {formatAge(item.age_seconds)} ago{/if}
+          {tr("queue.verifyExpired")}{#if item.age_seconds !== null && item.age_seconds !== undefined}
+            · {tr("queue.ago", { age: formatAge(item.age_seconds) })}{/if}
         </span>
       {:else if item.verifiable}
         <span class="tag ok-tag">
-          verify ready{#if item.verify_remaining_seconds}
-            · {item.verify_remaining_seconds}s left{/if}
+          {tr("queue.verifyReady")}{#if item.verify_remaining_seconds}
+            · {tr("queue.secondsLeft", { seconds: item.verify_remaining_seconds })}{/if}
         </span>
       {:else}
-        <span class="tag">no verify</span>
+        <span class="tag">{tr("queue.noVerify")}</span>
       {/if}
     </div>
     <div class="queue-image">
-      <img src={imageSrc} alt={`captcha ${item.name}`} draggable="false" loading="lazy" />
+      <img src={imageSrc} alt={tr("queue.captchaAlt", { name: item.name })} draggable="false" loading="lazy" />
     </div>
     <PredictionBox
       suggestion={item.suggestion}

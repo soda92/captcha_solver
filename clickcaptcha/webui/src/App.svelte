@@ -8,6 +8,7 @@
   import ReviewTab from "./components/ReviewTab.svelte";
 import TrainTab from "./components/TrainTab.svelte";
   import { api, setProvider } from "./lib/api.ts";
+  import { initI18n, t as i18nT } from "./lib/i18n.ts";
   import { serializeBoxes } from "./lib/models.ts";
   import {
     activePointIndex,
@@ -145,9 +146,10 @@ import TrainTab from "./components/TrainTab.svelte";
   let predictionError = "";
   let predictionSha = "";
 
-  let evalOutput = "No run yet.";
+  let evalOutput = "";
   let evalMessage = "";
   let busy = false;
+  $: tr = $i18nT;
 
   async function refreshStats() {
     try {
@@ -238,7 +240,7 @@ import TrainTab from "./components/TrainTab.svelte";
     currentPromptChars = "";
     currentPhotoStart = 0;
     message = "";
-    hint = "Fetching the next image…";
+    hint = tr("label.fetchingNext");
     if (cooldownTimer) {
       clearTimeout(cooldownTimer);
       cooldownTimer = null;
@@ -249,17 +251,17 @@ import TrainTab from "./components/TrainTab.svelte";
       if (!data.image) {
         current = null;
         if (data.daily_cap) {
-          hint = "Daily fetch cap reached. Resume tomorrow or raise --max-per-day.";
+          hint = tr("label.dailyCap");
         } else if (data.paused) {
-          hint = "Automatic fetching is paused. Press Resume in the header.";
+          hint = tr("label.fetchPausedHint");
         } else if (data.error) {
-          hint = `Fetch failed: ${data.error} — retrying in ${data.retry_after || 60}s`;
+          hint = tr("label.fetchFailed", { error: data.error, seconds: data.retry_after || 60 });
           cooldownTimer = setTimeout(loadNext, Math.min(data.retry_after || 60, 30) * 1000);
         } else if (data.retry_after) {
-          hint = `Waiting for the gateway cooldown (${data.retry_after}s)…`;
+          hint = tr("label.cooldown", { seconds: data.retry_after });
           cooldownTimer = setTimeout(loadNext, Math.min(data.retry_after, 15) * 1000);
         } else {
-          hint = "No unlabeled images left. Configure --profile/--gateway to fetch more.";
+          hint = tr("label.noImages");
         }
         return;
       }
@@ -267,8 +269,8 @@ import TrainTab from "./components/TrainTab.svelte";
       points = loadPointsDraft(data.name);
       natural = { w: data.width, h: data.height };
       hint = mode === "click"
-        ? "Click the characters in order. Click a marker to select it; drag or use arrow keys to move it; Delete removes it."
-        : "Type the code shown in the image.";
+        ? tr("label.clickHint")
+        : tr("label.textHint");
     } catch (error) {
       hint = String(error.message || error);
     }
@@ -345,7 +347,7 @@ import TrainTab from "./components/TrainTab.svelte";
       bumpSession();
       historyVersion += 1;
       await loadNext();
-      if (data.verified) message = "Verified against the gateway.";
+      if (data.verified) message = tr("label.verifySaved");
       return true;
     } catch (error) {
       message = String(error.message || error);
@@ -482,7 +484,7 @@ import TrainTab from "./components/TrainTab.svelte";
         return;
       }
     }
-    reviewMessage = "No unreviewed samples in this filter.";
+    reviewMessage = tr("msg.noUnreviewed");
   }
 
   async function loadPrediction(entry) {
@@ -504,7 +506,7 @@ import TrainTab from "./components/TrainTab.svelte";
   async function reviewAction(kind) {
     const entry = filteredReview()[reviewIndex];
     if (!entry) return;
-    if (kind === "delete" && !confirm("Delete this labeled sample?")) return;
+    if (kind === "delete" && !confirm(tr("msg.deleteConfirm"))) return;
     try {
       await api(`/api/labeled/${kind}`, { sha: entry.image_sha256 });
       await loadReview();
@@ -518,7 +520,7 @@ import TrainTab from "./components/TrainTab.svelte";
     try {
       const data = await api("/api/fetch", { paused: !stats.paused });
       stats = { ...stats, paused: data.paused };
-      hint = data.paused ? "Automatic fetching is paused." : "Fetching resumed.";
+      hint = data.paused ? tr("msg.fetchPaused") : tr("msg.fetchResumed");
       await refreshStats();
     } catch (error) {
       message = String(error.message || error);
@@ -536,7 +538,7 @@ import TrainTab from "./components/TrainTab.svelte";
       });
       await loadReview();
       await refreshStats();
-      reviewMessage = "Boxes saved and marked reviewed.";
+      reviewMessage = tr("msg.boxesSavedReviewed");
       return data.entry || true;
     } catch (error) {
       reviewMessage = String(error.message || error);
@@ -549,7 +551,7 @@ import TrainTab from "./components/TrainTab.svelte";
     if (!entry) return;
     try {
       await api("/api/labeled/correct", { sha: entry.image_sha256, label });
-      reviewMessage = `Label updated to ${label}.`;
+      reviewMessage = tr("msg.labelUpdated", { label });
       await loadReview();
       await refreshStats();
     } catch (error) {
@@ -560,7 +562,7 @@ import TrainTab from "./components/TrainTab.svelte";
   async function runEvaluation() {
     busy = true;
     evalMessage = "";
-    evalOutput = "Running evaluation…";
+    evalOutput = tr("msg.runningEvaluation");
     try {
       const data = await api("/api/eval", {});
       evalOutput = data.output;
@@ -575,7 +577,7 @@ import TrainTab from "./components/TrainTab.svelte";
   async function runPipelineEvaluation() {
     busy = true;
     evalMessage = "";
-    evalOutput = "Running YOLO pipeline on validation split…";
+    evalOutput = tr("msg.runningPipeline");
     try {
       const data = await api("/api/eval-pipeline", { split: "val" });
       evalOutput = data.output;
@@ -590,7 +592,7 @@ import TrainTab from "./components/TrainTab.svelte";
   async function runCalibration() {
     busy = true;
     evalMessage = "";
-    evalOutput = "Running calibration (solver on every sample)…";
+    evalOutput = tr("msg.runningCalibration");
     try {
       const data = await api("/api/calibrate", {});
       evalOutput = data.output;
@@ -677,6 +679,7 @@ import TrainTab from "./components/TrainTab.svelte";
   }
 
   onMount(async () => {
+    initI18n();
     applyTheme(theme);
     const params = new URLSearchParams(window.location.search);
     const urlTab = params.get("tab");
@@ -819,34 +822,15 @@ import TrainTab from "./components/TrainTab.svelte";
 {#if showHelp}
   <div class="help-backdrop" on:click={() => (showHelp = false)} role="presentation">
     <div class="help-panel" role="presentation" on:click|stopPropagation>
-      <h2>Keyboard</h2>
-      <p><kbd>Enter</kbd> save (click mode / text code)</p>
-      <p><kbd>Ctrl</kbd>+<kbd>Enter</kbd> verify high-confidence text suggestion</p>
-      <p><kbd>S</kbd> skip · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo clicks</p>
-      <p>
-        <kbd>←↑↓→</kbd> nudge the selected/last click (Shift = 5 px) ·
-        click a numbered marker to select, drag to move ·
-        <kbd>Delete</kbd> removes the selected point · right-click a marker also removes it
-      </p>
-      <p>
-        <strong>Review:</strong> <kbd>R</kbd> mark current reviewed ·
-        <kbd>E</kbd> edit · <kbd>U</kbd> next unreviewed ·
-        <strong>Box edit:</strong> <kbd>Tab</kbd>/<kbd>Shift</kbd>+<kbd>Tab</kbd>
-        next/prev box · <kbd>←↑↓→</kbd> nudge box (Shift = 5 px) ·
-        <kbd>Ctrl</kbd>+<kbd>←↑↓→</kbd> resize box ·
-        <kbd>P</kbd> prompt/glyph · <kbd>O</kbd> prompt order ·
-        <kbd>T</kbd> target order · <kbd>R</kbd> reviewed ·
-        <kbd>A</kbd> mark all reviewed · <kbd>H</kbd> hide reviewed ·
-        <kbd>N</kbd> draw box · <kbd>Delete</kbd> remove box ·
-        <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo (Review) · <kbd>Ctrl</kbd>+<kbd>S</kbd> save ·
-        <kbd>E</kbd> toggle edit (Label) · <kbd>Esc</kbd> cancel
-      </p>
-      <p><kbd>?</kbd> this help · <kbd>Esc</kbd> close</p>
-      <p>
-        <strong>Train tab:</strong> only “Train VONE” trains the VONE model; the
-        other three train the aTrust click solver.
-      </p>
-      <button class="secondary" on:click={() => (showHelp = false)}>Close</button>
+      <h2>{tr("help.title")}</h2>
+      <p>{tr("help.save")}</p>
+      <p>{tr("help.ctrlEnter")}</p>
+      <p>{tr("help.skipUndo")}</p>
+      <p>{tr("help.points")}</p>
+      <p>{tr("help.reviewBoxes")}</p>
+      <p>{tr("help.more")}</p>
+      <p>{tr("help.trainNote")}</p>
+      <button class="secondary" on:click={() => (showHelp = false)}>{tr("common.close")}</button>
     </div>
   </div>
 {/if}

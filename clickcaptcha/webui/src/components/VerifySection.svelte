@@ -1,6 +1,8 @@
 <script>
   import { tick } from "svelte";
 
+  import { t as i18nT } from "../lib/i18n.ts";
+
   export let name = "";
   export let suggestion = null;
   export let verifiable = false;
@@ -21,6 +23,7 @@
   let saving = false;
   let error = "";
   let autoFocusActive = false;
+  $: tr = $i18nT;
 
   $: suggestionText = suggestion && suggestion.text ? suggestion.text : "";
   $: suggestionLevel =
@@ -165,7 +168,7 @@
       name="code"
       type="text"
       bind:value={textCode}
-      placeholder="captcha code"
+      placeholder={tr("verify.placeholder")}
       autocomplete="off"
       on:keydown={onInputKeydown}
     />
@@ -173,17 +176,17 @@
       class="primary"
       on:click={() => saveCode(textCode, verifiable && verifyChecked, usedSuggestion)}
       disabled={saving || !textCode.trim()}
-      title="Save code (Enter)"
+      title={tr("verify.saveEnter")}
     >
-      {saving ? "Saving…" : "Save (Enter)"}
+      {saving ? tr("common.saving") : tr("verify.saveEnter")}
     </button>
     <button
       class="secondary"
       on:click={() => onSkip(name)}
       disabled={saving}
-      title="Skip image (S when not typing)"
+      title={tr("verify.skipKey")}
     >
-      {compact ? "Skip" : "Skip (S)"}
+      {compact ? tr("verify.skip") : tr("verify.skipKey")}
     </button>
     {#if verifiable}
       <label class="hint">
@@ -194,38 +197,29 @@
           checked={verifyChecked}
           on:change={(event) => onVerifyChange(event.target.checked)}
         />
-        Verify with gateway
+        {tr("verify.verifyGateway")}
       </label>
     {/if}
   </div>
 
   {#if !compact}
     <p class="hint">
-      Keyboard: <kbd>Enter</kbd> save · <kbd>Ctrl</kbd>+<kbd>Enter</kbd> verify
-      high-confidence suggestion · <kbd>S</kbd> skip (when input is not focused) ·
-      <kbd>?</kbd> help · draft is kept automatically
+      {tr("verify.keyboard")}
     </p>
     <p class="hint code-legend">
-      <span class="code-font">0</span> zero ·
-      <span class="code-font">O</span> letter O ·
-      <span class="code-font">1</span> one ·
-      <span class="code-font">I</span> cap I ·
-      <span class="code-font">l</span> lower L
+      {tr("verify.legend")}
     </p>
   {/if}
 
   {#if verifiable}
     {#if !compact}
       <p class="hint">
-        Live verification submits a throwaway login with the entered code; a
-        wrong code counts as a login attempt. Verify only while the image is
-        displayed.
+        {tr("verify.liveWarning")}
       </p>
     {/if}
   {:else if verifyExpired}
     <p class="hint warn">
-      Verification expired (image older than {Math.round((verifyTtlSeconds || 600) / 60)}
-      min; stale cgid). Save without verification or fetch a fresh image.
+      {tr("verify.expired", { minutes: Math.round((verifyTtlSeconds || 600) / 60) })}
     </p>
   {/if}
   {#if error}

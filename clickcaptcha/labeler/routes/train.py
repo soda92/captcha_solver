@@ -22,15 +22,17 @@ def register_train_routes(app, fail) -> None:
         mode = str(payload.get("mode", "synthetic"))
         if mode not in ("synthetic", "finetune", "detector", "vone", "compare_vone"):
             return fail(
-                400, "mode must be synthetic, finetune, detector, vone or compare_vone"
+                400,
+                "mode must be synthetic, finetune, detector, vone or compare_vone",
+                "training_bad_mode",
             )
         try:
             steps = int(payload.get("steps", 800) or 800)
             batch = int(payload.get("batch", 32) or 32)
         except (TypeError, ValueError):
-            return fail(400, "steps/batch must be integers")
+            return fail(400, "steps/batch must be integers", "training_bad_params")
         if not 1 <= steps <= 40000 or not 1 <= batch <= 128:
-            return fail(400, "steps must be 1..40000 and batch 1..128")
+            return fail(400, "steps must be 1..40000 and batch 1..128", "training_bad_params")
         arches_arg = seeds_arg = None
         compare_options = {}
         if mode == "compare_vone":
@@ -49,15 +51,15 @@ def register_train_routes(app, fail) -> None:
                     payload.get("init_seeds"), "init_seeds"
                 )
             except (TypeError, ValueError) as exc:
-                return fail(400, str(exc))
+                return fail(400, str(exc), "training_bad_params")
             if not 0 < lr <= 0.1:
-                return fail(400, "lr must be in (0, 0.1]")
+                return fail(400, "lr must be in (0, 0.1]", "training_bad_params")
             if not 0 <= warmup_epochs <= 1000:
-                return fail(400, "warmup_epochs must be 0..1000")
+                return fail(400, "warmup_epochs must be 0..1000", "training_bad_params")
             if not 0 <= dropout < 1:
-                return fail(400, "dropout must be in [0, 1)")
+                return fail(400, "dropout must be in [0, 1)", "training_bad_params")
             if lr_schedule not in ("constant", "cosine"):
-                return fail(400, "lr_schedule must be constant or cosine")
+                return fail(400, "lr_schedule must be constant or cosine", "training_bad_params")
             compare_options = {
                 "lr": lr,
                 "warmup_epochs": warmup_epochs,
@@ -76,7 +78,9 @@ def register_train_routes(app, fail) -> None:
             **compare_options,
         ):
             return fail(
-                409, "training already running, or the model to fine-tune is missing"
+                409,
+                "training already running, or the model to fine-tune is missing",
+                "training_busy",
             )
         response = {
             "started": True,

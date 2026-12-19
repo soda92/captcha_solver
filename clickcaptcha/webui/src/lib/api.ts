@@ -1,4 +1,18 @@
+import { localizeError } from "./i18n.ts";
+
 let activeProvider = "";
+
+export class ApiError extends Error {
+  status: number;
+  code: string | null;
+
+  constructor(message: string, status: number, code: string | null = null) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+  }
+}
 
 export function setProvider(name: string): void {
   activeProvider = name || "";
@@ -20,7 +34,16 @@ export async function api<T = unknown>(
           body: JSON.stringify(body),
         },
   );
-  const data = (await response.json()) as { error?: string };
-  if (!response.ok) throw new Error(data.error || response.statusText);
+  let data: any = {};
+  try {
+    data = await response.json();
+  } catch (_) {
+    data = {};
+  }
+  if (!response.ok) {
+    const code = typeof data?.code === "string" ? data.code : null;
+    const fallback = data?.error || response.statusText;
+    throw new ApiError(localizeError(code, fallback), response.status, code);
+  }
   return data as T;
 }
