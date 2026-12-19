@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PairPreviews from "./PairPreviews.svelte";
   import { api } from "../lib/api.ts";
   import { t as i18nT } from "../lib/i18n.ts";
   import { summarizeClickGallery } from "../lib/models.ts";
@@ -348,15 +349,24 @@
                 height={box.box[3] - box.box[1] + 1}
               />
             {/each}
-            {#each entry.points || [] as point}
-              <circle
-                cx={point[0]}
-                cy={point[1]}
-                r="4.5"
-                fill="rgba(24, 144, 255, 0.85)"
-                stroke="#fff"
-                stroke-width="1.5"
-              />
+            {#each entry.points || [] as point, pointIndex}
+              <g>
+                <circle
+                  cx={point[0]}
+                  cy={point[1]}
+                  r="6.5"
+                  fill="rgba(24, 144, 255, 0.9)"
+                  stroke="#fff"
+                  stroke-width="1.4"
+                />
+                <text
+                  class="gallery-point-label"
+                  x={point[0]}
+                  y={point[1]}
+                  text-anchor="middle"
+                  dy="0.35em"
+                >{pointIndex + 1}</text>
+              </g>
             {/each}
           </svg>
         </div>
@@ -387,6 +397,16 @@
           </div>
           <code class="gallery-sha">{(entry.image_sha256 || "").slice(0, 12)}</code>
         </div>
+        {#if (entry.boxes || []).some((box) => box.role === "prompt" || box.target_order != null)}
+          <PairPreviews
+            boxes={entry.boxes || []}
+            image={imageUrl(entry)}
+            natural={size}
+            chars={Array.isArray(entry.prompt_chars)
+              ? entry.prompt_chars.join("")
+              : entry.prompt_chars || ""}
+          />
+        {/if}
         <div class="toolbar gallery-actions">
           <button
             class="secondary"

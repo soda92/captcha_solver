@@ -636,6 +636,13 @@ button.reviewed-toggle.active {
   opacity: 0.55;
 }
 
+.gallery-point-label {
+  fill: #fff;
+  font-size: 8px;
+  font-weight: 700;
+  font-family: sans-serif;
+  pointer-events: none;
+}
 .gallery-grid {
   --gallery-min: 205px;
   display: grid;
