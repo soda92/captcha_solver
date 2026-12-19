@@ -109,4 +109,44 @@ def register_train_routes(app, fail) -> None:
         except (OSError, ValueError):
             return jsonify({})
 
+
+    @blueprint.get("/api/train/comparisons")
+    def api_train_comparisons():
+        root = Path(__file__).resolve().parents[3]
+        models = root / "clickcaptcha" / "models"
+        comparisons = []
+        for path in sorted(
+            models.glob("compare-*/comparison.json"),
+            key=lambda item: item.stat().st_mtime,
+            reverse=True,
+        ):
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            comparisons.append(
+                {
+                    "name": path.parent.name,
+                    "generated_at": data.get("generated_at", ""),
+                    "config": data.get("config", {}),
+                    "summary": data.get("summary", {}),
+                    "rows": data.get("rows", []),
+                }
+            )
+        dataset = {}
+        index = root / "datasets" / "vone" / "index.jsonl"
+        try:
+            rows = [
+                json.loads(line)
+                for line in index.read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            ]
+            dataset = {
+                "labeled": len(rows),
+                "verified": sum(1 for row in rows if row.get("verified")),
+            }
+        except (OSError, ValueError):
+            pass
+        return jsonify({"comparisons": comparisons[:6], "dataset": dataset})
+
     app.register_blueprint(blueprint)

@@ -2,6 +2,7 @@
   import { onDestroy } from "svelte";
 
   import HistoryPanel from "./HistoryPanel.svelte";
+  import OverlapStack from "./OverlapStack.svelte";
   import PairPreviews from "./PairPreviews.svelte";
   import PredictionBox from "./PredictionBox.svelte";
   import QueueView from "./QueueView.svelte";
@@ -9,6 +10,7 @@
   import { api } from "../lib/api.ts";
   import {
     boxLabel,
+    boxesAtPoint,
     clampBox,
     nextPromptOrder,
     nextTargetOrder,
@@ -31,6 +33,7 @@
   export let queue = 0;
   export let verifyEnabled = false;
   export let paused = false;
+  export let saving = false;
   export let onToggleFetch = () => {};
 
   export let selectedPoint = null;
@@ -70,7 +73,12 @@
   let pointsKey = "";
   let proposalSeq = 0;
   let pointDrag = null;
+  let hoverPoint = null;
   $: tr = $i18nT;
+  $: overlapStack =
+    editBoxes && hoverPoint
+      ? [...boxesAtPoint(hoverPoint, boxes)].reverse()
+      : [];
   $: selectedItem = boxes.find((item) => item.id === selectedBox) || null;
   $: onBoxEditChange(editBoxes);
   $: onTextViewChange(mode === "text" && textView === "queue");
@@ -525,6 +533,7 @@
     if (!editBoxes) return;
     const point = naturalPoint(event);
     if (!point) return;
+    hoverPoint = point;
     if (drawing) {
       drawing = { ...drawing, x2: point.x, y2: point.y };
       return;
@@ -771,6 +780,7 @@
         on:pointerdown={onSvgDown}
         on:pointermove={onSvgMove}
         on:pointerup={onSvgUp}
+        on:pointerleave={() => (hoverPoint = null)}
       >
         {#each boxes as item (item.id)}
           <rect
@@ -857,6 +867,11 @@
     {#if mode === "click"}
     <div class="action-dock">
       {#if editBoxes}
+        <OverlapStack
+          items={overlapStack}
+          {selectedBox}
+          onSelect={(id) => (selectedBox = id)}
+        />
         {#if boxWarning}
           <p class="hint warn dock-line">{boxWarning}</p>
         {/if}
@@ -877,8 +892,8 @@
             title={tr("label.removePointTitle")}
           >{tr("label.removePoint", { n: selectedPoint + 1 })}</button>
         {/if}
-        <button class="primary" on:click={onSave} disabled={!points.length} title={tr("label.savePointsTitle")}>{tr("label.saveEnter")}</button>
-        <button class="secondary" on:click={onSkip} title={tr("label.skipTitle")}>{tr("label.skipS")}</button>
+        <button class="primary" on:click={onSave} disabled={!points.length || saving} title={tr("label.savePointsTitle")}>{saving ? tr("common.saving") : tr("label.saveEnter")}</button>
+        <button class="secondary" on:click={onSkip} disabled={saving} title={tr("label.skipTitle")}>{tr("label.skipS")}</button>
         <label class="hint">
           <input
             id="magnifier"

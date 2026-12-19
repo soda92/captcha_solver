@@ -1,7 +1,9 @@
 <script>
+  import OverlapStack from "./OverlapStack.svelte";
   import PairPreviews from "./PairPreviews.svelte";
   import {
     boxLabel,
+    boxesAtPoint,
     clampBox,
     nextPromptOrder,
     nextTargetOrder,
@@ -26,6 +28,7 @@
   export let onDelete = () => {};
   export let onRelabel = () => {};
   export let onCorrect = () => {};
+  export let busyAction = "";
   export let onSaveBoxes = async () => false;
   export let onNextUnreviewed = () => {};
   export let editRequest = 0;
@@ -52,7 +55,12 @@
   let quickSaving = false;
   let copiedLink = false;
   let lastEditRequest = -1;
+  let hoverPoint = null;
   $: tr = $i18nT;
+  $: overlapStack =
+    editing && hoverPoint
+      ? [...boxesAtPoint(hoverPoint, shownBoxes)].reverse()
+      : [];
 
   $: entry = entries[index];
   $: kind = entry ? entry.kind || mode : "click";
@@ -378,6 +386,7 @@
     if (!editing) return;
     const point = naturalPoint(event);
     if (!point) return;
+    hoverPoint = point;
     if (drawing) {
       drawing = { ...drawing, x2: point.x, y2: point.y };
       return;
@@ -778,6 +787,7 @@
       on:pointerdown={onSvgDown}
       on:pointermove={onSvgMove}
       on:pointerup={onSvgUp}
+      on:pointerleave={() => (hoverPoint = null)}
     >
       {#each shownBoxes as box (box.id)}
         <rect
@@ -851,6 +861,11 @@
     <aside class="editor-side">
   {#if editing}
     <div class="action-dock">
+      <OverlapStack
+        items={overlapStack}
+        {selectedBox}
+        onSelect={(id) => (selectedBox = id)}
+      />
       {#if boxWarning}
         <p class="hint warn dock-line">{boxWarning}</p>
       {/if}
@@ -1045,7 +1060,7 @@
           <button
             class="secondary"
             on:click={() => onCorrect(prediction.text)}
-            disabled={entry.verified}
+            disabled={entry.verified || busyAction === "correct"}
             title={entry.verified
               ? tr("review.verifiedLockedTitle")
               : tr("review.replaceLabelTitle")}
@@ -1056,9 +1071,10 @@
         <button
           class="secondary"
           on:click={onRelabel}
+          disabled={Boolean(busyAction)}
           title={tr("review.moveBackTitle")}
         >{tr("review.moveBackQueue")}</button>
-        <button class="danger" on:click={onDelete}>{tr("review.delete")}</button>
+        <button class="danger" on:click={onDelete} disabled={Boolean(busyAction)}>{tr("review.delete")}</button>
       </div>
     </div>
   {/if}

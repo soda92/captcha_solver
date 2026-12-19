@@ -3,6 +3,7 @@
 
   import { api } from "../lib/api.ts";
   import { t as i18nT } from "../lib/i18n.ts";
+  import { pushToast } from "../lib/toasts.ts";
 
   function storedSteps() {
     try {
@@ -42,7 +43,11 @@
   let logEl = null;
   let stick = true;
   let metrics = null;
+  let comparisons = [];
+  let dataset = null;
+  let selectedComparison = 0;
   $: tr = $i18nT;
+  $: currentComparison = comparisons[selectedComparison] || comparisons[0] || null;
 
   $: progress = (() => {
     const re = /epoch (\d+)\/(\d+)/g;
@@ -74,7 +79,9 @@
         await tick();
         if (logEl) logEl.scrollTop = logEl.scrollHeight;
       }
-      if (!next.running && changed) await refreshMetrics();
+      if (!next.running && changed) {
+        await Promise.all([refreshMetrics(), refreshComparisons()]);
+      }
     } catch (error) {
       message = String(error.message || error);
     }
@@ -86,6 +93,44 @@
     } catch (_) {
       /* 暂无指标 */
     }
+  }
+
+  async function refreshComparisons() {
+    try {
+      const data = await api("/api/train/comparisons");
+      comparisons = data.comparisons || [];
+      dataset = data.dataset || null;
+      if (selectedComparison >= comparisons.length) selectedComparison = 0;
+    } catch (_) {
+      /* 暂无对比结果 */
+    }
+  }
+
+  function fmtPct(value) {
+    return value === null || value === undefined
+      ? "—"
+      : `${(Number(value) * 100).toFixed(1)}%`;
+  }
+
+  async function copyLog() {
+    if (!status.log) return;
+    try {
+      await navigator.clipboard.writeText(status.log);
+      pushToast(tr("train.logCopied"), "ok");
+    } catch (_) {
+      pushToast(tr("train.logCopyFailed"), "error");
+    }
+  }
+
+  function downloadLog() {
+    if (!status.log) return;
+    const blob = new Blob([status.log], { type: "text/plain" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "training-log.txt";
+    link.click();
+    URL.revokeObjectURL(url);
   }
 
   async function start(selectedMode) {
@@ -133,25 +178,32 @@
     try {
       await api("/api/train", payload);
       stick = true;
+      if (isCompare) await refreshComparisons();
       await refresh();
     } catch (error) {
       message = String(error.message || error);
+      pushToast(tr("toast.trainError", { error: message }), "error", 5000);
     }
   }
 
   async function stop() {
     try {
       await api("/api/train/stop", {});
+      pushToast(tr("train.stop"), "info");
       await refresh();
     } catch (error) {
       message = String(error.message || error);
+      pushToast(tr("toast.actionFailed", { error: message }), "error", 5000);
     }
   }
 
   onMount(() => {
     void refresh();
     void refreshMetrics();
-    timer = setInterval(refresh, 1500);
+    void refreshComparisons();
+    timer = setInterval(() => {
+      if (document.visibilityState === "visible") void refresh();
+    }, 1500);
   });
   onDestroy(() => clearInterval(timer));
 </script>
@@ -187,6 +239,9 @@
     {#if status.config?.dropout !== undefined}· {tr("train.dropout")} {status.config.dropout}{/if}
     {#if status.config?.augment}· {tr("train.augment")}{/if}
   </p>
+{/if}
+{#if dataset}
+  <p class="hint">{tr("train.datasetContext", dataset)}</p>
 {/if}
 
 <div class="train-grid">
@@ -402,5 +457,78 @@
     })}
   </p>
 {/if}
+{#if currentComparison}
+  <section class="train-results">
+    <div class="toolbar">
+      <h3>{tr("train.comparisonTitle")}</h3>
+      {#if comparisons.length > 1}
+        <select bind:value={selectedComparison}>
+          {#each comparisons as item, index}
+            <option value={index}>{item.name}</option>
+          {/each}
+        </select>
+      {/if}
+      <span class="status">{currentComparison.generated_at}</span>
+    </div>
+    <p class="hint">
+      {tr("train.comparisonMeta", {
+        epochs: currentComparison.config?.epochs ?? "—",
+        lr: currentComparison.config?.lr ?? "—",
+        warmup: currentComparison.config?.warmup_epochs ?? 0,
+        dropout: currentComparison.config?.dropout ?? 0,
+      })}
+      {#if currentComparison.config?.arches}
+        · {currentComparison.config.arches}
+      {/if}
+    </p>
+    <div class="table-wrap">
+      <table class="result-table">
+        <thead>
+          <tr>
+            <th>{tr("train.colArch")}</th>
+            <th>{tr("train.colSplitInit")}</th>
+            <th>{tr("train.colExact")}</th>
+            <th>{tr("train.colChar")}</th>
+            <th>{tr("train.colBeamExact")}</th>
+            <th>{tr("train.colBeamChar")}</th>
+            <th>{tr("train.colParams")}</th>
+            <th>{tr("train.colCollapsed")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each currentComparison.rows || [] as row}
+            <tr class:collapsed={row.collapsed}>
+              <td>{row.arch}</td>
+              <td>{row.split_seed ?? row.seed ?? "?"} / {row.init_seed ?? "?"}</td>
+              <td>{fmtPct(row.exact)}</td>
+              <td>{fmtPct(row.char_accuracy)}</td>
+              <td>{fmtPct(row.beam_exact)}</td>
+              <td>{fmtPct(row.beam_char_accuracy)}</td>
+              <td>{row.params ?? "—"}</td>
+              <td>{row.collapsed ? tr("train.collapsedTag") : "—"}</td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+    {#if currentComparison.summary}
+      <p class="hint result-summary">
+        {#each Object.entries(currentComparison.summary) as [arch, item]}
+          {tr("train.comparisonSummary", {
+            arch,
+            exact: fmtPct(item.beam_exact_mean),
+            char: fmtPct(item.beam_char_mean),
+            collapsed: item.collapsed_runs ?? 0,
+            runs: item.runs ?? 0,
+          })}{#if arch !== Object.keys(currentComparison.summary).at(-1)} · {/if}
+        {/each}
+      </p>
+    {/if}
+  </section>
+{/if}
+<div class="toolbar log-toolbar">
+  <button class="secondary" on:click={copyLog} disabled={!status.log}>{tr("train.copyLog")}</button>
+  <button class="secondary" on:click={downloadLog} disabled={!status.log}>{tr("train.downloadLog")}</button>
+</div>
 <pre class="out" bind:this={logEl} on:scroll={onLogScroll}>{status.log || tr("train.noRun")}</pre>
 <p class="msg">{message}</p>

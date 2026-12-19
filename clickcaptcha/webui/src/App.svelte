@@ -4,11 +4,13 @@
   import EvaluateTab from "./components/EvaluateTab.svelte";
   import GalleryTab from "./components/GalleryTab.svelte";
   import Header from "./components/Header.svelte";
+  import ToastHost from "./components/ToastHost.svelte";
   import LabelTab from "./components/LabelTab.svelte";
   import ReviewTab from "./components/ReviewTab.svelte";
 import TrainTab from "./components/TrainTab.svelte";
   import { api, setProvider } from "./lib/api.ts";
   import { initI18n, t as i18nT } from "./lib/i18n.ts";
+  import { pushToast } from "./lib/toasts.ts";
   import { serializeBoxes } from "./lib/models.ts";
   import {
     activePointIndex,
@@ -149,6 +151,8 @@ import TrainTab from "./components/TrainTab.svelte";
   let evalOutput = "";
   let evalMessage = "";
   let busy = false;
+  let savingPoints = false;
+  let reviewBusy = "";
   $: tr = $i18nT;
 
   async function refreshStats() {
@@ -317,7 +321,8 @@ import TrainTab from "./components/TrainTab.svelte";
   }
 
   async function savePoints() {
-    if (!current || points.length === 0) return;
+    if (!current || points.length === 0 || savingPoints) return;
+    savingPoints = true;
     try {
       await api("/api/save", {
         name: current.name,
@@ -329,9 +334,13 @@ import TrainTab from "./components/TrainTab.svelte";
       });
       clearPointsDraft(current.name);
       bumpSession();
+      pushToast(tr("toast.pointsSaved"), "ok");
       await loadNext();
     } catch (error) {
       message = String(error.message || error);
+      pushToast(message, "error", 5000);
+    } finally {
+      savingPoints = false;
     }
   }
 
@@ -347,10 +356,16 @@ import TrainTab from "./components/TrainTab.svelte";
       bumpSession();
       historyVersion += 1;
       await loadNext();
-      if (data.verified) message = tr("label.verifySaved");
+      if (data.verified) {
+        message = tr("label.verifySaved");
+        pushToast(message, "ok");
+      } else {
+        pushToast(tr("toast.textSaved"), "ok");
+      }
       return true;
     } catch (error) {
       message = String(error.message || error);
+      pushToast(message, "error", 5000);
       return false;
     }
   }
@@ -505,14 +520,22 @@ import TrainTab from "./components/TrainTab.svelte";
 
   async function reviewAction(kind) {
     const entry = filteredReview()[reviewIndex];
-    if (!entry) return;
+    if (!entry || reviewBusy) return;
     if (kind === "delete" && !confirm(tr("msg.deleteConfirm"))) return;
+    reviewBusy = kind;
     try {
       await api(`/api/labeled/${kind}`, { sha: entry.image_sha256 });
       await loadReview();
       await refreshStats();
+      pushToast(
+        kind === "delete" ? tr("toast.deleted") : tr("toast.relabeled"),
+        "ok",
+      );
     } catch (error) {
       reviewMessage = String(error.message || error);
+      pushToast(reviewMessage, "error", 5000);
+    } finally {
+      reviewBusy = "";
     }
   }
 
@@ -521,9 +544,11 @@ import TrainTab from "./components/TrainTab.svelte";
       const data = await api("/api/fetch", { paused: !stats.paused });
       stats = { ...stats, paused: data.paused };
       hint = data.paused ? tr("msg.fetchPaused") : tr("msg.fetchResumed");
+      pushToast(hint, "info");
       await refreshStats();
     } catch (error) {
       message = String(error.message || error);
+      pushToast(message, "error", 5000);
     }
   }
 
@@ -539,9 +564,11 @@ import TrainTab from "./components/TrainTab.svelte";
       await loadReview();
       await refreshStats();
       reviewMessage = tr("msg.boxesSavedReviewed");
+      pushToast(reviewMessage, "ok");
       return data.entry || true;
     } catch (error) {
       reviewMessage = String(error.message || error);
+      pushToast(reviewMessage, "error", 5000);
       return false;
     }
   }
@@ -552,10 +579,12 @@ import TrainTab from "./components/TrainTab.svelte";
     try {
       await api("/api/labeled/correct", { sha: entry.image_sha256, label });
       reviewMessage = tr("msg.labelUpdated", { label });
+      pushToast(reviewMessage, "ok");
       await loadReview();
       await refreshStats();
     } catch (error) {
       reviewMessage = String(error.message || error);
+      pushToast(reviewMessage, "error", 5000);
     }
   }
 
@@ -569,6 +598,7 @@ import TrainTab from "./components/TrainTab.svelte";
     } catch (error) {
       evalOutput = "";
       evalMessage = String(error.message || error);
+      pushToast(evalMessage, "error", 5000);
     } finally {
       busy = false;
     }
@@ -584,6 +614,7 @@ import TrainTab from "./components/TrainTab.svelte";
     } catch (error) {
       evalOutput = "";
       evalMessage = String(error.message || error);
+      pushToast(evalMessage, "error", 5000);
     } finally {
       busy = false;
     }
@@ -600,6 +631,7 @@ import TrainTab from "./components/TrainTab.svelte";
     } catch (error) {
       evalOutput = "";
       evalMessage = String(error.message || error);
+      pushToast(evalMessage, "error", 5000);
     } finally {
       busy = false;
     }
@@ -756,6 +788,7 @@ import TrainTab from "./components/TrainTab.svelte";
       prefetch={stats.prefetch}
       queue={stats.queue || 0}
       paused={Boolean(stats.paused)}
+      saving={savingPoints}
       onToggleFetch={toggleFetch}
       onAddPoint={addPoint}
       onUndo={undo}
@@ -794,6 +827,7 @@ import TrainTab from "./components/TrainTab.svelte";
       onRelabel={() => reviewAction("relabel")}
       onCorrect={correctLabel}
       onSaveBoxes={saveReviewBoxes}
+      busyAction={reviewBusy}
       onNextUnreviewed={nextUnreviewed}
       editRequest={reviewEditRequest}
       editSha={reviewEditSha}
@@ -818,6 +852,8 @@ import TrainTab from "./components/TrainTab.svelte";
     />
   {/if}
 </main>
+
+<ToastHost />
 
 {#if showHelp}
   <div class="help-backdrop" on:click={() => (showHelp = false)} role="presentation">

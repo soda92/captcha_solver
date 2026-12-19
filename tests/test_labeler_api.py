@@ -741,3 +741,28 @@ class PausedStatePersistenceTest(unittest.TestCase):
             self.assertFalse(
                 make_app().test_client().get("/api/state").get_json()["paused"]
             )
+
+
+class TrainAuxAPITest(unittest.TestCase):
+    def test_train_comparisons_endpoint(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            inbox = root / "inbox"
+            webui = root / "webui"
+            inbox.mkdir()
+            webui.mkdir()
+            (webui / "index.html").write_text("<html>ok</html>", encoding="utf-8")
+            app = create_app(
+                inbox=inbox,
+                sample_root=root / "samples",
+                provider="vone",
+                mode="text",
+                webui=webui,
+                fetcher=None,
+                prefetch=4,
+            )
+            response = app.test_client().get("/api/train/comparisons")
+            self.assertEqual(response.status_code, 200)
+            payload = response.get_json()
+            self.assertIn("comparisons", payload)
+            self.assertIn("dataset", payload)
