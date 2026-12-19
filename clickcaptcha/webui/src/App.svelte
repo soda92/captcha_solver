@@ -66,6 +66,7 @@ import TrainTab from "./components/TrainTab.svelte";
   let historyVersion = 0;
   let statsTimer = null;
   let urlReady = false;
+  let pendingImageName = "";
 
   function setTheme(next) {
     theme = next;
@@ -254,7 +255,11 @@ import TrainTab from "./components/TrainTab.svelte";
       cooldownTimer = null;
     }
     try {
-      const data = await api("/api/next");
+      const nextPath = pendingImageName
+        ? `/api/next?name=${encodeURIComponent(pendingImageName)}`
+        : "/api/next";
+      pendingImageName = "";
+      const data = await api(nextPath);
       await refreshStats();
       if (!data.image) {
         current = null;
@@ -432,9 +437,22 @@ import TrainTab from "./components/TrainTab.svelte";
     tab === "review" && visibleReview[reviewIndex]
       ? visibleReview[reviewIndex].image_sha256 || ""
       : "";
-  $: if (urlReady) syncUrl(provider, tab, currentReviewSha);
+  $: if (urlReady)
+    syncUrl(
+      provider,
+      tab,
+      currentReviewSha,
+      current?.name || "",
+      current?.image_sha256 || "",
+    );
 
-  function syncUrl(currentProvider, currentTab, reviewSha) {
+  function syncUrl(
+    currentProvider,
+    currentTab,
+    reviewSha,
+    labelName = "",
+    labelSha = "",
+  ) {
     try {
       const url = new URL(window.location.href);
       if (currentProvider) url.searchParams.set("provider", currentProvider);
@@ -442,8 +460,15 @@ import TrainTab from "./components/TrainTab.svelte";
       url.searchParams.set("tab", currentTab);
       if (currentTab === "review" && reviewSha) {
         url.searchParams.set("sha", reviewSha);
+      } else if (currentTab === "label" && labelSha) {
+        url.searchParams.set("sha", labelSha);
       } else {
         url.searchParams.delete("sha");
+      }
+      if (currentTab === "label" && labelName) {
+        url.searchParams.set("image", labelName);
+      } else {
+        url.searchParams.delete("image");
       }
       if (url.href !== window.location.href) {
         window.history.replaceState(null, "", url.toString());
@@ -738,6 +763,8 @@ import TrainTab from "./components/TrainTab.svelte";
     }
     const state = await api("/api/state");
     providers = state.providers || [];
+    const urlImage = params.get("image");
+    if (urlImage) pendingImageName = urlImage;
     const urlProvider = params.get("provider");
     const saved = storedProvider();
     const chosen =

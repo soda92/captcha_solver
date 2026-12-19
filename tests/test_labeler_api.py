@@ -43,7 +43,11 @@ class LabelerAPITest(unittest.TestCase):
 
         nxt = self.client.get("/api/next").get_json()
         self.assertEqual(nxt["name"], "one.jpg")
+        self.assertEqual(len(nxt["image_sha256"]), 64)
         self.assertTrue(nxt["image"].startswith("data:image/jpeg;base64,"))
+        named = self.client.get("/api/next", query_string={"name": "one.jpg"}).get_json()
+        self.assertEqual(named["name"], "one.jpg")
+        self.assertEqual(named["image_sha256"], nxt["image_sha256"])
 
         saved = self.client.post(
             "/api/save", json={"name": "one.jpg", "points": [[10, 20], [30, 40]]}

@@ -180,6 +180,7 @@ export interface PrefetchStats {
 
 export interface NextImageResponse {
   name: string;
+  image_sha256?: string;
   image: string;
   width: number;
   height: number;

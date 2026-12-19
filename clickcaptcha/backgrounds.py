@@ -291,6 +291,28 @@ def _luminance_difference(photo: np.ndarray, template: np.ndarray) -> np.ndarray
     return np.abs(photo_gray - template_gray)
 
 
+def _display_residual_maps(
+    photo: np.ndarray, template: np.ndarray, threshold: int
+) -> tuple[np.ndarray, np.ndarray]:
+    """用于透明预览的残差：结合灰度差与颜色差，保留亮色天空上的浅色字形。
+
+    如果整张图的颜色差普遍很大（同一背景被整体调色/染色），则退回灰度差，
+    避免把整片染色背景当成前景。
+    """
+    gray_diff = _luminance_difference(photo, template)
+    color_diff = np.max(
+        np.abs(photo.astype(np.int16) - template.astype(np.int16)), axis=2
+    )
+    tinted = float((color_diff >= threshold + 5).mean()) > 0.15
+    if tinted:
+        diff = gray_diff
+        mask = diff >= threshold + 5
+    else:
+        diff = np.maximum(gray_diff, color_diff)
+        mask = diff >= threshold
+    return diff, mask
+
+
 def clean_image(
     image_bgr: np.ndarray,
     model: BackgroundModel | None,
@@ -310,8 +332,7 @@ def clean_image(
     photo = image_bgr[:start]
     if photo.shape != template.template.shape:
         return image_bgr, None
-    diff = _luminance_difference(photo, template.template)
-    mask = diff >= threshold
+    mask = _luminance_difference(photo, template.template) >= threshold
     cleaned = image_bgr.copy()
     filled = np.full_like(photo, model.fill_value if model else DEFAULT_FILL_VALUE)
     filled[mask] = photo[mask]
@@ -339,8 +360,8 @@ def transparent_image(
     photo = image_bgr[:start]
     if photo.shape != template.template.shape:
         return None, None
-    diff = _luminance_difference(photo, template.template)
-    mask = (diff >= threshold).astype(np.uint8)
+    _diff, residual = _display_residual_maps(photo, template.template, threshold)
+    mask = residual.astype(np.uint8)
     if dilate > 0:
         size = 2 * dilate + 1
         kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))

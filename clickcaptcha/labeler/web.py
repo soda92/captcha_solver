@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import math
 import shutil
@@ -908,25 +909,40 @@ def create_site(contexts: list[LabelerContext], webui: Path):
         context = current_context()
         fetcher = context.fetcher
         images, retry_after, fetch_error = ensure_queue(context)
-        if not images:
-            if fetch_error:
+        requested_name = request.args.get("name", "")
+        requested_path = None
+        if (
+            requested_name
+            and "/" not in requested_name
+            and "\\" not in requested_name
+            and not requested_name.startswith(".")
+        ):
+            candidate = context.inbox / requested_name
+            if candidate.is_file():
+                requested_path = candidate
+        if requested_path is not None:
+            path = requested_path
+            images = inbox_images(context.inbox)
+        else:
+            if not images:
+                if fetch_error:
+                    return jsonify(
+                        {
+                            "remaining": 0,
+                            "retry_after": retry_after,
+                            "error": fetch_error,
+                        }
+                    )
+                if fetcher is not None and not fetcher.daily_allowed():
+                    return jsonify({"remaining": 0, "daily_cap": True})
                 return jsonify(
                     {
                         "remaining": 0,
-                        "retry_after": retry_after,
-                        "error": fetch_error,
+                        "retry_after": math.ceil(retry_after),
+                        "paused": context.paused,
                     }
                 )
-            if fetcher is not None and not fetcher.daily_allowed():
-                return jsonify({"remaining": 0, "daily_cap": True})
-            return jsonify(
-                {
-                    "remaining": 0,
-                    "retry_after": math.ceil(retry_after),
-                    "paused": context.paused,
-                }
-            )
-        path = images[0]
+            path = images[0]
         try:
             with Image.open(path) as image:
                 width, height = image.size
@@ -944,6 +960,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
         return jsonify(
             {
                 "name": path.name,
+                "image_sha256": hashlib.sha256(data).hexdigest(),
                 "suggestion": suggestion,
                 "verifiable": verifiable,
                 "verify_expired": verify_expired,
