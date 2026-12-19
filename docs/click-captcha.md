@@ -275,6 +275,11 @@ proposal detector in earnest. For clean-background detector retraining use
 `scripts/train_clean_background_detector.sh`; all current checkpoints and their
 validation metrics are documented in [atrust-model.md](atrust-model.md).
 
+## Postmortems
+
+- [Gallery Edit opens an empty Review editor for box-less samples](postmortems/2026-12-20-review-edit-empty-boxes.md)
+- [Review overlay and pair previews misaligned when width/height metadata is missing](postmortems/2026-12-20-review-overlay-dimensions.md)
+
 ## Evaluation
 
 ### End-to-end YOLO pipeline
