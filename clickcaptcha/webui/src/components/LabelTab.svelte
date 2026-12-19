@@ -20,7 +20,11 @@
   export let queue = 0;
   export let verifyEnabled = false;
 
+  export let selectedPoint = null;
   export let onAddPoint = () => {};
+  export let onSelectPoint = () => {};
+  export let onMovePoint = () => {};
+  export let onRemovePoint = () => {};
   export let onUndo = () => {};
   export let onClear = () => {};
   export let onSave = () => {};
@@ -52,6 +56,7 @@
   let svgEl = null;
   let pointsKey = "";
   let proposalSeq = 0;
+  let pointDrag = null;
   $: selectedItem = boxes.find((item) => item.id === selectedBox) || null;
   $: onBoxEditChange(editBoxes);
   $: onTextViewChange(mode === "text" && textView === "queue");
@@ -161,12 +166,14 @@
     const key = points.map((point) => point.join(",")).join(";");
     if (key !== pointsKey) {
       pointsKey = key;
-      if (points.length) {
-        void loadProposals(true);
-      } else {
-        proposalSeq += 1;
-        boxes = boxes.filter((item) => item.target_order == null);
-        syncBoxes();
+      if (!pointDrag) {
+        if (points.length) {
+          void loadProposals(true);
+        } else {
+          proposalSeq += 1;
+          boxes = boxes.filter((item) => item.target_order == null);
+          syncBoxes();
+        }
       }
     }
   }
@@ -393,6 +400,43 @@
     }
     next.reviewed = true;
     updateBoxObject(next);
+  }
+
+  function startPointDrag(event, index) {
+    if (mode !== "click" || editBoxes) return;
+    event.stopPropagation();
+    event.preventDefault();
+    onSelectPoint(index);
+    const point = naturalPoint(event);
+    if (!point) return;
+    const orig = points[index] || [0, 0];
+    pointDrag = {
+      index,
+      offsetX: point.x - orig[0],
+      offsetY: point.y - orig[1],
+      moved: false,
+    };
+  }
+
+  function onPointMove(event) {
+    if (!pointDrag) return;
+    const point = naturalPoint(event);
+    if (!point) return;
+    const x = Math.max(0, Math.min(natural.w - 1, Math.round(point.x - pointDrag.offsetX)));
+    const y = Math.max(0, Math.min(natural.h - 1, Math.round(point.y - pointDrag.offsetY)));
+    const currentPoint = points[pointDrag.index];
+    if (currentPoint && currentPoint[0] === x && currentPoint[1] === y) return;
+    pointDrag = { ...pointDrag, moved: true };
+    onMovePoint(pointDrag.index, [x, y]);
+  }
+
+  function onPointUp() {
+    if (!pointDrag) return;
+    const dragged = pointDrag;
+    pointDrag = null;
+    if (dragged.moved && points.length) {
+      void loadProposals(true);
+    }
   }
 
   function boxesAtPoint(point, list) {
@@ -633,7 +677,11 @@
 
 </script>
 
-<svelte:window on:keydown={handleBoxKey} />
+<svelte:window
+  on:keydown={handleBoxKey}
+  on:pointermove={onPointMove}
+  on:pointerup={onPointUp}
+/>
 
 <p class="msg">{message}</p>
 {#if mode !== "click"}
@@ -742,6 +790,20 @@
     {/if}
     {#each points as point, index}
       <span class="marker"
+            class:editable={mode === "click" && !editBoxes}
+            class:selected={selectedPoint === index}
+            class:dragging={pointDrag && pointDrag.index === index}
+            title={mode === "click"
+              ? `Point ${index + 1}: click to select · drag to move · Delete removes`
+              : undefined}
+            on:pointerdown={(event) => startPointDrag(event, index)}
+            on:click={(event) => event.stopPropagation()}
+            on:contextmenu={(event) => {
+              if (mode !== "click" || editBoxes) return;
+              event.preventDefault();
+              event.stopPropagation();
+              onRemovePoint(index);
+            }}
             style={`left:${(point[0] / natural.w) * 100}%;top:${(point[1] / natural.h) * 100}%`}>
         {index + 1}
       </span>
@@ -787,6 +849,13 @@
       <div class="toolbar">
         <button class="secondary" on:click={onUndo} disabled={!points.length} title="Undo last click (Ctrl+Z)">Undo (Ctrl+Z)</button>
         <button class="secondary" on:click={onClear} disabled={!points.length}>Clear</button>
+        {#if selectedPoint !== null && points[selectedPoint]}
+          <button
+            class="secondary danger-outline"
+            on:click={() => onRemovePoint(selectedPoint)}
+            title="Remove the selected point (Delete / Backspace)"
+          >Remove point {selectedPoint + 1} (Del)</button>
+        {/if}
         <button class="primary" on:click={onSave} disabled={!points.length} title="Save points (Enter)">Save (Enter)</button>
         <button class="secondary" on:click={onSkip} title="Skip image (S)">Skip (S)</button>
         <label class="hint">
@@ -799,7 +868,10 @@
           />
           Magnifier
         </label>
-        <span class="status">{points.length} point{points.length === 1 ? "" : "s"}</span>
+        <span class="status">
+          {points.length} point{points.length === 1 ? "" : "s"}{#if selectedPoint !== null && points[selectedPoint]}
+            · selected #{selectedPoint + 1}{/if}
+        </span>
       </div>
       <div class="toolbar">
         <button

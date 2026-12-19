@@ -116,6 +116,7 @@ import TrainTab from "./components/TrainTab.svelte";
 
   let current = null;
   let points = [];
+  let selectedPoint = null;
   let currentBoxes = [];
   let currentPromptChars = "";
   let currentPhotoStart = 0;
@@ -181,6 +182,7 @@ import TrainTab from "./components/TrainTab.svelte";
     predictionError = "";
     current = null;
     points = [];
+    selectedPoint = null;
     currentBoxes = [];
     currentPromptChars = "";
     currentPhotoStart = 0;
@@ -225,6 +227,7 @@ import TrainTab from "./components/TrainTab.svelte";
 
   async function loadNext() {
     points = [];
+    selectedPoint = null;
     currentBoxes = [];
     currentPromptChars = "";
     currentPhotoStart = 0;
@@ -258,7 +261,7 @@ import TrainTab from "./components/TrainTab.svelte";
       points = loadPointsDraft(data.name);
       natural = { w: data.width, h: data.height };
       hint = mode === "click"
-        ? "Click the characters in the order shown at the bottom of the image."
+        ? "Click the characters in order. Click a marker to select it; drag or use arrow keys to move it; Delete removes it."
         : "Type the code shown in the image.";
     } catch (error) {
       hint = String(error.message || error);
@@ -267,16 +270,38 @@ import TrainTab from "./components/TrainTab.svelte";
 
   function addPoint(point) {
     points = [...points, point];
+    selectedPoint = points.length - 1;
     persistPoints();
   }
 
   function undo() {
     points = points.slice(0, -1);
+    if (selectedPoint !== null && selectedPoint >= points.length) {
+      selectedPoint = points.length ? points.length - 1 : null;
+    }
     persistPoints();
   }
 
   function clearPoints() {
     points = [];
+    selectedPoint = null;
+    persistPoints();
+  }
+
+  function updatePoint(index, point) {
+    points = points.map((item, currentIndex) =>
+      currentIndex === index ? point : item,
+    );
+    persistPoints();
+  }
+
+  function removePoint(index) {
+    points = points.filter((_, currentIndex) => currentIndex !== index);
+    if (selectedPoint === index) {
+      selectedPoint = points.length ? Math.min(index, points.length - 1) : null;
+    } else if (selectedPoint !== null && selectedPoint > index) {
+      selectedPoint -= 1;
+    }
     persistPoints();
   }
 
@@ -601,6 +626,17 @@ import TrainTab from "./components/TrainTab.svelte";
       event.preventDefault();
       void savePoints();
     }
+    if (
+      tab === "label" &&
+      mode === "click" &&
+      selectedPoint !== null &&
+      !typing &&
+      (event.key === "Delete" || event.key === "Backspace")
+    ) {
+      event.preventDefault();
+      removePoint(selectedPoint);
+      return;
+    }
     const arrows = {
       ArrowLeft: [-1, 0],
       ArrowRight: [1, 0],
@@ -612,16 +648,19 @@ import TrainTab from "./components/TrainTab.svelte";
       mode === "click" &&
       points.length &&
       arrows[event.key] &&
-      !["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName)
+      !typing
     ) {
       event.preventDefault();
       const [dx, dy] = arrows[event.key];
       const step = event.shiftKey ? 5 : 1;
-      const last = points[points.length - 1];
-      const nx = Math.max(0, Math.min(natural.w - 1, last[0] + dx * step));
-      const ny = Math.max(0, Math.min(natural.h - 1, last[1] + dy * step));
-      points = [...points.slice(0, -1), [nx, ny]];
-      persistPoints();
+      const pointIndex =
+        selectedPoint !== null && selectedPoint < points.length
+          ? selectedPoint
+          : points.length - 1;
+      const currentPoint = points[pointIndex];
+      const nx = Math.max(0, Math.min(natural.w - 1, currentPoint[0] + dx * step));
+      const ny = Math.max(0, Math.min(natural.h - 1, currentPoint[1] + dy * step));
+      updatePoint(pointIndex, [nx, ny]);
       return;
     }
     if (tab !== "label" || queueViewActive) return;
@@ -717,6 +756,10 @@ import TrainTab from "./components/TrainTab.svelte";
       onAddPoint={addPoint}
       onUndo={undo}
       onClear={clearPoints}
+      {selectedPoint}
+      onSelectPoint={(index) => (selectedPoint = index)}
+      onMovePoint={updatePoint}
+      onRemovePoint={removePoint}
       onSave={savePoints}
       onSkip={skip}
       onTextSave={saveText}
@@ -779,7 +822,11 @@ import TrainTab from "./components/TrainTab.svelte";
       <p><kbd>Enter</kbd> save (click mode / text code)</p>
       <p><kbd>Ctrl</kbd>+<kbd>Enter</kbd> verify high-confidence text suggestion</p>
       <p><kbd>S</kbd> skip · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo clicks</p>
-      <p><kbd>←↑↓→</kbd> nudge the last click (Shift = 5 px)</p>
+      <p>
+        <kbd>←↑↓→</kbd> nudge the selected/last click (Shift = 5 px) ·
+        click a numbered marker to select, drag to move ·
+        <kbd>Delete</kbd> removes the selected point · right-click a marker also removes it
+      </p>
       <p>
         <strong>Review:</strong> <kbd>R</kbd> mark current reviewed ·
         <kbd>E</kbd> edit · <kbd>U</kbd> next unreviewed ·

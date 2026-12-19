@@ -450,6 +450,10 @@ kbd {
   cursor: grab;
   touch-action: none;
 }
+.marker.selected {
+  background: rgba(255, 180, 84, 0.95);
+  box-shadow: 0 0 0 2px #111, 0 1px 4px rgba(0, 0, 0, 0.5);
+}
 .marker.editable:hover,
 .marker.dragging {
   background: rgba(255, 180, 84, 0.95);
