@@ -3,8 +3,10 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
+import numpy as np
 from PIL import Image
 
 from clickcaptcha.labeler import create_app, load_index, save_sample
@@ -326,6 +328,26 @@ class BoxAPITest(unittest.TestCase):
             )
         self.assertEqual(invalid.status_code, 400)
         self.assertEqual(invalid.get_json()["code"], "invalid_model")
+
+    def test_bg_clean_endpoint_returns_transparent_png(self):
+        rgba = np.zeros((90, 120, 4), dtype=np.uint8)
+        rgba[10:20, 10:20] = [255, 255, 255, 255]
+        template = SimpleNamespace(index=2)
+        with patch(
+            "clickcaptcha.labeler.web.backgrounds.load_default_background_model",
+            return_value=object(),
+        ), patch(
+            "clickcaptcha.labeler.web.backgrounds.transparent_image",
+            return_value=(rgba, template),
+        ):
+            response = self.client.post(
+                "/api/bg-clean", json={"name": "one.jpg"}
+            )
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertTrue(payload["matched"])
+        self.assertEqual(payload["template"], 2)
+        self.assertTrue(payload["image"].startswith("data:image/png;base64,"))
 
     def test_detect_endpoint_returns_ordered_points_and_proposal(self):
         points = [[11, 22], [33, 44], [55, 66]]

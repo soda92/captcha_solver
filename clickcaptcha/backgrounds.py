@@ -313,6 +313,43 @@ def clean_image(
     return cleaned, mask
 
 
+def transparent_image(
+    image_bgr: np.ndarray,
+    model: BackgroundModel | None,
+    *,
+    threshold: int = DEFAULT_CLEAN_THRESHOLD,
+    dilate: int = 1,
+) -> tuple[np.ndarray | None, BackgroundTemplate | None]:
+    """生成 RGBA 图：照片区只保留残差字形像素，其余透明，字幕条保持不透明。"""
+    template = match_background(image_bgr, model)
+    if template is None:
+        return None, None
+    import cv2
+
+    from clickcaptcha.solver import caption_start
+
+    gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
+    start = caption_start(gray)
+    photo = image_bgr[:start]
+    if photo.shape != template.template.shape:
+        return None, None
+    diff = np.max(
+        np.abs(photo.astype(np.int16) - template.template.astype(np.int16)),
+        axis=2,
+    )
+    mask = (diff >= threshold).astype(np.uint8)
+    if dilate > 0:
+        size = 2 * dilate + 1
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
+        mask = cv2.dilate(mask, kernel)
+    rgba = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2BGRA)
+    alpha = np.zeros(rgba.shape[:2], dtype=np.uint8)
+    alpha[:start] = mask * 255
+    alpha[start:] = 255
+    rgba[:, :, 3] = alpha
+    return rgba, template
+
+
 def residual_mask(
     image_bgr: np.ndarray,
     template: BackgroundTemplate,

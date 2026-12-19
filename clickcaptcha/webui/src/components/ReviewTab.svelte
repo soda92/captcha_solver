@@ -9,6 +9,7 @@
     nextTargetOrder,
     pickOverlapBox,
   } from "../lib/boxInteraction.ts";
+  import { api } from "../lib/api.ts";
   import { t as i18nT } from "../lib/i18n.ts";
   import { normalizeBox, serializeBoxes } from "../lib/models.ts";
 
@@ -56,6 +57,10 @@
   let copiedLink = false;
   let lastEditRequest = -1;
   let hoverPoint = null;
+  let bgFilter = storedBgFilter();
+  let bgFiltered = "";
+  let bgFilterSha = "";
+  let bgFilterSeq = 0;
   $: tr = $i18nT;
   $: overlapStack =
     editing && hoverPoint
@@ -76,8 +81,63 @@
     drawing = null;
     dragging = null;
     selectedBox = null;
+    bgFiltered = "";
+    bgFilterSha = "";
+    bgFilterSeq += 1;
     loadBoxesFromEntry(entry);
+    if (bgFilter && kind === "click" && entrySha) void loadBgFiltered(entrySha);
   }
+
+  function storedBgFilter() {
+    try {
+      return localStorage.getItem("captcha.bgfilter") === "1";
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function loadBgFiltered(sha) {
+    const seq = ++bgFilterSeq;
+    bgFiltered = "";
+    bgFilterSha = "";
+    try {
+      const data = await api("/api/bg-clean", { sha });
+      if (seq !== bgFilterSeq || loadedSha !== sha) return;
+      if (data.matched && data.image) {
+        bgFiltered = data.image;
+        bgFilterSha = sha;
+      } else {
+        bgFilterSha = sha;
+      }
+    } catch (_) {
+      if (seq === bgFilterSeq) bgFilterSha = sha;
+    }
+  }
+
+  function toggleBgFilter(event) {
+    bgFilter = event.target.checked;
+    try {
+      localStorage.setItem("captcha.bgfilter", bgFilter ? "1" : "0");
+    } catch (_) {
+      /* 存储不可用 */
+    }
+    if (!bgFilter) {
+      bgFilterSeq += 1;
+      bgFiltered = "";
+      bgFilterSha = "";
+      return;
+    }
+    if (kind === "click" && entrySha) {
+      void loadBgFiltered(entrySha);
+    }
+  }
+
+  $: shownImage =
+    bgFilter && bgFiltered && bgFilterSha === entrySha
+      ? bgFiltered
+      : entry
+        ? imageUrl(entry)
+        : "";
   $: if (
     editRequest &&
     editRequest !== lastEditRequest &&
@@ -750,6 +810,18 @@
       title={tr("review.copyTitle")}
     >{copiedLink ? tr("review.linkCopied") : tr("review.copyLink")}</button>
   {/if}
+  {#if mode === "click" && entry}
+    <label class="hint" title={tr("label.bgFilterTitle")}>
+      <input
+        id="review-bg-filter"
+        name="review-bg-filter"
+        type="checkbox"
+        checked={bgFilter}
+        on:change={toggleBgFilter}
+      />
+      {tr("label.bgFilter")}
+    </label>
+  {/if}
   {#if kind === "click" && entry && !editing}
     <button class="secondary" on:click={startEdit}>{tr("review.editPointsBoxes")}</button>
     <button class="secondary" on:click={onNextUnreviewed}>{tr("review.nextUnreviewed")}</button>
@@ -772,10 +844,11 @@
     <div class="editor-main">
   <div
     class="stage review"
+    class:bg-clean={kind === "click" && bgFilter}
     class:box-editing={editing}
     class:box-drawing={editing && drawBox}
   >
-    <img bind:this={imgEl} src={imageUrl(entry)} alt={tr("review.imageAlt")} draggable="false"
+    <img bind:this={imgEl} src={shownImage} alt={tr("review.imageAlt")} draggable="false"
          style={`width:min(${Math.min(natural.w * 2, 860)}px, max(260px, calc((100vh - 265px) * ${(natural.w / Math.max(1, natural.h)).toFixed(4)})))`} />
     <svg
       bind:this={svgEl}

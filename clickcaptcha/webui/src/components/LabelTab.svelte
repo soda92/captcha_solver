@@ -61,6 +61,10 @@
   const MAG = 3;
   const LENS = 150;
   let magnifier = storedMagnifier();
+  let bgFilter = storedBgFilter();
+  let bgFiltered = "";
+  let bgFilterName = "";
+  let bgFilterSeq = 0;
   let lens = { visible: false, left: 0, top: 0, bgX: 0, bgY: 0, w: 0, h: 0 };
   let boxes = [];
   let boxSeq = 0;
@@ -189,6 +193,62 @@
       /* 存储不可用 */
     }
   }
+
+  function storedBgFilter() {
+    try {
+      return localStorage.getItem("captcha.bgfilter") === "1";
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function toggleBgFilter(event) {
+    bgFilter = event.target.checked;
+    try {
+      localStorage.setItem("captcha.bgfilter", bgFilter ? "1" : "0");
+    } catch (_) {
+      /* 存储不可用 */
+    }
+    if (!bgFilter) {
+      bgFilterSeq += 1;
+      bgFiltered = "";
+      bgFilterName = "";
+      return;
+    }
+    if (current && mode === "click") {
+      void loadBgFiltered(current.name);
+    }
+  }
+
+  async function loadBgFiltered(name) {
+    const seq = ++bgFilterSeq;
+    bgFiltered = "";
+    bgFilterName = "";
+    try {
+      const data = await api("/api/bg-clean", { name });
+      if (seq !== bgFilterSeq || !current || current.name !== name) return;
+      if (data.matched && data.image) {
+        bgFiltered = data.image;
+        bgFilterName = name;
+      } else {
+        bgFiltered = "";
+        bgFilterName = name;
+        pushToast(tr("label.bgFilterNoMatch"), "info");
+      }
+    } catch (_) {
+      if (seq === bgFilterSeq) {
+        bgFiltered = "";
+        bgFilterName = name;
+      }
+    }
+  }
+
+  $: displayImage =
+    mode === "click" && bgFilter && bgFiltered
+      ? bgFiltered
+      : current
+        ? current.image
+        : "";
   $: canVerify = verifyEnabled && Boolean(current && current.verifiable);
   $: if (current && current.name !== currentName) {
     currentName = current.name;
@@ -203,8 +263,12 @@
       photoStart = 0;
       activeModel = "";
       detecting = false;
+      bgFiltered = "";
+      bgFilterName = "";
+      bgFilterSeq += 1;
       pointsKey = points.map((point) => point.join(",")).join(";");
       lens = { ...lens, visible: false };
+      if (bgFilter) void loadBgFiltered(current.name);
       void loadProposals(points.length > 0);
     }
   }
@@ -857,12 +921,13 @@
     <div class="editor-main">
   <div
     class="stage"
+    class:bg-clean={mode === "click" && bgFilter}
     class:box-editing={mode === "click" && editBoxes}
     class:box-drawing={mode === "click" && editBoxes && drawBox}
     on:click={handleClick}
     role="presentation"
   >
-    <img bind:this={imgEl} src={current.image} alt={tr("label.captchaAlt")} draggable="false"
+    <img bind:this={imgEl} src={displayImage} alt={tr("label.captchaAlt")} draggable="false"
          style={`width:min(${Math.min(natural.w * 2, 860)}px, max(260px, calc((100vh - 265px) * ${(natural.w / Math.max(1, natural.h)).toFixed(4)})))`}
          on:mousemove={handleMove} on:mouseleave={handleLeave} />
     {#if mode === "click"}
@@ -943,7 +1008,7 @@
       <span
         class="magnifier"
         aria-hidden="true"
-        style={`left:${lens.left}px;top:${lens.top}px;background-image:url('${current.image}');background-size:${lens.w}px ${lens.h}px;background-position:${lens.bgX}px ${lens.bgY}px;`}
+        style={`left:${lens.left}px;top:${lens.top}px;background-image:url('${displayImage}');background-size:${lens.w}px ${lens.h}px;background-position:${lens.bgX}px ${lens.bgY}px;`}
       ></span>
     {/if}
   </div>
@@ -999,6 +1064,16 @@
             on:change={toggleMagnifier}
           />
           {tr("label.magnifier")}
+        </label>
+        <label class="hint" title={tr("label.bgFilterTitle")}>
+          <input
+            id="bg-filter"
+            name="bg-filter"
+            type="checkbox"
+            checked={bgFilter}
+            on:change={toggleBgFilter}
+          />
+          {tr("label.bgFilter")}
         </label>
         <span class="status">
           {tr("label.pointsCount", { count: points.length })}{#if selectedPoint !== null && points[selectedPoint]}

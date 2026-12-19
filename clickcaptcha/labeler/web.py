@@ -13,6 +13,7 @@ from pathlib import Path
 from flask import Flask, Response, jsonify, request, send_from_directory
 from PIL import Image
 
+from .. import backgrounds
 from .boxes import (
     boxes_from_proposal,
     normalize_boxes,
@@ -958,6 +959,68 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                 )
             )
         except Exception as exc:  # noqa: BLE001 - cv2/模型边界
+            return fail(503, str(exc))
+
+    @app.post("/api/bg-clean")
+    def api_bg_clean():
+        payload = request.get_json(silent=True) or {}
+        context = current_context(payload)
+        if context.mode != "click":
+            return fail(400, "background filtering is only available in click mode", "box_mode_only")
+        name = str(payload.get("name", "")).strip()
+        sha = str(payload.get("sha", "")).strip()
+        image_path: Path | None = None
+        if name:
+            if "/" in name or "\\" in name or name.startswith("."):
+                return fail(400, "invalid file name", "invalid_file_name")
+            candidate = context.inbox / name
+            if not candidate.is_file():
+                return fail(404, "image not found", "image_not_found")
+            image_path = candidate
+        elif sha:
+            entry = next(
+                (
+                    item
+                    for item in load_index(context.sample_root, context.provider)
+                    if str(item.get("image_sha256")) == sha
+                ),
+                None,
+            )
+            if not entry or not entry.get("_file"):
+                return fail(404, "sample not found", "sample_not_found")
+            image_path = Path(entry["_file"])
+        else:
+            return fail(400, "name or sha is required", "invalid_input")
+        try:
+            import base64
+
+            import cv2
+
+            model = backgrounds.load_default_background_model()
+            if model is None:
+                return jsonify({"matched": False, "image": None})
+            image = cv2.imread(str(image_path), cv2.IMREAD_COLOR)
+            if image is None:
+                return fail(404, "cannot read image")
+            rgba, template = backgrounds.transparent_image(image, model)
+            if rgba is None or template is None:
+                return jsonify({"matched": False, "image": None})
+            ok, encoded = cv2.imencode(".png", rgba)
+            if not ok:
+                return fail(500, "could not encode filtered image")
+            data_url = "data:image/png;base64," + base64.b64encode(
+                encoded.tobytes()
+            ).decode()
+            return jsonify(
+                {
+                    "matched": True,
+                    "image": data_url,
+                    "template": template.index,
+                }
+            )
+        except ImportError:
+            return fail(503, "opencv is not installed", "solver_unavailable")
+        except Exception as exc:  # noqa: BLE001 - 图像处理边界
             return fail(503, str(exc))
 
     @app.post("/api/detect")
