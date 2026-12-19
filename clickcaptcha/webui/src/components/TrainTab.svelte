@@ -27,7 +27,14 @@
   let compareArches = loadPref("compare_arches", "crnn,bilstm");
   let compareSeeds = loadPref("compare_seeds", "0,1");
   let compareEpochs = Number(loadPref("compare_epochs", "150")) || 150;
-  let status = { running: false, log: "", returncode: null, seconds: 0 };
+  let compareLr = loadPref("compare_lr", "0.001");
+  let compareWarmup = loadPref("compare_warmup", "0");
+  let compareDropout = loadPref("compare_dropout", "0");
+  let compareSchedule = loadPref("compare_schedule", "constant");
+  let compareAugment = loadPref("compare_augment", "false") === "true";
+  let compareSplitSeeds = loadPref("compare_split_seeds", "");
+  let compareInitSeeds = loadPref("compare_init_seeds", "");
+  let status = { running: false, log: "", returncode: null, seconds: 0, mode: "", config: {} };
   let message = "";
   let timer = null;
   let mode = "synthetic";
@@ -96,10 +103,27 @@
     if (isCompare) {
       payload.arches = compareArches;
       payload.seeds = compareSeeds;
+      payload.lr = Number(compareLr) || 0.001;
+      payload.warmup_epochs = Number(compareWarmup) || 0;
+      payload.dropout = Number(compareDropout) || 0;
+      payload.lr_schedule = compareSchedule;
+      payload.augment = Boolean(compareAugment);
+      if (String(compareSplitSeeds).trim()) payload.split_seeds = compareSplitSeeds;
+      if (String(compareInitSeeds).trim()) payload.init_seeds = compareInitSeeds;
       try {
         localStorage.setItem("captcha.trainer.compare_arches", compareArches);
         localStorage.setItem("captcha.trainer.compare_seeds", compareSeeds);
         localStorage.setItem("captcha.trainer.compare_epochs", String(compareEpochs));
+        localStorage.setItem("captcha.trainer.compare_lr", compareLr);
+        localStorage.setItem("captcha.trainer.compare_warmup", compareWarmup);
+        localStorage.setItem("captcha.trainer.compare_dropout", compareDropout);
+        localStorage.setItem("captcha.trainer.compare_schedule", compareSchedule);
+        localStorage.setItem("captcha.trainer.compare_augment", String(compareAugment));
+        localStorage.setItem(
+          "captcha.trainer.compare_split_seeds",
+          compareSplitSeeds,
+        );
+        localStorage.setItem("captcha.trainer.compare_init_seeds", compareInitSeeds);
       } catch (_) {
         /* 存储不可用 */
       }
@@ -107,6 +131,15 @@
     try {
       await api("/api/train", payload);
       stick = true;
+      await refresh();
+    } catch (error) {
+      message = String(error.message || error);
+    }
+  }
+
+  async function stop() {
+    try {
+      await api("/api/train/stop", {});
       await refresh();
     } catch (error) {
       message = String(error.message || error);
@@ -143,7 +176,20 @@
   {:else if status.returncode !== null}
     <span class="status">last run exited {status.returncode}</span>
   {/if}
+  {#if status.running}
+    <button class="secondary" on:click={stop}>Stop training</button>
+  {/if}
 </div>
+{#if status.mode}
+  <p class="hint">
+    Job: <code>{status.mode}</code>
+    {#if status.config?.arches}· arches <code>{status.config.arches}</code>{/if}
+    {#if status.config?.lr}· lr {status.config.lr}{/if}
+    {#if status.config?.warmup_epochs !== undefined}· warmup {status.config.warmup_epochs}{/if}
+    {#if status.config?.dropout !== undefined}· dropout {status.config.dropout}{/if}
+    {#if status.config?.augment}· augment{/if}
+  </p>
+{/if}
 
 <div class="train-grid">
   <section class="train-card">
@@ -171,10 +217,13 @@
         arches
         <select id="train-compare-arches" name="compare-arches" bind:value={compareArches}>
           <option value="crnn,bilstm">CRNN + BiLSTM</option>
+          <option value="crnn_conv">CRNN Conv1d</option>
+          <option value="crnn">CRNN linear</option>
           <option value="gru">GRU</option>
-          <option value="crnn,gru">CRNN + GRU</option>
-          <option value="bilstm,gru">BiLSTM + GRU</option>
-          <option value="crnn,bilstm,gru">CRNN + BiLSTM + GRU</option>
+          <option value="crnn_conv,crnn">CRNN Conv1d + linear</option>
+          <option value="crnn_conv,bilstm">CRNN Conv1d + BiLSTM</option>
+          <option value="gru,crnn_conv">GRU + CRNN Conv1d</option>
+          <option value="crnn_conv,crnn,bilstm,gru">All architectures</option>
         </select>
       </label>
       <label class="hint">
@@ -197,6 +246,85 @@
           style="width:70px"
         />
       </label>
+    </div>
+    <div class="toolbar">
+      <label class="hint">
+        lr
+        <input
+          id="train-compare-lr"
+          name="compare-lr"
+          type="text"
+          bind:value={compareLr}
+          style="width:75px"
+        />
+      </label>
+      <label class="hint">
+        warmup
+        <input
+          id="train-compare-warmup"
+          name="compare-warmup"
+          type="text"
+          bind:value={compareWarmup}
+          style="width:60px"
+        />
+      </label>
+      <label class="hint">
+        dropout
+        <input
+          id="train-compare-dropout"
+          name="compare-dropout"
+          type="text"
+          bind:value={compareDropout}
+          style="width:60px"
+        />
+      </label>
+      <label class="hint">
+        schedule
+        <select
+          id="train-compare-schedule"
+          name="compare-schedule"
+          bind:value={compareSchedule}
+        >
+          <option value="constant">constant</option>
+          <option value="cosine">cosine</option>
+        </select>
+      </label>
+      <label class="hint">
+        <input
+          id="train-compare-augment"
+          name="compare-augment"
+          type="checkbox"
+          bind:checked={compareAugment}
+        />
+        augment
+      </label>
+    </div>
+    <div class="toolbar">
+      <label class="hint">
+        split seeds (optional)
+        <input
+          id="train-compare-split-seeds"
+          name="compare-split-seeds"
+          type="text"
+          placeholder="use seeds"
+          bind:value={compareSplitSeeds}
+          style="width:90px"
+        />
+      </label>
+      <label class="hint">
+        init seeds (optional)
+        <input
+          id="train-compare-init-seeds"
+          name="compare-init-seeds"
+          type="text"
+          placeholder="use seeds"
+          bind:value={compareInitSeeds}
+          style="width:90px"
+        />
+      </label>
+      <span class="hint">
+        set both for a split × init grid; leaves one blank to reuse <code>seeds</code>
+      </span>
     </div>
     <p class="hint">
       Comparison runs the selected architecture(s) and seeds on the verified

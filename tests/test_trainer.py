@@ -75,6 +75,31 @@ class EmbedderTest(unittest.TestCase):
         # (T, B, classes)：宽度 200 -> T=50，63 = blank + 62 个字符。
         self.assertEqual(tuple(output.shape), (50, 2, 63))
 
+    def test_vone_augment_stays_binary(self):
+        from PIL import Image
+
+        from clickcaptcha.trainer.train_vone import VoneDataset
+
+        source = Image.new("L", (200, 60), 255)
+        for x in range(20, 180, 8):
+            for y in range(15, 45):
+                source.putpixel((x, y), 0)
+        dataset = VoneDataset([], "0123")
+        augmented = dataset._augment(source)
+        self.assertEqual(augmented.size, source.size)
+        self.assertEqual(set(augmented.getdata()), {0, 255})
+
+    def test_lr_factor_warmup_and_cosine(self):
+        from clickcaptcha.trainer.train_vone import lr_factor
+
+        self.assertAlmostEqual(lr_factor(1, 10, 5, "constant"), 0.1)
+        self.assertAlmostEqual(lr_factor(5, 10, 5, "constant"), 1.0)
+        cosine = [lr_factor(e, 10, 0, "cosine") for e in range(1, 11)]
+        self.assertGreater(cosine[0], 0.9)
+        self.assertLess(cosine[0], 1.0)
+        self.assertAlmostEqual(cosine[-1], 0.05)
+        self.assertTrue(all(a >= b for a, b in zip(cosine, cosine[1:])))
+
     def test_triplet_loss(self):
         import torch
 

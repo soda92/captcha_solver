@@ -9,7 +9,30 @@ import time
 from collections import deque
 from pathlib import Path
 
-COMPARE_ARCHES = ("crnn", "bilstm", "gru")
+COMPARE_ARCHES = ("crnn", "bilstm", "crnn_conv", "gru")
+
+
+def parse_seed_list(value, label: str = "seeds") -> str:
+    """校验并规范化 1..4 个逗号分隔的非负整数种子。"""
+    seed_parts = [item.strip() for item in str(value).split(",") if item.strip()]
+    if not 1 <= len(seed_parts) <= 4:
+        raise ValueError(f"{label} must contain 1..4 integers")
+    parsed_seeds: list[int] = []
+    for item in seed_parts:
+        try:
+            parsed = int(item)
+        except ValueError as exc:
+            raise ValueError(f"{label} must be integers") from exc
+        if not 0 <= parsed <= 999:
+            raise ValueError(f"{label} must be in 0..999")
+        parsed_seeds.append(parsed)
+    return ",".join(str(item) for item in parsed_seeds)
+
+
+def parse_optional_seed_list(value, label: str) -> str | None:
+    if value is None or str(value).strip() == "":
+        return None
+    return parse_seed_list(value, label)
 
 
 def parse_compare_selection(arches, seeds) -> tuple[str, str]:
@@ -19,24 +42,10 @@ def parse_compare_selection(arches, seeds) -> tuple[str, str]:
         item.strip() for item in arch_source.split(",") if item.strip()
     ]
     if not arch_parts or any(item not in COMPARE_ARCHES for item in arch_parts):
-        raise ValueError("arches must be comma-separated: crnn, bilstm, gru")
+        raise ValueError("arches must be comma-separated: crnn, bilstm, crnn_conv, gru")
     arch_parts = list(dict.fromkeys(arch_parts))
     seed_source = "0,1" if seeds is None else str(seeds)
-    seed_parts = [
-        item.strip() for item in seed_source.split(",") if item.strip()
-    ]
-    if not 1 <= len(seed_parts) <= 4:
-        raise ValueError("seeds must contain 1..4 integers")
-    parsed_seeds: list[int] = []
-    for item in seed_parts:
-        try:
-            value = int(item)
-        except ValueError as exc:
-            raise ValueError("seeds must be integers") from exc
-        if not 0 <= value <= 999:
-            raise ValueError("seeds must be in 0..999")
-        parsed_seeds.append(value)
-    return ",".join(arch_parts), ",".join(str(value) for value in parsed_seeds)
+    return ",".join(arch_parts), parse_seed_list(seed_source, "seeds")
 
 
 class TrainingJob:
@@ -46,6 +55,8 @@ class TrainingJob:
         self._log: deque[str] = deque(maxlen=400)
         self._returncode: int | None = None
         self._started_at = 0.0
+        self._mode = ""
+        self._config: dict = {}
 
     @property
     def running(self) -> bool:
@@ -59,6 +70,13 @@ class TrainingJob:
         batch: int = 32,
         arches: str | None = None,
         seeds: str | None = None,
+        lr: float | None = None,
+        warmup_epochs: int | None = None,
+        dropout: float | None = None,
+        augment: bool | None = None,
+        lr_schedule: str | None = None,
+        split_seeds: str | None = None,
+        init_seeds: str | None = None,
     ) -> bool:
         with self._lock:
             if self._process is not None and self._process.poll() is None:
@@ -119,6 +137,19 @@ class TrainingJob:
                     out_name = "compare-pilot"
                 else:
                     out_name = "compare-" + arches_arg.replace(",", "-")
+                config = {
+                    "arches": arches_arg,
+                    "seeds": seeds_arg,
+                    "lr": 0.001 if lr is None else float(lr),
+                    "warmup_epochs": 0 if warmup_epochs is None else int(warmup_epochs),
+                    "dropout": 0.0 if dropout is None else float(dropout),
+                    "augment": bool(augment),
+                    "lr_schedule": lr_schedule or "constant",
+                    "split_seeds": split_seeds,
+                    "init_seeds": init_seeds,
+                    "epochs": int(steps),
+                    "batch": int(batch),
+                }
                 command = [
                     sys.executable,
                     "-m",
@@ -133,10 +164,24 @@ class TrainingJob:
                     seeds_arg,
                     "--arches",
                     arches_arg,
+                    "--lr",
+                    str(config["lr"]),
+                    "--lr-schedule",
+                    config["lr_schedule"],
+                    "--warmup-epochs",
+                    str(config["warmup_epochs"]),
+                    "--dropout",
+                    str(config["dropout"]),
                     "--verified-only",
                     "--out-dir",
                     str(models / out_name),
                 ]
+                if config["augment"]:
+                    command.append("--augment")
+                if split_seeds:
+                    command.extend(["--split-seeds", split_seeds])
+                if init_seeds:
+                    command.extend(["--init-seeds", init_seeds])
             elif mode == "detector":
                 command = [
                     sys.executable,
@@ -164,6 +209,8 @@ class TrainingJob:
             self._log.clear()
             self._returncode = None
             self._started_at = time.time()
+            self._mode = mode
+            self._config = config if mode == "compare_vone" else {}
             self._process = subprocess.Popen(
                 command,
                 cwd=str(root),
@@ -174,6 +221,20 @@ class TrainingJob:
             )
         assert self._process.stdout is not None
         threading.Thread(target=self._read, args=(self._process,), daemon=True).start()
+        return True
+
+    def stop(self) -> bool:
+        with self._lock:
+            process = self._process
+            if process is None or process.poll() is not None:
+                return False
+            process.terminate()
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            with self._lock:
+                process.kill()
+            process.wait(timeout=5)
         return True
 
     def _read(self, process: subprocess.Popen) -> None:
@@ -195,6 +256,8 @@ class TrainingJob:
                 "seconds": round(time.time() - self._started_at, 1)
                 if self._started_at
                 else 0,
+                "mode": self._mode,
+                "config": dict(self._config),
             }
 
 

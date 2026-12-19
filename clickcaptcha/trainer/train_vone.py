@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import random
 import shutil
@@ -107,8 +108,13 @@ class VoneDataset(Dataset):
             (max(8, int(width * scale)), max(8, int(height * scale))), Image.BILINEAR
         ).resize((width, height), Image.BILINEAR)
         array = np.asarray(image, dtype=np.float32)
-        array = array * self.rng.uniform(0.9, 1.1) + self.rng.uniform(-12, 12)
-        return Image.fromarray(np.clip(array, 0, 255).astype(np.uint8))
+        array = np.clip(
+            array * self.rng.uniform(0.9, 1.1) + self.rng.uniform(-12, 12), 0, 255
+        )
+        # 验证集始终是二值图（0/255）；增强后必须重新二值化，否则训练集
+        # 会出现灰度边缘，与验证分布不一致。
+        binary = np.where(array > 127.5, 255, 0).astype(np.uint8)
+        return Image.fromarray(binary)
 
     def __len__(self) -> int:
         return len(self.items)
@@ -217,6 +223,48 @@ def evaluate(
     return result
 
 
+
+def lr_factor(
+    epoch: int,
+    total_epochs: int,
+    warmup_epochs: int = 0,
+    schedule: str = "constant",
+) -> float:
+    """计算第 ``epoch``（从 1 开始）的学习率倍率。
+
+    预热阶段从 0.1×lr 线性升到 lr；``cosine`` 在预热后平滑衰减到 0.05×lr。
+    """
+    if warmup_epochs > 0 and epoch <= warmup_epochs:
+        if warmup_epochs == 1:
+            warm = 1.0
+        else:
+            warm = 0.1 + 0.9 * (epoch - 1) / (warmup_epochs - 1)
+    else:
+        warm = 1.0
+    if schedule == "cosine" and epoch > warmup_epochs:
+        span = max(1, total_epochs - warmup_epochs)
+        progress = min(1.0, (epoch - warmup_epochs) / span)
+        warm *= 0.05 + 0.95 * 0.5 * (1.0 + math.cos(math.pi * progress))
+    return warm
+
+
+def sample_predictions(model, dataset: VoneDataset, device, limit: int = 5) -> list[str]:
+    """输出少量验证样本的预测与空白帧比例，用于诊断 CTC 塌缩。"""
+    if len(dataset) == 0:
+        return []
+    model.eval()
+    rows = []
+    with torch.no_grad():
+        for index in range(min(limit, len(dataset))):
+            image, target = dataset[index]
+            preds = model(image[None].to(device))[:, 0, :].cpu()
+            indices = preds.argmax(dim=1).numpy()
+            blank_rate = float((indices == 0).mean()) if len(indices) else 1.0
+            predicted = decode(indices, dataset.idx_to_char) or "∅"
+            expected = "".join(dataset.idx_to_char[i] for i in target)
+            rows.append(f"{expected}->{predicted} (blank {blank_rate:.0%})")
+    return rows
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--samples", type=Path, default=default_samples())
@@ -225,6 +273,48 @@ def main(argv=None) -> int:
     parser.add_argument("--batch", type=int, default=16)
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument(
+        "--split-seed",
+        type=int,
+        default=None,
+        help="random seed for train/val split (default: --seed)",
+    )
+    parser.add_argument(
+        "--init-seed",
+        type=int,
+        default=None,
+        help="random seed for weight init / training order (default: --seed)",
+    )
+    parser.add_argument(
+        "--warmup-epochs",
+        type=int,
+        default=0,
+        help="linear LR warmup epochs from 0.1*lr to lr (default: 0 = off)",
+    )
+    parser.add_argument(
+        "--lr-schedule",
+        choices=("constant", "cosine"),
+        default="constant",
+        help="post-warmup LR schedule (default: constant)",
+    )
+    parser.add_argument(
+        "--dropout",
+        type=float,
+        default=0.0,
+        help="dropout before the classifier head, training only (default: 0)",
+    )
+    parser.add_argument(
+        "--collapse-patience",
+        type=int,
+        default=0,
+        help="abort after N epochs if best val char accuracy stays below threshold",
+    )
+    parser.add_argument(
+        "--collapse-threshold",
+        type=float,
+        default=0.05,
+        help="val char accuracy threshold for collapse detection (default: 0.05)",
+    )
     parser.add_argument(
         "--charset", default="", help="override alphabet (default: digits + letters)"
     )
@@ -262,7 +352,7 @@ def main(argv=None) -> int:
     )
     parser.add_argument(
         "--arch",
-        choices=("bilstm", "crnn", "gru"),
+        choices=("bilstm", "crnn", "crnn_conv", "gru"),
         default="bilstm",
         help="sequence head; bilstm stabilises CTC alignment (default: %(default)s)",
     )
@@ -286,9 +376,13 @@ def main(argv=None) -> int:
     parser.add_argument("--cpu", action="store_true", help="force CPU")
     args = parser.parse_args(argv)
 
-    random.seed(args.seed)
-    np.random.seed(args.seed)
-    torch.manual_seed(args.seed)
+    split_seed = args.seed if args.split_seed is None else args.split_seed
+    init_seed = args.seed if args.init_seed is None else args.init_seed
+    random.seed(init_seed)
+    np.random.seed(init_seed)
+    torch.manual_seed(init_seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(init_seed)
     device = torch.device(
         "cpu" if args.cpu or not torch.cuda.is_available() else "cuda"
     )
@@ -314,7 +408,7 @@ def main(argv=None) -> int:
             flush=True,
         )
 
-    random.Random(args.seed).shuffle(entries)
+    random.Random(split_seed).shuffle(entries)
     val_count = max(1, int(len(entries) * args.val_fraction))
     validation = VoneDataset(
         entries[:val_count],
@@ -337,10 +431,18 @@ def main(argv=None) -> int:
         f"(charset {len(training.classes)} classes, skipped {training.skipped + validation.skipped})",
         flush=True,
     )
+    print(
+        f"config arch={args.arch} split_seed={split_seed} init_seed={init_seed} "
+        f"lr={args.lr} warmup={args.warmup_epochs} schedule={args.lr_schedule} "
+        f"dropout={args.dropout} augment={args.augment}",
+        flush=True,
+    )
     if len(training) == 0:
         return 1
 
-    model = build_crnn(args.arch, len(training.classes)).to(device)
+    model = build_crnn(args.arch, len(training.classes), dropout=args.dropout).to(
+        device
+    )
     if args.init:
         checkpoint = torch.load(args.init, map_location="cpu")
         state = checkpoint.get("state_dict", checkpoint)
@@ -359,8 +461,15 @@ def main(argv=None) -> int:
     )
     best_state = None
     best_metric = -1.0
+    best_epoch = 0
+    collapsed = False
     started = time.time()
     for epoch in range(1, args.epochs + 1):
+        factor = lr_factor(
+            epoch, args.epochs, args.warmup_epochs, args.lr_schedule
+        )
+        for group in optimizer.param_groups:
+            group["lr"] = args.lr * factor
         model.train()
         running = 0.0
         for images, targets, target_lengths in loader:
@@ -390,9 +499,23 @@ def main(argv=None) -> int:
         )
         if metrics["char_accuracy"] > best_metric:
             best_metric = metrics["char_accuracy"]
+            best_epoch = epoch
             best_state = {
                 key: value.detach().clone() for key, value in model.state_dict().items()
             }
+        if (
+            args.collapse_patience > 0
+            and epoch >= args.collapse_patience
+            and best_metric < args.collapse_threshold
+        ):
+            collapsed = True
+            print(
+                f"collapse detected at epoch {epoch}: best val char {best_metric:.3f} "
+                f"< {args.collapse_threshold:.3f} for {args.collapse_patience} epochs; "
+                "aborting early",
+                flush=True,
+            )
+            break
 
     if best_state is not None:
         model.load_state_dict(best_state)
@@ -410,12 +533,28 @@ def main(argv=None) -> int:
             "img_width": args.img_width,
             "img_height": args.img_height,
             "epochs": args.epochs,
+            "best_epoch": best_epoch,
+            "collapsed": collapsed,
+            "seed": args.seed,
+            "split_seed": split_seed,
+            "init_seed": init_seed,
+            "lr": args.lr,
+            "warmup_epochs": args.warmup_epochs,
+            "lr_schedule": args.lr_schedule,
+            "dropout": args.dropout,
+            "augment": args.augment,
+            "collapse_patience": args.collapse_patience,
+            "collapse_threshold": args.collapse_threshold,
             "val_sha256": [
                 str(entry.get("image_sha256", "")) for entry in entries[:val_count]
             ],
             "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         }
     )
+    if (collapsed or metrics.get("char_accuracy", 1.0) < 0.2) and len(validation):
+        samples = sample_predictions(model, validation, device)
+        metrics["prediction_samples"] = samples
+        print("sample predictions: " + "; ".join(samples), flush=True)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     target = args.out
     previous_json = args.out.with_suffix(".json")
@@ -447,6 +586,7 @@ def main(argv=None) -> int:
             "arch": args.arch,
             "img_width": args.img_width,
             "img_height": args.img_height,
+            "dropout": args.dropout,
             "metrics": metrics,
         },
         tmp,
