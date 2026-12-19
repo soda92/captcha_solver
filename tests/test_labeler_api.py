@@ -766,3 +766,31 @@ class TrainAuxAPITest(unittest.TestCase):
             payload = response.get_json()
             self.assertIn("comparisons", payload)
             self.assertIn("dataset", payload)
+
+
+class TextGalleryAPITest(unittest.TestCase):
+    def test_text_gallery_and_history_metrics(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            inbox = root / "inbox"
+            samples = root / "samples"
+            webui = root / "webui"
+            inbox.mkdir()
+            webui.mkdir()
+            (webui / "index.html").write_text("<html>ok</html>", encoding="utf-8")
+            app = create_app(
+                inbox=inbox,
+                sample_root=samples,
+                provider="vone",
+                mode="text",
+                webui=webui,
+                fetcher=None,
+                prefetch=4,
+            )
+            client = app.test_client()
+            payload = client.get("/api/gallery/text").get_json()
+            self.assertIn("entries", payload)
+            self.assertIn("stats", payload)
+            self.assertIn("total", payload["stats"])
+            history = client.get("/api/history?limit=10").get_json()
+            self.assertIn("mismatches", history["metrics"])

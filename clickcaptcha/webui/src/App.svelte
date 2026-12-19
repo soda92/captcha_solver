@@ -834,9 +834,14 @@ import TrainTab from "./components/TrainTab.svelte";
     />
   {:else if tab === "gallery"}
     <GalleryTab
+      {mode}
       {provider}
       onOpen={(sha) => openReviewSample(sha, false)}
       onEdit={(sha) => openReviewSample(sha, true)}
+      onOpenLabel={() => {
+        setTab("label");
+        void loadNext();
+      }}
       onChanged={refreshStats}
     />
   {:else if tab === "train"}

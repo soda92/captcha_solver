@@ -483,14 +483,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
         context.paused = paused
         return jsonify({"paused": context.paused, "provider": context.provider})
 
-    @app.get("/api/history")
-    def api_history():
-        context = current_context()
-        try:
-            limit = int(request.args.get("limit", 50))
-        except (TypeError, ValueError):
-            limit = 50
-        limit = max(1, min(limit, 500))
+    def collect_text_history(context: LabelerContext, limit: int | None) -> dict:
         entries = load_index(context.sample_root, context.provider)
         default_kind = "text" if context.provider == "vone" else "click"
         text = [
@@ -509,7 +502,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                 history_model_key[0] = model_key
             rows = []
             for entry in text:
-                if len(rows) >= limit:
+                if limit is not None and len(rows) >= limit:
                     break
                 label = str(entry.get("label"))
                 sha = str(entry.get("image_sha256"))
@@ -550,6 +543,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                         "captured_at": entry.get("captured_at"),
                         "verified": bool(entry.get("verified")),
                         "assisted": bool(entry.get("assisted")),
+                        "source": entry.get("source", ""),
                     }
                 )
         total = len(rows)
@@ -581,6 +575,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
             "rows": total,
             "exact": round(exact_count / total, 4) if total else None,
             "char_accuracy": (round(char_ok / char_total, 4) if char_total else None),
+            "mismatches": total - exact_count,
             "mean_distance": (
                 round(sum(row["distance"] for row in rows) / total, 3)
                 if total
@@ -597,14 +592,58 @@ def create_site(contexts: list[LabelerContext], webui: Path):
             ),
             "buckets": buckets,
         }
+        sources: dict[str, int] = {}
+        for entry in text:
+            source = str(entry.get("source") or "unknown")
+            sources[source] = sources.get(source, 0) + 1
+        verified = sum(1 for entry in text if entry.get("verified"))
+        assisted = sum(1 for entry in text if entry.get("assisted"))
+        return {
+            "provider": context.provider,
+            "total_text": len(text),
+            "scored": total,
+            "metrics": metrics,
+            "entries": rows,
+            "all_stats": {
+                "total": len(text),
+                "verified": verified,
+                "unverified": len(text) - verified,
+                "assisted": assisted,
+                "manual": len(text) - assisted,
+                "sources": sources,
+            },
+        }
+
+    @app.get("/api/history")
+    def api_history():
+        context = current_context()
+        try:
+            limit = int(request.args.get("limit", 50))
+        except (TypeError, ValueError):
+            limit = 50
+        limit = max(1, min(limit, 500))
+        data = collect_text_history(context, limit)
         return jsonify(
             {
-                "provider": context.provider,
-                "total_text": len(text),
-                "scored": total,
+                "provider": data["provider"],
+                "total_text": data["total_text"],
+                "scored": data["scored"],
                 "limit": limit,
-                "metrics": metrics,
-                "entries": rows,
+                "metrics": data["metrics"],
+                "entries": data["entries"],
+            }
+        )
+
+    @app.get("/api/gallery/text")
+    def api_gallery_text():
+        context = current_context()
+        data = collect_text_history(context, None)
+        stats = {**data["metrics"], **data["all_stats"], "scored": data["scored"]}
+        return jsonify(
+            {
+                "provider": data["provider"],
+                "entries": data["entries"],
+                "stats": stats,
             }
         )
 
