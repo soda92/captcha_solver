@@ -2,6 +2,7 @@
   import { onDestroy, onMount } from "svelte";
 
   import HistoryPanel from "./HistoryPanel.svelte";
+  import ModelAccuracyWidget from "./ModelAccuracyWidget.svelte";
   import OverlapStack from "./OverlapStack.svelte";
   import PairPreviews from "./PairPreviews.svelte";
   import PredictionBox from "./PredictionBox.svelte";
@@ -26,7 +27,9 @@
     pointConfidenceLevel,
     suggestionFromDetect,
   } from "../lib/models.ts";
+  import { naturalPointFromEvent } from "../lib/overlay.ts";
   import { clampPoint } from "../lib/pointEditing.ts";
+  import { storedBgFilter, storeBgFilter } from "../lib/preferences.ts";
   import { pushToast } from "../lib/toasts.ts";
 
   export let mode = "click";
@@ -205,21 +208,9 @@
     }
   }
 
-  function storedBgFilter() {
-    try {
-      return localStorage.getItem("captcha.bgfilter.v2") !== "0";
-    } catch (_) {
-      return true;
-    }
-  }
-
   function toggleBgFilter(event) {
     bgFilter = event.target.checked;
-    try {
-      localStorage.setItem("captcha.bgfilter.v2", bgFilter ? "1" : "0");
-    } catch (_) {
-      /* 存储不可用 */
-    }
+    storeBgFilter(bgFilter);
     if (!bgFilter) {
       bgFilterSeq += 1;
       bgFiltered = "";
@@ -304,19 +295,7 @@
   }
 
   function naturalPoint(event) {
-    if (!imgEl || !natural.w || !natural.h) return null;
-    const rect = imgEl.getBoundingClientRect();
-    if (!rect.width || !rect.height) return null;
-    const localX = event.clientX - rect.left;
-    const localY = event.clientY - rect.top;
-    return {
-      x: Math.max(0, Math.min(natural.w - 1,
-        Math.round((localX * natural.w) / rect.width))),
-      y: Math.max(0, Math.min(natural.h - 1,
-        Math.round((localY * natural.h) / rect.height))),
-      localX,
-      localY,
-    };
+    return naturalPointFromEvent(event, imgEl, natural);
   }
 
   function handleClick(event) {
@@ -537,11 +516,6 @@
     onSuggestionChange(null);
     onSetPoints([]);
     syncBoxes();
-  }
-
-  function pct(value) {
-    if (value === null || value === undefined) return "—";
-    return `${(Number(value) * 100).toFixed(1)}%`;
   }
 
   function pointConfidence(index) {
@@ -1455,61 +1429,7 @@
           {/if}
         </div>
       {/if}
-      {#if modelAccuracy}
-        <div
-          class="model-accuracy-widget"
-          title={tr("gallery.modelAcceptedDetail", {
-            accepted: modelAccuracy.accepted,
-            total: modelAccuracy.assisted,
-          })}
-        >
-          <div class="model-accuracy-head">
-            <span>{tr("label.modelAccuracy")}</span>
-            <strong>
-              {modelAccuracy.rate != null
-                ? `${(Number(modelAccuracy.rate) * 100).toFixed(1)}%`
-                : "—"}
-            </strong>
-          </div>
-          <div class="model-accuracy-bar" aria-hidden="true">
-            <span
-              style={`width:${modelAccuracy.assisted
-                ? Math.round(Number(modelAccuracy.rate) * 100)
-                : 0}%`}
-            ></span>
-          </div>
-          <div class="model-accuracy-counts">
-            <span class="ok">{tr("gallery.outcomeAccepted")} {modelAccuracy.accepted}</span>
-            <span class="warn">{tr("gallery.outcomeEdited")} {modelAccuracy.edited}</span>
-            <span class="muted">{tr("gallery.modelManual")} {modelAccuracy.manual}</span>
-          </div>
-          {#if modelAccuracy.points?.length}
-            <div class="point-accuracy-list">
-              {#each modelAccuracy.points as point}
-                <div
-                  class="point-accuracy-row"
-                  title={tr("gallery.modelPointDetail", {
-                    order: point.order,
-                    accepted: point.accepted,
-                    total: point.total,
-                  })}
-                >
-                  <span class="point-accuracy-label">#{point.order}</span>
-                  <span class="point-accuracy-bar" aria-hidden="true">
-                    <span
-                      style={`width:${point.total
-                        ? Math.round(Number(point.rate) * 100)
-                        : 0}%`}
-                    ></span>
-                  </span>
-                  <strong>{pct(point.rate)}</strong>
-                  <span class="point-accuracy-frac">{point.accepted}/{point.total}</span>
-                </div>
-              {/each}
-            </div>
-          {/if}
-        </div>
-      {/if}
+      <ModelAccuracyWidget {modelAccuracy} />
     </div>
   {:else}
     <VerifySection

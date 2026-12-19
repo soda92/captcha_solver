@@ -31,7 +31,13 @@ are per provider (`--provider-max PROVIDER=N`, overriding `--max-per-day`;
 | `store.py` | Sample layout (`<label>_<sha12>.png` + `index.jsonl`), click/text saving, `verified` flag, `update_label`, index rewrite |
 | `fetch.py` | `BaseFetcher` pacing (10 s floor, jitter, daily cap, exponential backoff, session reset); `AtrustFetcher` (authConfig/checkCode); `VoneFetcher` (legacy TLS `/vone/login/gid`, `cgid` metadata, `verify_code`) |
 | `evaluation.py` | Click point comparison, dataset export/evaluation, calibration, cached VONE text prediction |
-| `web.py` | Flask app factory and JSON APIs |
+| `boxes.py` | Box schema normalization, box proposals, maintenance/repair; re-exports suggestion/export helpers |
+| `box_suggestions.py` | AI suggestion outcome scoring (`accepted`/`edited`) and saved-entry re-evaluation |
+| `box_export.py` | YOLO scene/label export plus prompt/target crop metadata |
+| `services/stats.py` | Queue/label counts and per-point model accuracy aggregation |
+| `services/audit.py` | Structured `labeler_audit` JSON logging helpers |
+| `routes/{models,train,review,system}.py` | Flask blueprints grouped by API domain |
+| `web.py` | Thin Flask composition root: provider contexts, fetch queue, click labeling/history routes |
 | `cli.py` | Argument parsing, provider/mode defaults, server start |
 
 The Svelte UI lives in `../webui` and talks only to `web.py`'s JSON endpoints.

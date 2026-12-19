@@ -13,10 +13,8 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
-import math
 import os
 import statistics
 from pathlib import Path
@@ -38,9 +36,35 @@ from .proposal_detectors import (
     _load_proposal_yolo,
     resolve_proposal_yolo,
 )
-from .store import load_index, provider_dir, resolve_sample_image
+from .store import provider_dir, resolve_sample_image
+from .box_suggestions import (
+    CLICK_SUGGESTION_PADDING,
+    CLICK_SUGGESTION_RADIUS,
+    click_suggestion_outcome,
+    click_suggestion_point_outcomes,
+    evaluate_saved_click_suggestion,
+    normalize_click_suggestion,
+)
 
 BOX_ROLES = ("prompt", "glyph")
+
+__all__ = [
+    "BOX_ROLES",
+    "CLICK_SUGGESTION_PADDING",
+    "CLICK_SUGGESTION_RADIUS",
+    "backfill_boxes",
+    "boxes_from_proposal",
+    "clean_stored_boxes",
+    "click_suggestion_outcome",
+    "click_suggestion_point_outcomes",
+    "evaluate_saved_click_suggestion",
+    "export_boxes",
+    "normalize_boxes",
+    "normalize_click_suggestion",
+    "normalize_prompt_chars",
+    "propose_boxes",
+    "repair_auto_boxes",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -100,202 +124,6 @@ def normalize_boxes(boxes, width: int, height: int) -> list[dict]:
         seen.add(key)
         result.append(record)
     return result
-
-
-CLICK_SUGGESTION_RADIUS = 6.0
-CLICK_SUGGESTION_PADDING = 3.0
-
-
-def _click_point_accepted(
-    point,
-    box,
-    suggested_point,
-    *,
-    padding: float,
-    tolerance: float,
-) -> bool:
-    """单个点是否接受模型建议：优先按与建议点的距离判断，旧数据回退到框判断。"""
-    if not isinstance(point, (list, tuple)) or len(point) < 2:
-        return False
-    try:
-        px, py = float(point[0]), float(point[1])
-    except (TypeError, ValueError):
-        return False
-    if isinstance(suggested_point, (list, tuple)) and len(suggested_point) >= 2:
-        try:
-            sx, sy = float(suggested_point[0]), float(suggested_point[1])
-        except (TypeError, ValueError):
-            return False
-        return math.hypot(px - sx, py - sy) <= tolerance
-    if not isinstance(box, (list, tuple)) or len(box) < 4:
-        return False
-    try:
-        x1, y1, x2, y2 = (float(v) for v in box[:4])
-    except (TypeError, ValueError):
-        return False
-    return (
-        x1 - padding <= px <= x2 + padding
-        and y1 - padding <= py <= y2 + padding
-    )
-
-
-def click_suggestion_outcome(
-    points: list[list[int]],
-    suggestion_boxes: list[list[int]],
-    suggestion_points: list[list[int]] | None = None,
-    *,
-    padding: float = CLICK_SUGGESTION_PADDING,
-    tolerance: float = CLICK_SUGGESTION_RADIUS,
-) -> str:
-    """判断人工最终点击是否接受模型建议。
-
-    三个点都靠近模型建议点（默认 6 px）才算 accepted；缺少建议点的旧数据
-    回退到“落在对应检测框 ±3 px 内”的兼容判断。
-    """
-    if len(points) != 3:
-        return "edited"
-    has_points = isinstance(suggestion_points, list) and len(suggestion_points) >= 3
-    has_boxes = isinstance(suggestion_boxes, list) and len(suggestion_boxes) >= 3
-    if not has_points and not has_boxes:
-        return "edited"
-    outcomes = click_suggestion_point_outcomes(
-        points,
-        suggestion_boxes or [],
-        suggestion_points,
-        padding=padding,
-        tolerance=tolerance,
-    )
-    return "accepted" if all(item == "accepted" for item in outcomes) else "edited"
-
-
-def click_suggestion_point_outcomes(
-    points: list[list[int]],
-    suggestion_boxes: list[list[int]],
-    suggestion_points: list[list[int]] | None = None,
-    *,
-    padding: float = CLICK_SUGGESTION_PADDING,
-    tolerance: float = CLICK_SUGGESTION_RADIUS,
-) -> list[str]:
-    """逐个点击位置判断是否接受模型建议，区分轻度修正和换到另一个字形。"""
-    outcomes: list[str] = []
-    for index in range(3):
-        point = points[index] if index < len(points) else None
-        box = (
-            suggestion_boxes[index]
-            if isinstance(suggestion_boxes, list)
-            and index < len(suggestion_boxes)
-            else None
-        )
-        suggested = (
-            suggestion_points[index]
-            if isinstance(suggestion_points, list)
-            and index < len(suggestion_points)
-            else None
-        )
-        accepted = _click_point_accepted(
-            point,
-            box,
-            suggested,
-            padding=padding,
-            tolerance=tolerance,
-        )
-        outcomes.append("accepted" if accepted else "edited")
-    return outcomes
-
-
-def evaluate_saved_click_suggestion(
-    entry: dict,
-) -> tuple[str | None, list[str] | None]:
-    """根据当前最终点和已保存的模型建议重新计算接受/修改状态。"""
-    stored_outcome = entry.get("suggestion_outcome")
-    stored_points = entry.get("suggestion_point_outcomes")
-    if not any(
-        entry.get(key)
-        for key in (
-            "suggestion_outcome",
-            "suggestion_point_outcomes",
-            "suggestion_points",
-            "suggestion_boxes",
-            "suggestion_model",
-        )
-    ):
-        return None, None
-    points = entry.get("points") or []
-    suggestion_points = entry.get("suggestion_points") or []
-    boxes = entry.get("suggestion_boxes") or []
-    if len(points) == 3 and (
-        len(suggestion_points) >= 3 or len(boxes) >= 3
-    ):
-        return (
-            click_suggestion_outcome(points, boxes, suggestion_points),
-            click_suggestion_point_outcomes(points, boxes, suggestion_points),
-        )
-    outcome = stored_outcome if stored_outcome in ("accepted", "edited") else None
-    outcomes = stored_points if isinstance(stored_points, list) else None
-    return outcome, outcomes
-
-
-def normalize_click_suggestion(payload, points: list[list[int]]) -> dict | None:
-    """校验前端提交的模型建议并计算 accepted / edited 结果。"""
-    if not isinstance(payload, dict):
-        return None
-    raw_boxes = payload.get("boxes")
-    if not isinstance(raw_boxes, list) or len(raw_boxes) != 3:
-        return None
-    boxes: list[list[int]] = []
-    for item in raw_boxes:
-        if not isinstance(item, (list, tuple)) or len(item) < 4:
-            return None
-        try:
-            boxes.append([int(round(float(v))) for v in item[:4]])
-        except (TypeError, ValueError):
-            return None
-    raw_points = payload.get("points") or []
-    suggestion_points = []
-    if isinstance(raw_points, list):
-        for point in raw_points[:3]:
-            if isinstance(point, (list, tuple)) and len(point) >= 2:
-                try:
-                    suggestion_points.append(
-                        [int(round(float(point[0]))), int(round(float(point[1])))]
-                    )
-                except (TypeError, ValueError):
-                    continue
-    confidence = payload.get("confidence")
-    try:
-        confidence_value = round(float(confidence), 3)
-    except (TypeError, ValueError):
-        confidence_value = None
-
-    def clean_scores(key):
-        raw = payload.get(key) or []
-        if not isinstance(raw, list):
-            return []
-        result = []
-        for value in raw[:3]:
-            try:
-                result.append(round(float(value), 3))
-            except (TypeError, ValueError):
-                return []
-        return result
-
-    point_confidences = clean_scores("point_confidences")
-    point_margins = clean_scores("point_assignment_margins") or clean_scores(
-        "point_margins"
-    )
-    point_outcomes = click_suggestion_point_outcomes(
-        points, boxes, suggestion_points
-    )
-    return {
-        "model": str(payload.get("model") or "")[:64],
-        "confidence": confidence_value,
-        "points": suggestion_points,
-        "boxes": boxes,
-        "outcome": click_suggestion_outcome(points, boxes, suggestion_points),
-        "point_confidences": point_confidences,
-        "point_margins": point_margins,
-        "point_outcomes": point_outcomes,
-    }
 
 
 def normalize_prompt_chars(value) -> list[str]:
@@ -851,225 +679,8 @@ def repair_auto_boxes(
     return counts
 
 
-def _crop(image, box: list[int], padding: int):
-    x1 = max(0, box[0] - padding)
-    y1 = max(0, box[1] - padding)
-    x2 = min(image.width, box[2] + 1 + padding)
-    y2 = min(image.height, box[3] + 1 + padding)
-    return image.crop((x1, y1, x2, y2))
+def export_boxes(*args, **kwargs) -> dict:
+    """兼容入口：实际导出逻辑位于 :mod:`clickcaptcha.labeler.box_export`。"""
+    from .box_export import export_boxes as _export_boxes
 
-
-def _yolo_line(box: list[int], width: float, height: float) -> str | None:
-    x1, y1, x2, y2 = box
-    x1, x2 = max(0.0, float(x1)), min(width, float(x2 + 1))
-    y1, y2 = max(0.0, float(y1)), min(height, float(y2 + 1))
-    if x2 <= x1 or y2 <= y1:
-        return None
-    xc = ((x1 + x2) / 2.0) / width
-    yc = ((y1 + y2) / 2.0) / height
-    w = (x2 - x1) / width
-    h = (y2 - y1) / height
-    return f"0 {xc:.6f} {yc:.6f} {w:.6f} {h:.6f}"
-
-
-def export_boxes(
-    samples_root: Path,
-    dest: Path,
-    provider: str = "atrust",
-    *,
-    val_fraction: float = 0.2,
-    padding: int = 2,
-    reviewed_only: bool = False,
-    min_glyphs: int = 0,
-    max_glyphs: int = 0,
-    clean_background: bool = False,
-) -> dict:
-    """导出 YOLO 场景框 + 提示/目标裁剪图 + pairs.jsonl。
-
-    设置 ``reviewed_only=True`` 时，只导出其存储的所有框都已标记为已审核的样本，
-    用于干净数据消融实验和最终训练。
-    """
-    from PIL import Image
-
-    bg_model = None
-    if clean_background:
-        from .. import backgrounds
-
-        bg_model = backgrounds.load_default_background_model()
-        if bg_model is None:
-            raise RuntimeError(
-                "no background model; run python -m clickcaptcha.backgrounds build"
-            )
-    entries = [
-        entry
-        for entry in load_index(samples_root, provider)
-        if (entry.get("kind") or "click") == "click"
-        and entry.get("_file")
-        and entry.get("points")
-    ]
-    dest.mkdir(parents=True, exist_ok=True)
-    for sub in (
-        "images/train",
-        "images/val",
-        "labels/train",
-        "labels/val",
-        "crops/prompt",
-        "crops/target",
-    ):
-        (dest / sub).mkdir(parents=True, exist_ok=True)
-    (dest / "data.yaml").write_text(
-        "path: .\ntrain: images/train\nval: images/val\nnames:\n  0: glyph\n",
-        encoding="utf-8",
-    )
-    pairs_lines: list[str] = []
-    boxes_lines: list[str] = []
-    summary = {
-        "images": 0,
-        "train": 0,
-        "val": 0,
-        "glyph_boxes": 0,
-        "prompt_boxes": 0,
-        "pairs": 0,
-        "skipped": 0,
-        "reviewed_only": reviewed_only,
-        "min_glyphs": min_glyphs,
-        "max_glyphs": max_glyphs,
-        "clean_background": clean_background,
-    }
-    for entry in entries:
-        sha = str(entry.get("image_sha256") or "")
-        image_path = Path(entry["_file"])
-        try:
-            image = Image.open(image_path).convert("RGB")
-        except Exception:  # noqa: BLE001
-            summary["skipped"] += 1
-            continue
-        width, height = image.size
-        boxes = entry.get("boxes") or []
-        photo_start = int(entry.get("photo_start") or 0)
-        if reviewed_only and (
-            not boxes or any(not box.get("reviewed") for box in boxes)
-        ):
-            summary["skipped"] += 1
-            continue
-        if not boxes:
-            try:
-                proposal = propose_boxes(image_path, entry.get("points"))
-                boxes = boxes_from_proposal(proposal)
-                if not photo_start:
-                    photo_start = int(proposal.get("photo_start") or 0)
-            except Exception:  # noqa: BLE001
-                summary["skipped"] += 1
-                continue
-        boxes = dedupe_glyph_boxes(
-            normalize_boxes(boxes, width, height), points=entry.get("points") or []
-        )
-        if not boxes:
-            summary["skipped"] += 1
-            continue
-        glyph_count = sum(1 for box in boxes if box["role"] == "glyph")
-        if (min_glyphs and glyph_count < min_glyphs) or (
-            max_glyphs and glyph_count > max_glyphs
-        ):
-            summary["skipped"] += 1
-            continue
-        if not photo_start:
-            prompt_y = [b["box"][1] for b in boxes if b["role"] == "prompt"]
-            photo_start = min(prompt_y) if prompt_y else height
-        scene_height = max(1, min(height, photo_start))
-        if bg_model is not None:
-            import cv2
-            import numpy as np
-
-            from .. import backgrounds
-
-            full_bgr = cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2BGR)
-            cleaned_bgr, _ = backgrounds.clean_image(full_bgr, bg_model)
-            cleaned_rgb = cv2.cvtColor(cleaned_bgr, cv2.COLOR_BGR2RGB)
-            scene = Image.fromarray(cleaned_rgb[:scene_height])
-        else:
-            scene = image.crop((0, 0, width, scene_height))
-        val = (
-            int(hashlib.sha1(sha.encode()).hexdigest()[:8], 16) / 0xFFFFFFFF
-            < val_fraction
-        )
-        split = "val" if val else "train"
-        summary[split] += 1
-        summary["images"] += 1
-        image_name = f"{sha[:12] or image_path.stem}.jpg"
-        scene.save(dest / "images" / split / image_name, quality=92)
-        yolo_lines: list[str] = []
-        for box in boxes:
-            if box["role"] != "glyph":
-                continue
-            if box["box"][1] >= scene_height:
-                continue
-            clamped = [
-                box["box"][0],
-                box["box"][1],
-                box["box"][2],
-                min(box["box"][3], scene_height - 1),
-            ]
-            line = _yolo_line(clamped, width, scene_height)
-            if line:
-                yolo_lines.append(line)
-                summary["glyph_boxes"] += 1
-        if yolo_lines:
-            (
-                dest / "labels" / split / (image_name.rsplit(".", 1)[0] + ".txt")
-            ).write_text("\n".join(yolo_lines) + "\n", encoding="utf-8")
-
-        prompt_chars = normalize_prompt_chars(entry.get("prompt_chars") or [])
-        prompts = {
-            int(b["order"]): b
-            for b in boxes
-            if b["role"] == "prompt" and b.get("order")
-        }
-        targets = {
-            int(b["target_order"]): b
-            for b in boxes
-            if b["role"] == "glyph" and b.get("target_order")
-        }
-        for order, prompt in sorted(prompts.items()):
-            summary["prompt_boxes"] += 1
-            prompt_rel = f"crops/prompt/{sha[:12] or image_path.stem}_{order}.png"
-            _crop(image, prompt["box"], padding).save(dest / prompt_rel)
-            target = targets.get(order)
-            if not target:
-                continue
-            target_rel = f"crops/target/{sha[:12] or image_path.stem}_{order}.png"
-            _crop(image, target["box"], padding).save(dest / target_rel)
-            record = {
-                "sha": sha,
-                "order": order,
-                "source": prompt_rel,
-                "target": target_rel,
-                "angle": target.get("angle"),
-            }
-            if order - 1 < len(prompt_chars):
-                record["char"] = prompt_chars[order - 1]
-            pairs_lines.append(json.dumps(record, ensure_ascii=False))
-            summary["pairs"] += 1
-        boxes_lines.append(
-            json.dumps(
-                {
-                    "sha": sha,
-                    "width": width,
-                    "height": height,
-                    "photo_start": photo_start,
-                    "prompt_chars": prompt_chars,
-                    "boxes": boxes,
-                },
-                ensure_ascii=False,
-            )
-        )
-    (dest / "pairs.jsonl").write_text(
-        "\n".join(pairs_lines) + ("\n" if pairs_lines else ""), encoding="utf-8"
-    )
-    (dest / "boxes.jsonl").write_text(
-        "\n".join(boxes_lines) + ("\n" if boxes_lines else ""), encoding="utf-8"
-    )
-    (dest / "dataset.json").write_text(
-        json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
-    return summary
+    return _export_boxes(*args, **kwargs)

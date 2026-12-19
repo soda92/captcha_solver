@@ -13,6 +13,12 @@
   import { api } from "../lib/api.ts";
   import { t as i18nT } from "../lib/i18n.ts";
   import { normalizeBox, serializeBoxes } from "../lib/models.ts";
+  import {
+    fallbackImageSize,
+    imageNaturalSize,
+    naturalPointFromEvent,
+  } from "../lib/overlay.ts";
+  import { storedBgFilter, storeBgFilter } from "../lib/preferences.ts";
   import { pushToast } from "../lib/toasts.ts";
 
   export let entries = [];
@@ -77,7 +83,7 @@
   $: natural =
     loadedNatural.w && loadedNatural.h
       ? loadedNatural
-      : { w: (entry && entry.width) || 272, h: (entry && entry.height) || 192 };
+      : fallbackImageSize(entry);
   $: pointCount = points.length;
   $: entrySha = entry ? entry.image_sha256 || "" : "";
   $: if (entrySha !== loadedSha) {
@@ -97,19 +103,9 @@
     if (bgFilter && kind === "click" && entrySha) void loadBgFiltered(entrySha);
   }
 
-  function storedBgFilter() {
-    try {
-      return localStorage.getItem("captcha.bgfilter.v2") !== "0";
-    } catch (_) {
-      return true;
-    }
-  }
-
   function onImageLoad(event) {
-    const image = event.currentTarget;
-    if (image?.naturalWidth && image?.naturalHeight) {
-      loadedNatural = { w: image.naturalWidth, h: image.naturalHeight };
-    }
+    const size = imageNaturalSize(event.currentTarget);
+    if (size) loadedNatural = size;
   }
 
   async function loadBgFiltered(sha) {
@@ -132,11 +128,7 @@
 
   function toggleBgFilter(event) {
     bgFilter = event.target.checked;
-    try {
-      localStorage.setItem("captcha.bgfilter.v2", bgFilter ? "1" : "0");
-    } catch (_) {
-      /* 存储不可用 */
-    }
+    storeBgFilter(bgFilter);
     if (!bgFilter) {
       bgFilterSeq += 1;
       bgFiltered = "";
@@ -388,17 +380,7 @@
   }
 
   function naturalPoint(event) {
-    if (!imgEl || !natural.w || !natural.h) return null;
-    const rect = imgEl.getBoundingClientRect();
-    if (!rect.width || !rect.height) return null;
-    const localX = event.clientX - rect.left;
-    const localY = event.clientY - rect.top;
-    return {
-      x: Math.max(0, Math.min(natural.w - 1,
-        Math.round((localX * natural.w) / rect.width))),
-      y: Math.max(0, Math.min(natural.h - 1,
-        Math.round((localY * natural.h) / rect.height))),
-    };
+    return naturalPointFromEvent(event, imgEl, natural);
   }
 
   function updateBox(id, nextBox) {

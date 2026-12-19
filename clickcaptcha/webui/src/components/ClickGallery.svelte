@@ -3,6 +3,7 @@
   import { api } from "../lib/api.ts";
   import { t as i18nT } from "../lib/i18n.ts";
   import { summarizeClickGallery } from "../lib/models.ts";
+  import { storedBgFilter, storeBgFilter } from "../lib/preferences.ts";
   import type { LabeledEntry, LabeledListResponse } from "../lib/types.ts";
   import type { MessageKey } from "../lib/locales/en.ts";
 
@@ -111,22 +112,10 @@
     }
   }
 
-  function storedBgFilter(): boolean {
-    try {
-      return localStorage.getItem("captcha.bgfilter.v2") !== "0";
-    } catch (_) {
-      return true;
-    }
-  }
-
   function toggleBgFilter(event: Event): void {
     const target = event.target as HTMLInputElement | null;
     bgFilter = Boolean(target?.checked);
-    try {
-      localStorage.setItem("captcha.bgfilter.v2", bgFilter ? "1" : "0");
-    } catch (_) {
-      /* 存储不可用 */
-    }
+    storeBgFilter(bgFilter);
   }
 
   function boxStats(entry: LabeledEntry) {

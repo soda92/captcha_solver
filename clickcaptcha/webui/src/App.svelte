@@ -18,6 +18,13 @@ import TrainTab from "./components/TrainTab.svelte";
     nudgePoint,
     removePointAt,
   } from "./lib/pointEditing.ts";
+  import { readStorage, STORAGE_KEYS, writeStorage } from "./lib/preferences.ts";
+  import {
+    filterReviewEntries,
+    hasUnreviewedWork,
+    isReviewFilter,
+    reviewFilterCounts as computeReviewFilterCounts,
+  } from "./lib/reviewFilters.ts";
 
   const TABS = ["label", "review", "gallery", "models", "train", "eval"];
 
@@ -137,24 +144,9 @@ import TrainTab from "./components/TrainTab.svelte";
   let message = "";
   let cooldownTimer = null;
 
-  const REVIEW_FILTERS = [
-    "all",
-    "verified",
-    "unverified",
-    "missing-boxes",
-    "auto-boxes",
-    "reviewed-boxes",
-    "unreviewed-boxes",
-  ];
-
   function storedReviewFilter() {
-    try {
-      const value = localStorage.getItem("captcha.review.filter");
-      if (value && REVIEW_FILTERS.includes(value)) return value;
-    } catch (_) {
-      /* 存储不可用 */
-    }
-    return "all";
+    const value = readStorage(STORAGE_KEYS.reviewFilter);
+    return isReviewFilter(value) ? value : "all";
   }
 
   let reviewEntries = [];
@@ -213,11 +205,7 @@ import TrainTab from "./components/TrainTab.svelte";
         !["all", "missing-boxes", "unreviewed-boxes"].includes(reviewFilter)
       ) {
         reviewFilter = "all";
-        try {
-          localStorage.setItem("captcha.review.filter", "all");
-        } catch (_) {
-          /* 存储不可用 */
-        }
+        writeStorage(STORAGE_KEYS.reviewFilter, "all");
       }
     } catch (_) {
       /* 服务器正在重启 */
@@ -259,11 +247,7 @@ import TrainTab from "./components/TrainTab.svelte";
       /* 存储不可用 */
     }
     reviewFilter = "all";
-    try {
-      localStorage.setItem("captcha.review.filter", "all");
-    } catch (_) {
-      /* 存储不可用 */
-    }
+    writeStorage(STORAGE_KEYS.reviewFilter, "all");
     reviewMessage = "";
     await loadReview();
     const list = filteredReview();
@@ -445,35 +429,11 @@ import TrainTab from "./components/TrainTab.svelte";
   }
 
   function filteredReview(entries = reviewEntries, filter = reviewFilter) {
-    return entries.filter((entry) => {
-      if (filter === "all") return true;
-      if (filter === "verified") return Boolean(entry.verified);
-      if (filter === "unverified") return !entry.verified;
-      const boxes = entry.boxes || [];
-      const points = entry.points || [];
-      const prompts = boxes.filter((box) => box.role === "prompt").length;
-      const targets = boxes.filter((box) => box.target_order != null).length;
-      if (filter === "missing-boxes") {
-        return (
-          !boxes.length ||
-          (entry.kind || "click") === "click" &&
-            (prompts < points.length || targets < points.length)
-        );
-      }
-      if (filter === "auto-boxes") return entry.boxes_source === "auto";
-      if (filter === "reviewed-boxes") return entry.boxes_source === "review";
-      if (filter === "unreviewed-boxes") {
-        return boxes.some((box) => !box.reviewed);
-      }
-      return true;
-    });
+    return filterReviewEntries(entries, filter);
   }
 
   $: visibleReview = filteredReview(reviewEntries, reviewFilter);
-  $: reviewFilterCounts = REVIEW_FILTERS.reduce((counts, value) => {
-    counts[value] = filteredReview(reviewEntries, value).length;
-    return counts;
-  }, {});
+  $: reviewFilterCounts = computeReviewFilterCounts(reviewEntries);
   $: currentReviewSha =
     tab === "review" && visibleReview[reviewIndex]
       ? visibleReview[reviewIndex].image_sha256 || ""
@@ -545,11 +505,7 @@ import TrainTab from "./components/TrainTab.svelte";
 
   function setReviewFilter(value) {
     reviewFilter = value;
-    try {
-      localStorage.setItem("captcha.review.filter", value);
-    } catch (_) {
-      /* 存储不可用 */
-    }
+    writeStorage(STORAGE_KEYS.reviewFilter, value);
     reviewIndex = 0;
     prediction = null;
     predictionLoading = false;
@@ -560,23 +516,9 @@ import TrainTab from "./components/TrainTab.svelte";
   function nextUnreviewed() {
     const list = filteredReview();
     if (!list.length) return;
-    const hasUnreviewed = (entry) => {
-      const boxes = entry.boxes || [];
-      const points = entry.points || [];
-      const prompts = boxes.filter((box) => box.role === "prompt").length;
-      const targets = boxes.filter(
-        (box) => box.target_order != null,
-      ).length;
-      if ((entry.kind || "click") === "click") {
-        if (!boxes.length || prompts < points.length || targets < points.length) {
-          return true;
-        }
-      }
-      return boxes.some((box) => !box.reviewed);
-    };
     for (let step = 1; step <= list.length; step += 1) {
       const idx = (reviewIndex + step) % list.length;
-      if (hasUnreviewed(list[idx])) {
+      if (hasUnreviewedWork(list[idx])) {
         reviewIndex = idx;
         reviewMessage = "";
         showReview();

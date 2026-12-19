@@ -13,7 +13,7 @@ import argparse
 import json
 from pathlib import Path
 
-from .boxes import export_boxes
+from .box_export import export_boxes
 from .config import default_samples
 
 

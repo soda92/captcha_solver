@@ -16,11 +16,10 @@ from flask import Flask, Response, jsonify, request, send_from_directory
 from PIL import Image
 
 from .. import backgrounds
+from .box_suggestions import normalize_click_suggestion
 from .boxes import (
     boxes_from_proposal,
-    evaluate_saved_click_suggestion,
     normalize_boxes,
-    normalize_click_suggestion,
     normalize_prompt_chars,
     propose_boxes,
 )
@@ -30,13 +29,10 @@ from .config import (
     gateway_index,
     image_suffix,
     inbox_images,
-    load_fetch_state,
     load_paused,
-    save_paused,
 )
 from .evaluation import (
     calibrate,
-    load_calibration,
     predict_sample,
     predict_text_batch,
     predict_text_sample,
@@ -49,23 +45,21 @@ from .fetch import (
     record_age_seconds,
     verify_record_expired,
 )
-from .store import (
-    load_index,
-    rewrite_index,
-    sanitize_code,
-    save_sample,
-    update_boxes,
-    update_label,
-)
-
-
 from .proposal_detectors import (
     list_proposal_yolo_models,
     load_proposal_yolo_model,
     resolve_proposal_yolo,
 )
 from .routes.models import register_model_routes
+from .routes.review import register_review_routes
+from .routes.system import register_system_routes
 from .routes.train import register_train_routes
+from .services.audit import audit_event, point_distances
+from .services.stats import stats
+from .store import (
+    load_index,
+    save_sample,
+)
 
 @dataclass
 class LabelerContext:
@@ -78,77 +72,6 @@ class LabelerContext:
     fetcher: Fetcher | None = None
     prefetch: int = 4
     paused: bool = False
-
-
-def stats(
-    samples_root: Path, provider: str, inbox: Path, fetcher, prefetch: int
-) -> dict:
-    entries = load_index(samples_root, provider)
-    default_kind = "text" if provider == "vone" else "click"
-
-    def kind_of(entry: dict) -> str:
-        return entry.get("kind") or default_kind
-
-    click = sum(1 for e in entries if kind_of(e) == "click")
-    text = sum(1 for e in entries if kind_of(e) == "text")
-    accepted = 0
-    edited = 0
-    point_accepted = [0, 0, 0]
-    point_total = [0, 0, 0]
-    for entry in entries:
-        if kind_of(entry) != "click":
-            continue
-        outcome, outcomes = evaluate_saved_click_suggestion(entry)
-        if outcome == "accepted":
-            accepted += 1
-        elif outcome == "edited":
-            edited += 1
-        if not (
-            isinstance(outcomes, list)
-            and len(outcomes) >= 3
-            and all(item in ("accepted", "edited") for item in outcomes[:3])
-        ):
-            continue
-        for index in range(3):
-            point_total[index] += 1
-            if outcomes[index] == "accepted":
-                point_accepted[index] += 1
-    assisted = accepted + edited
-    state = load_fetch_state(inbox)
-    calibration = load_calibration()
-    return {
-        "queue": len(inbox_images(inbox)),
-        "labeled_click": click,
-        "labeled_text": text,
-        "model_accuracy": {
-            "accepted": accepted,
-            "edited": edited,
-            "assisted": assisted,
-            "manual": max(0, click - assisted),
-            "rate": round(accepted / assisted, 4) if assisted else None,
-            "points": [
-                {
-                    "order": index + 1,
-                    "accepted": point_accepted[index],
-                    "total": point_total[index],
-                    "rate": (
-                        round(point_accepted[index] / point_total[index], 4)
-                        if point_total[index]
-                        else None
-                    ),
-                }
-                for index in range(3)
-            ],
-        },
-        "fetch": {
-            "date": state.get("date", ""),
-            "count": int(state.get("count", 0)),
-            "max": fetcher.max_per_day if fetcher else 0,
-        },
-        "interval": fetcher.interval if fetcher else 0,
-        "prefetch": prefetch,
-        "calibration": calibration,
-    }
 
 
 def create_app(
@@ -226,33 +149,8 @@ def create_site(contexts: list[LabelerContext], webui: Path):
         return response
 
     def audit(event: str, **fields) -> None:
-        """写入可检索的结构化标注事件日志，包含模型建议与人工最终结果的差异。"""
-        payload = {"event": event, **fields}
-        app.logger.info(
-            "labeler_audit %s",
-            json.dumps(payload, ensure_ascii=False, sort_keys=True),
-        )
-
-    def point_distances(
-        points: list, suggestion_points: list
-    ) -> list[float | None]:
-        distances: list[float | None] = []
-        for index in range(3):
-            try:
-                point = points[index]
-                suggested = suggestion_points[index]
-                distances.append(
-                    round(
-                        math.hypot(
-                            float(point[0]) - float(suggested[0]),
-                            float(point[1]) - float(suggested[1]),
-                        ),
-                        1,
-                    )
-                )
-            except (IndexError, TypeError, ValueError):
-                distances.append(None)
-        return distances
+        """写入结构化标注审计日志。"""
+        audit_event(app.logger, event, **fields)
 
     register_train_routes(app, fail)
     register_model_routes(app, fail)
@@ -279,6 +177,23 @@ def create_site(contexts: list[LabelerContext], webui: Path):
         if context.fetcher is None:
             return 0
         return max(0, math.ceil(context.fetcher.retry_after()))
+
+    register_system_routes(
+        app,
+        fail,
+        current_context=current_context,
+        contexts=contexts,
+        describe=describe,
+        cooldown=cooldown,
+        stats_fn=stats,
+    )
+    register_review_routes(
+        app,
+        fail,
+        current_context=current_context,
+        logger=app.logger,
+        clear_predictions=predictions.clear,
+    )
 
     def verification_state(context: LabelerContext, path: Path):
         fetcher = context.fetcher
@@ -564,62 +479,6 @@ def create_site(contexts: list[LabelerContext], webui: Path):
             }
         )
 
-    def review_action(kind: str, payload: dict):
-        context = current_context(payload)
-        sha = str(payload.get("sha", ""))
-        entries = load_index(context.sample_root, context.provider)
-        entry = next((e for e in entries if str(e.get("image_sha256")) == sha), None)
-        if not entry or not entry.get("_file"):
-            return fail(404, "sample not found", "sample_not_found")
-        source = Path(entry["_file"])
-        try:
-            if kind == "delete":
-                source.unlink()
-            else:
-                data = source.read_bytes()
-                suffix = image_suffix(data) or source.suffix.lstrip(".") or "png"
-                target = context.inbox / f"relabel-{sha[:12]}.{suffix}"
-                shutil.move(str(source), str(target))
-            rewrite_index(context.sample_root, context.provider, sha)
-        except OSError as exc:
-            return fail(500, str(exc))
-        return jsonify({"ok": True, "remaining": len(inbox_images(context.inbox))})
-
-    @app.get("/api/state")
-    def api_state():
-        context = current_context()
-        data = describe(context)
-        data["cooldown"] = cooldown(context)
-        data["providers"] = [describe(item) for item in contexts]
-        return jsonify(data)
-
-    @app.get("/api/stats")
-    def api_stats():
-        context = current_context()
-        payload = stats(
-            context.sample_root,
-            context.provider,
-            context.inbox,
-            context.fetcher,
-            context.prefetch,
-        )
-        payload["paused"] = context.paused
-        payload["cooldown"] = cooldown(context)
-        payload["provider"] = context.provider
-        return jsonify(payload)
-
-    @app.post("/api/fetch")
-    def api_fetch():
-        payload = request.get_json(silent=True) or {}
-        context = current_context(payload)
-        paused = bool(payload.get("paused"))
-        try:
-            save_paused(context.inbox, paused)
-        except OSError as exc:
-            return fail(500, str(exc), "storage_error")
-        context.paused = paused
-        return jsonify({"paused": context.paused, "provider": context.provider})
-
     def prediction_cache_path(context: LabelerContext) -> Path:
         return context.inbox / ".text-prediction-cache.json"
 
@@ -903,56 +762,6 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                 "stats": stats,
             }
         )
-
-    @app.get("/api/calibration")
-    def api_calibration():
-        return jsonify({"calibration": load_calibration()})
-
-    @app.get("/api/labeled/list")
-    def api_labeled_list():
-        context = current_context()
-        default_kind = "text" if context.provider == "vone" else "click"
-        entries = []
-        for entry in load_index(context.sample_root, context.provider):
-            item = {
-                **{k: v for k, v in entry.items() if not k.startswith("_")},
-                "kind": entry.get("kind") or default_kind,
-            }
-            outcome, outcomes = evaluate_saved_click_suggestion(entry)
-            if outcome is not None:
-                item["suggestion_outcome"] = outcome
-            if outcomes is not None:
-                item["suggestion_point_outcomes"] = outcomes
-            entries.append(item)
-        return jsonify({"entries": entries})
-
-    @app.get("/api/labeled/image")
-    def api_labeled_image():
-        context = current_context()
-        sha = request.args.get("sha", "")
-        entries = load_index(context.sample_root, context.provider)
-        entry = next((e for e in entries if str(e.get("image_sha256")) == sha), None)
-        if not entry or not entry.get("_file"):
-            return fail(404, "sample not found", "sample_not_found")
-        if request.args.get("clean") in ("1", "true", "yes"):
-            model = backgrounds.load_default_background_model()
-            if model is not None:
-                try:
-                    import cv2
-
-                    image = cv2.imread(str(entry["_file"]), cv2.IMREAD_COLOR)
-                    rgba, template = backgrounds.transparent_image(image, model)
-                    if rgba is not None and template is not None:
-                        ok, encoded = cv2.imencode(".png", rgba)
-                        if ok:
-                            return Response(
-                                encoded.tobytes(), mimetype="image/png"
-                            )
-                except Exception:  # noqa: BLE001 - 清理失败时回退原图
-                    pass
-        data = Path(entry["_file"]).read_bytes()
-        content_type = "image/jpeg" if image_suffix(data) == "jpg" else "image/png"
-        return Response(data, mimetype=content_type)
 
     @app.get("/api/inbox/image")
     def api_inbox_image():
@@ -1241,172 +1050,6 @@ def create_site(contexts: list[LabelerContext], webui: Path):
     @app.post("/api/skip")
     def api_skip():
         return label_action("skip", request.get_json(silent=True) or {})
-
-    @app.post("/api/labeled/delete")
-    def api_delete():
-        payload = request.get_json(silent=True) or {}
-        predictions.clear()
-        return review_action("delete", payload)
-
-    @app.post("/api/labeled/relabel")
-    def api_relabel():
-        payload = request.get_json(silent=True) or {}
-        predictions.clear()
-        return review_action("relabel", payload)
-
-    @app.post("/api/labeled/detect-boxes")
-    def api_labeled_detect_boxes():
-        payload = request.get_json(silent=True) or {}
-        context = current_context(payload)
-        if context.mode != "click":
-            return fail(400, "box detection is only available in click mode", "box_mode_only")
-        sha = str(payload.get("sha", "")).strip()
-        if not sha:
-            return fail(400, "sha is required", "invalid_input")
-        entry = next(
-            (
-                item
-                for item in load_index(context.sample_root, context.provider)
-                if str(item.get("image_sha256")) == sha
-            ),
-            None,
-        )
-        if not entry or not entry.get("_file"):
-            return fail(404, "sample not found", "sample_not_found")
-        image_path = Path(entry["_file"])
-        detector_model = payload.get("model")
-        if detector_model is not None:
-            detector_model = str(detector_model).strip() or None
-        if detector_model and resolve_proposal_yolo(detector_model) is None:
-            return fail(400, "unknown detector model", "invalid_model")
-        points = payload.get("points")
-        if not isinstance(points, list) or not points:
-            points = entry.get("points") or []
-        try:
-            result = propose_boxes(
-                image_path,
-                points,
-                detector_model=detector_model,
-            )
-            audit(
-                "click_boxes_detected",
-                provider=context.provider,
-                sha=sha,
-                model=result.get("detector_model") or detector_model,
-                points=points,
-                prompt=len(result.get("prompt_boxes") or []),
-                target=len(result.get("target_boxes") or []),
-                glyph=len(result.get("glyph_boxes") or []),
-            )
-            return jsonify(result)
-        except Exception as exc:  # noqa: BLE001 - cv2/模型边界
-            return fail(503, str(exc))
-
-    @app.post("/api/labeled/boxes")
-    def api_labeled_boxes():
-        payload = request.get_json(silent=True) or {}
-        context = current_context(payload)
-        if context.mode != "click":
-            return fail(400, "box editing is only available in click mode", "box_mode_only")
-        sha = str(payload.get("sha", ""))
-        if not sha:
-            return fail(400, "sha is required", "invalid_input")
-        entries = load_index(context.sample_root, context.provider)
-        entry = next((e for e in entries if str(e.get("image_sha256")) == sha), None)
-        if not entry or not entry.get("_file"):
-            return fail(404, "sample not found", "sample_not_found")
-        image_path = Path(entry["_file"])
-        try:
-            with Image.open(image_path) as image:
-                width, height = image.size
-        except Exception as exc:  # noqa: BLE001 - 损坏/缺失的图像
-            return fail(404, f"cannot read sample image: {exc}")
-        boxes = dedupe_glyph_boxes(
-            normalize_boxes(payload.get("boxes") or [], width, height)
-        )
-        if not boxes:
-            return fail(400, "expected at least one box", "invalid_boxes")
-        raw_points = payload.get("points")
-        points: list[list[int]] | None = None
-        if raw_points is not None:
-            if not isinstance(raw_points, list) or not 1 <= len(raw_points) <= 10:
-                return fail(400, "expected 1..10 points", "invalid_points")
-            points = []
-            for item in raw_points:
-                if not isinstance(item, (list, tuple)) or len(item) < 2:
-                    return fail(400, "invalid point", "invalid_points")
-                try:
-                    x = round(float(item[0]))
-                    y = round(float(item[1]))
-                except (TypeError, ValueError):
-                    return fail(400, "invalid point", "invalid_points")
-                if not (0 <= x < width and 0 <= y < height):
-                    return fail(400, "point outside image", "invalid_points")
-                points.append([x, y])
-        prompt_chars = normalize_prompt_chars(payload.get("prompt_chars") or [])
-        try:
-            photo_start = int(payload.get("photo_start") or 0)
-        except (TypeError, ValueError):
-            photo_start = int(entry.get("photo_start") or 0)
-        if photo_start <= 0:
-            photo_start = int(entry.get("photo_start") or 0)
-        previous_points = entry.get("points") or []
-        previous_outcome, _previous_outcomes = evaluate_saved_click_suggestion(entry)
-        try:
-            updated = update_boxes(
-                context.sample_root,
-                context.provider,
-                sha,
-                boxes=boxes,
-                prompt_chars=prompt_chars,
-                photo_start=photo_start,
-                points=points,
-            )
-        except OSError as exc:
-            return fail(500, str(exc))
-        if updated is None:
-            return fail(404, "sample not found in index", "sample_not_found")
-        current_points = points if points is not None else previous_points
-        suggestion_points = entry.get("suggestion_points") or []
-        audit(
-            "click_boxes_saved",
-            provider=context.provider,
-            sha=sha,
-            model=entry.get("suggestion_model"),
-            previous_points=previous_points,
-            points=current_points,
-            moved_px=point_distances(current_points, previous_points),
-            suggestion_points=suggestion_points,
-            suggestion_moved_px=point_distances(current_points, suggestion_points),
-            previous_outcome=previous_outcome,
-            outcome=updated.get("suggestion_outcome"),
-            point_outcomes=updated.get("suggestion_point_outcomes"),
-            boxes=len(boxes),
-        )
-        return jsonify({"ok": True, "entry": updated})
-
-    @app.post("/api/labeled/correct")
-    def api_correct():
-        payload = request.get_json(silent=True) or {}
-        context = current_context(payload)
-        sha = str(payload.get("sha", ""))
-        label = sanitize_code(str(payload.get("label", "")))
-        if not sha or not label:
-            return fail(400, "sha and label are required", "invalid_input")
-        entries = load_index(context.sample_root, context.provider)
-        entry = next((e for e in entries if str(e.get("image_sha256")) == sha), None)
-        if not entry:
-            return fail(404, "sample not found", "sample_not_found")
-        if entry.get("verified"):
-            return fail(409, "verified samples keep their label", "verified_locked")
-        try:
-            updated = update_label(context.sample_root, context.provider, sha, label)
-        except OSError as exc:
-            return fail(500, str(exc))
-        if updated is None:
-            return fail(404, "sample not found in index", "sample_not_found")
-        predictions.clear()
-        return jsonify({"ok": True, "label": label})
 
     def click_model_tag() -> tuple:
         from ..backgrounds import default_background_model_path
