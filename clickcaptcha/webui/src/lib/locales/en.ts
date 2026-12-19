@@ -356,6 +356,7 @@ export const en = {
   "errors.box_mode_only": "This action is only available in click mode.",
   "errors.solver_unavailable": "Solver extras are not installed (uv sync --extra click).",
   "errors.training_bad_params": "Invalid training parameters.",
+  "errors.storage_error": "Could not save the fetching state: {message}",
 } as const;
 
 export type MessageKey = keyof typeof en;

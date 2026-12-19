@@ -358,4 +358,5 @@ export const zhCN: Record<MessageKey, string> = {
   "errors.box_mode_only": "此操作仅在点击模式下可用。",
   "errors.solver_unavailable": "未安装求解器可选依赖（uv sync --extra click）。",
   "errors.training_bad_params": "训练参数无效。",
+  "errors.storage_error": "无法保存获取状态：{message}",
 };

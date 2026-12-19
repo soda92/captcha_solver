@@ -32,6 +32,24 @@ def calibration_path() -> Path:
     return Path(__file__).resolve().parent.parent / CALIBRATION_NAME
 
 
+def load_paused(inbox: Path) -> bool:
+    """读取每个收件箱持久化的“停止获取”状态。"""
+    try:
+        payload = json.loads((inbox / "paused.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    return bool(payload.get("paused"))
+
+
+def save_paused(inbox: Path, paused: bool) -> None:
+    inbox.mkdir(parents=True, exist_ok=True)
+    path = inbox / "paused.json"
+    tmp = path.with_name(".paused.tmp")
+    tmp.write_text(json.dumps({"paused": bool(paused)}), encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    tmp.replace(path)
+
+
 def inbox_images(inbox: Path) -> list[Path]:
     if not inbox.is_dir():
         return []

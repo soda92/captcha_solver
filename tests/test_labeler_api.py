@@ -700,3 +700,44 @@ class LegacyKindAPITest(unittest.TestCase):
             entries = app.test_client().get("/api/labeled/list").get_json()["entries"]
             self.assertEqual(len(entries), 1)
             self.assertEqual(entries[0]["kind"], "text")
+
+
+class PausedStatePersistenceTest(unittest.TestCase):
+    def test_fetch_paused_flag_survives_recreate_app(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            inbox = root / "inbox"
+            samples = root / "samples"
+            webui = root / "webui"
+            inbox.mkdir()
+            webui.mkdir()
+            (webui / "index.html").write_text("<html>ok</html>", encoding="utf-8")
+
+            def make_app():
+                return create_app(
+                    inbox=inbox,
+                    sample_root=samples,
+                    provider="vone",
+                    mode="text",
+                    webui=webui,
+                    fetcher=None,
+                    prefetch=4,
+                )
+
+            client = make_app().test_client()
+            response = client.post("/api/fetch", json={"paused": True})
+            self.assertEqual(response.status_code, 200)
+            self.assertTrue(response.get_json()["paused"])
+            self.assertTrue((inbox / "paused.json").is_file())
+
+            restarted = make_app().test_client()
+            state = restarted.get("/api/state").get_json()
+            self.assertTrue(state["paused"])
+            stats = restarted.get("/api/stats").get_json()
+            self.assertTrue(stats["paused"])
+
+            response = restarted.post("/api/fetch", json={"paused": False})
+            self.assertFalse(response.get_json()["paused"])
+            self.assertFalse(
+                make_app().test_client().get("/api/state").get_json()["paused"]
+            )

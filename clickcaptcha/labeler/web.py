@@ -24,6 +24,8 @@ from .config import (
     image_suffix,
     inbox_images,
     load_fetch_state,
+    load_paused,
+    save_paused,
 )
 from .evaluation import (
     calibrate,
@@ -126,6 +128,8 @@ def create_site(contexts: list[LabelerContext], webui: Path):
     for context in contexts:
         if context.provider in by_name:
             raise ValueError(f"duplicate provider {context.provider}")
+        # 恢复上次关闭/重启前持久化的“停止获取”状态。
+        context.paused = context.paused or load_paused(context.inbox)
         by_name[context.provider] = context
     default_context = contexts[0]
 
@@ -471,7 +475,12 @@ def create_site(contexts: list[LabelerContext], webui: Path):
     def api_fetch():
         payload = request.get_json(silent=True) or {}
         context = current_context(payload)
-        context.paused = bool(payload.get("paused"))
+        paused = bool(payload.get("paused"))
+        try:
+            save_paused(context.inbox, paused)
+        except OSError as exc:
+            return fail(500, str(exc), "storage_error")
+        context.paused = paused
         return jsonify({"paused": context.paused, "provider": context.provider})
 
     @app.get("/api/history")
