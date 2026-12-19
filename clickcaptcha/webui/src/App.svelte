@@ -208,6 +208,17 @@ import TrainTab from "./components/TrainTab.svelte";
       providers = state.providers || providers;
       mode = state.mode;
       verifyEnabled = Boolean(state.verify);
+      if (
+        mode === "click" &&
+        !["all", "missing-boxes", "unreviewed-boxes"].includes(reviewFilter)
+      ) {
+        reviewFilter = "all";
+        try {
+          localStorage.setItem("captcha.review.filter", "all");
+        } catch (_) {
+          /* 存储不可用 */
+        }
+      }
     } catch (_) {
       /* 服务器正在重启 */
     }
