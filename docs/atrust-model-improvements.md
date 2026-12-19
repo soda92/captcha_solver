@@ -200,11 +200,33 @@ dialog is preferable.
   pipeline validation split at the same time. All candidates shared this
   caveat, but future comparisons should hold out the pipeline validation
   entries from embedder fine-tuning for an unbiased estimate.
-- **Next experiment:** error taxonomy on the remaining 26/78 validation
-  failures (wrong similar glyph vs localized point vs detector issue) before
-  further training, then either lower-amplitude curve augmentation or
-  full-pipeline hard negatives (including distractor boxes) only if the failure
-  classes justify it. Use `scripts/train_atrust_embedder.sh` with `CURVE_AUG=1`,
+- **Validation error taxonomy (done, 2026-12-20):** on the same 78-image split
+  (`embedder_weight=0.15`), 26 samples fail with 32 wrong points:
+
+  | failure category | wrong points | share |
+  | :--- | ---: | ---: |
+  | assigned to a distractor glyph | 27 | 84.4% |
+  | assigned to another target glyph | 3 | 9.4% |
+  | detector missed expected target | 1 | 3.1% |
+  | localization error on same glyph | 1 | 3.1% |
+
+  At sample level: 18 have a single distractor assignment error, 3 have two
+  distractor errors, 3 mix distractor + other-target errors, 1 is a detector
+  miss and 1 is same-glyph localization. Caption prompt boxes differ from
+  stored prompt boxes on 1/78 samples. Reproduce with
+  `scripts/analyze_atrust_failures.py`.
+
+  This makes the priority clear: nearly all remaining errors are matcher
+  assignment errors, specifically picking distractor boxes. The previous
+  hard-negative experiment only mined the other two **target** glyphs in each
+  image, not the ~3 distractor glyph boxes; that is the likely reason it did
+  not help. The calibrated confidence gate already rejects many of these
+  low-margin failures (0.60 threshold keeps ~50% coverage at ~95% precision).
+- **Next experiment:** retrain the embedder with **distractor glyph boxes**
+  included as hard negatives (plus background negatives), and optionally add a
+  reranker using candidate box/angle/template features. Keep the pipeline
+  validation entries explicitly held out from embedder training to avoid split
+  leakage. Use `scripts/train_atrust_embedder.sh` with `CURVE_AUG=1`,
   `HARD_NEGATIVES=1`, `BACKGROUND_NEGATIVES=1`, or `EDITED_WEIGHT=2.0` to keep
   each run in its own `runs/atrust-<timestamp>/` directory.
 
