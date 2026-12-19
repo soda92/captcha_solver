@@ -678,6 +678,7 @@ button.reviewed-toggle.active {
   background: #fff;
   aspect-ratio: 272 / 192;
 }
+.gallery-thumb.bg-clean { background: transparent; }
 .gallery-thumb img {
   display: block;
   width: 100%;

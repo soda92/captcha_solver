@@ -37,6 +37,7 @@
   ];
   let filter = storedFilter();
   let size = storedSize();
+  let bgFilter = storedBgFilter();
   let savingSha = "";
   let lastProvider: string | null = null;
   $: tr = $i18nT;
@@ -110,6 +111,24 @@
     }
   }
 
+  function storedBgFilter(): boolean {
+    try {
+      return localStorage.getItem("captcha.bgfilter.v2") !== "0";
+    } catch (_) {
+      return true;
+    }
+  }
+
+  function toggleBgFilter(event: Event): void {
+    const target = event.target as HTMLInputElement | null;
+    bgFilter = Boolean(target?.checked);
+    try {
+      localStorage.setItem("captcha.bgfilter.v2", bgFilter ? "1" : "0");
+    } catch (_) {
+      /* 存储不可用 */
+    }
+  }
+
   function boxStats(entry: LabeledEntry) {
     const boxes = entry.boxes || [];
     const points = entry.points || [];
@@ -154,12 +173,13 @@
     missing: clickEntries.filter((entry) => boxStats(entry).missing).length,
   };
 
-  function imageUrl(entry: LabeledEntry): string {
+  function imageUrl(entry: LabeledEntry, clean = bgFilter): string {
     return (
       "/api/labeled/image?sha=" +
       encodeURIComponent(entry.image_sha256 || "") +
       "&provider=" +
-      encodeURIComponent(provider)
+      encodeURIComponent(provider) +
+      (clean ? "&clean=1" : "")
     );
   }
 
@@ -294,6 +314,16 @@
       </button>
     {/each}
   </div>
+  <label class="hint" title={tr("label.bgFilterTitle")}>
+    <input
+      id="gallery-bg-filter"
+      name="gallery-bg-filter"
+      type="checkbox"
+      checked={bgFilter}
+      on:change={toggleBgFilter}
+    />
+    {tr("label.bgFilter")}
+  </label>
   <button class="secondary" on:click={load} disabled={loading}>
     {loading ? tr("common.loading") : tr("common.refresh")}
   </button>
@@ -323,10 +353,11 @@
       <article class="gallery-card">
         <div
           class="gallery-thumb"
+          class:bg-clean={bgFilter}
           style={`aspect-ratio:${size.w}/${size.h}`}
         >
           <img
-            src={imageUrl(entry)}
+            src={imageUrl(entry, bgFilter)}
             alt={`sample ${entry.label || entry.image_sha256}`}
             loading="lazy"
             draggable="false"
@@ -400,7 +431,7 @@
         {#if (entry.boxes || []).some((box) => box.role === "prompt" || box.target_order != null)}
           <PairPreviews
             boxes={entry.boxes || []}
-            image={imageUrl(entry)}
+            image={imageUrl(entry, bgFilter)}
             natural={size}
             chars={Array.isArray(entry.prompt_chars)
               ? entry.prompt_chars.join("")

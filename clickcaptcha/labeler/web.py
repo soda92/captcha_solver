@@ -889,6 +889,22 @@ def create_site(contexts: list[LabelerContext], webui: Path):
         entry = next((e for e in entries if str(e.get("image_sha256")) == sha), None)
         if not entry or not entry.get("_file"):
             return fail(404, "sample not found", "sample_not_found")
+        if request.args.get("clean") in ("1", "true", "yes"):
+            model = backgrounds.load_default_background_model()
+            if model is not None:
+                try:
+                    import cv2
+
+                    image = cv2.imread(str(entry["_file"]), cv2.IMREAD_COLOR)
+                    rgba, template = backgrounds.transparent_image(image, model)
+                    if rgba is not None and template is not None:
+                        ok, encoded = cv2.imencode(".png", rgba)
+                        if ok:
+                            return Response(
+                                encoded.tobytes(), mimetype="image/png"
+                            )
+                except Exception:  # noqa: BLE001 - 清理失败时回退原图
+                    pass
         data = Path(entry["_file"]).read_bytes()
         content_type = "image/jpeg" if image_suffix(data) == "jpg" else "image/png"
         return Response(data, mimetype=content_type)
