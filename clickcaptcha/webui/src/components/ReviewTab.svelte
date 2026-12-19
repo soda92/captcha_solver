@@ -13,6 +13,7 @@
   import { api } from "../lib/api.ts";
   import { t as i18nT } from "../lib/i18n.ts";
   import { normalizeBox, serializeBoxes } from "../lib/models.ts";
+  import { pushToast } from "../lib/toasts.ts";
 
   export let entries = [];
   export let index = 0;
@@ -51,6 +52,7 @@
   let promptChars = "";
   let photoStart = 0;
   let saving = false;
+  let redetecting = false;
   let hideReviewed = false;
   let undoStack = [];
   let redoStack = [];
@@ -626,6 +628,72 @@
     loadBoxesFromEntry(entry);
   }
 
+  async function redetectBoxes() {
+    if (!entry || redetecting) return;
+    redetecting = true;
+    try {
+      const data = await api("/api/labeled/detect-boxes", {
+        sha: entry.image_sha256,
+        points: points.map((point) => [
+          Math.round(point[0]),
+          Math.round(point[1]),
+        ]),
+      });
+      pushHistory();
+      const fresh = [];
+      for (const item of data.prompt_boxes || []) {
+        fresh.push(
+          makeBox({
+            role: "prompt",
+            order: item.order,
+            box: item.box,
+            source: "caption",
+            origin: "local",
+          }),
+        );
+      }
+      for (const item of data.target_boxes || []) {
+        fresh.push(
+          makeBox({
+            role: "glyph",
+            target_order: item.order,
+            box: item.box,
+            angle: item.angle,
+            source: item.source || "yolo",
+            origin: "proposal",
+          }),
+        );
+      }
+      for (const item of data.glyph_boxes || []) {
+        fresh.push(
+          makeBox({
+            role: "glyph",
+            box: item.box,
+            source: item.source || "detector",
+            origin: "local",
+          }),
+        );
+      }
+      if (!fresh.length) {
+        pushToast(tr("box.redetectEmpty"), "info");
+        return;
+      }
+      boxes = fresh;
+      selectedBox = null;
+      drawing = null;
+      dragging = null;
+      pushToast(tr("box.redetectDone", { count: boxes.length }), "ok");
+    } catch (error) {
+      pushToast(
+        tr("toast.actionFailed", { error: String(error.message || error) }),
+        "error",
+        5000,
+      );
+    } finally {
+      redetecting = false;
+    }
+  }
+
   async function saveBoxes() {
     if (!entry || !canSaveBoxes || saving) return;
     saving = true;
@@ -1069,6 +1137,14 @@
             style="width:100px"
           />
         </label>
+        <button
+          class="secondary"
+          on:click={redetectBoxes}
+          disabled={redetecting || saving}
+          title={tr("box.redetectTitle")}
+        >
+          {redetecting ? tr("box.redetecting") : tr("box.redetect")}
+        </button>
         <button
           class="primary"
           on:click={saveBoxes}

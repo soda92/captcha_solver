@@ -1211,6 +1211,44 @@ def create_site(contexts: list[LabelerContext], webui: Path):
         predictions.pop((context.provider, str(payload.get("sha", ""))), None)
         return review_action("relabel", payload)
 
+    @app.post("/api/labeled/detect-boxes")
+    def api_labeled_detect_boxes():
+        payload = request.get_json(silent=True) or {}
+        context = current_context(payload)
+        if context.mode != "click":
+            return fail(400, "box detection is only available in click mode", "box_mode_only")
+        sha = str(payload.get("sha", "")).strip()
+        if not sha:
+            return fail(400, "sha is required", "invalid_input")
+        entry = next(
+            (
+                item
+                for item in load_index(context.sample_root, context.provider)
+                if str(item.get("image_sha256")) == sha
+            ),
+            None,
+        )
+        if not entry or not entry.get("_file"):
+            return fail(404, "sample not found", "sample_not_found")
+        image_path = Path(entry["_file"])
+        detector_model = payload.get("model")
+        if detector_model is not None:
+            detector_model = str(detector_model).strip() or None
+        if detector_model and resolve_proposal_yolo(detector_model) is None:
+            return fail(400, "unknown detector model", "invalid_model")
+        points = payload.get("points")
+        if not isinstance(points, list) or not points:
+            points = entry.get("points") or []
+        try:
+            result = propose_boxes(
+                image_path,
+                points,
+                detector_model=detector_model,
+            )
+            return jsonify(result)
+        except Exception as exc:  # noqa: BLE001 - cv2/模型边界
+            return fail(503, str(exc))
+
     @app.post("/api/labeled/boxes")
     def api_labeled_boxes():
         payload = request.get_json(silent=True) or {}
