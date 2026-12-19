@@ -92,19 +92,22 @@ truly transparent (caption strip remains visible), so the webpage/stage styling
 
 ## Results (67-image validation split on the 285-sample snapshot, tolerance 15 px)
 
+Measured 2026-12-19 with the active `embedder_ft.pt` and
+`atrust_backgrounds.npz`; see [atrust-model.md](atrust-model.md) for the model
+card and training commands.
+
 | detector / input (residual threshold 20) | target recall | exact-six boxes | point accuracy | exact click | median error |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| `smoke2`, background + template only | 99.5% | 97.0% | 82.1% | 56.7% | 2.0 px |
-| `smoke2`, background + old embedder | 99.5% | 97.0% | 85.1% | 61.2% | 2.0 px |
-| `smoke2`, background + new 285-embedder | **99.5%** | 97.0% | **85.1%** | **65.7%** | 2.0 px |
-| `cleanbg285`, background + new 285-embedder | 99.5% | **100%** | 84.1% | 64.2% | **1.4 px** |
-| `cleanbg285`, background + old embedder | 99.5% | 100% | 81.1% | 55.2% | 2.0 px |
+| `smoke2`, background + template only | 99.5% | 98.5% | 82.1% | 56.7% | 2.0 px |
+| `smoke2`, background + `embedder_ft` (default) | **99.5%** | 98.5% | **85.6%** | **65.7%** | 1.4 px |
+| `cleanbg285`, background + template only | 99.5% | **100%** | 81.6% | 56.7% | **1.4 px** |
+| `cleanbg285`, background + `embedder_ft` | 99.5% | **100%** | 85.1% | 64.2% | **1.4 px** |
 
 Notes:
 
-- Box deduplication plus top-6 capping gives ~98% images with exactly six boxes
-  before background subtraction; `cleanbg` training on cleaned scenes reaches
-  100% exact-six on this split.
+- Box deduplication plus top-6 capping gives ~98.5% images with exactly six
+  boxes with `smoke2`; `cleanbg` training on cleaned scenes reaches 100%
+  exact-six on this split.
 - Background cleaning's main gains are **full target recall** and much better
   matching accuracy/median localization: clean white glyphs remove photo clutter
   from template matching.
@@ -117,8 +120,8 @@ Notes:
   background + embedder` remains the default best combination.
 - Incomplete `auto` boxes can be repaired in place with residual components:
   `python -m clickcaptcha.labeler.clean_boxes --provider atrust --repair-auto`.
-  The current 236-sample snapshot has 129/134 auto samples repaired to six glyph
-  boxes (5 remain at five); 99/102 reviewed samples have six boxes.
+  The current 285-sample snapshot has 129/134 auto samples with six glyph boxes
+  (5 remain at five) and 146/151 review samples with six (5 remain at five).
 
 ## Limitations / next steps
 

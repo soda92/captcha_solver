@@ -10,9 +10,11 @@ Toolkit for training and running CAPTCHA solvers used by the VPN clients:
   portals) and a math-expression variant.
 - **Labeling and training UI** — a PySide GUI for sorting raw captures into
   labeled datasets, plus CLI tools for training, evaluation and export.
-- **Click (graph) CAPTCHAs** — experimental template-matching baseline and a
-  Flask + Svelte labeling UI for the aTrust "click the characters in order"
-  CAPTCHA; see [the design notes](docs/click-captcha.md).
+- **Click (graph) CAPTCHAs** — trained YOLO detector + fixed-background
+  subtraction + fine-tuned embedder for the aTrust "click the characters in
+  order" CAPTCHA, plus a Flask + Svelte labeling/training UI; see
+  [the model card](docs/atrust-model.md) and
+  [the design notes](docs/click-captcha.md).
 
 AGPL-3.0-or-later. See [LICENSE](LICENSE).
 
@@ -306,8 +308,11 @@ uv run --extra click python -m clickcaptcha.backgrounds build \
   --samples datasets --provider atrust
 ```
 
-See [docs/atrust-background-subtraction.md](docs/atrust-background-subtraction.md)
-for details and evaluation results.
+See [docs/atrust-model.md](docs/atrust-model.md) for the current aTrust
+pipeline checkpoints, training commands, validation metrics and retry
+estimates, and
+[docs/atrust-background-subtraction.md](docs/atrust-background-subtraction.md)
+for background-subtraction details and ablations.
 
 ## Bundled sample datasets
 

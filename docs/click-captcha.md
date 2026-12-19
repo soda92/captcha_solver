@@ -1,6 +1,8 @@
 # Click (graph) CAPTCHA design
 
-> Status: experimental template-matching baseline implemented in `clickcaptcha/`.
+> Status: trained YOLO/background/embedder pipeline implemented in
+> `clickcaptcha/`; see [atrust-model.md](atrust-model.md) for the current model
+> card, checkpoints, training details and validation/retry numbers.
 > For the VONE text CAPTCHA see [vone-captcha.md](vone-captcha.md); the two
 > sample stores and models are separate and must not be mixed.
 
@@ -48,17 +50,14 @@ of points, not a string.
    let the client fall back to the interactive dialog. Never submit a partial
    or low-confidence point set.
 
-Metric-learning (a small CNN embedding trained with triplet loss on
-caption-glyph vs scene-glyph pairs) is the natural upgrade if template matching
-is not robust enough. `clickcaptcha/trainer/` now implements that pilot
-(synthetic triplets from CJK fonts + photo crops, CPU training, three-way
-real-label evaluation); the labeler's Train tab runs it. Synthetic pretraining
-reaches 54.7% three-way matching; fine-tuning on labeled pairs lifts held-out
-validation to ~78–82% point (54% exact) once positives are cropped at detector
-centers. A synthetic heatmap detector fine-tuned on clicks reaches 82–93% recall
-depending on the candidate budget. End-to-end now edges past the template
-baseline (15.4% vs 12.8% exact), but only marginally: localisation and
-assignment, not embedding capacity, are the remaining blockers.
+The original template-matching baseline was replaced by a YOLO11n glyph
+detector, fixed-background subtraction and a fine-tuned triplet-loss CNN
+embedder. `clickcaptcha/trainer/` trains the synthetic pretrain, real-pair
+fine-tune and legacy heatmap detector; the labeler's Train tab runs those jobs.
+On the current 285-sample snapshot the default pipeline reaches **65.7% exact
+clicks / 85.6% point accuracy** on the 67-image validation split (tolerance
+15 px); details and training commands are in
+[atrust-model.md](atrust-model.md).
 
 `clickcaptcha/solver.py` implements steps 1–3 with OpenCV (`--extra click`), and
 `clickcaptcha/evaluate.py` reports per-point error on an exported dataset. The
@@ -272,7 +271,9 @@ Copy the resulting `best.pt` to `clickcaptcha/models/atrust_yolo.pt`; the next
 `/api/propose` call uses it automatically. With only a few fully reviewed
 samples, use them as clean validation or mix reviewed flags into the full
 training set; collect ~50–100+ fully reviewed samples before replacing the
-proposal detector in earnest.
+proposal detector in earnest. For clean-background detector retraining use
+`scripts/train_clean_background_detector.sh`; all current checkpoints and their
+validation metrics are documented in [atrust-model.md](atrust-model.md).
 
 ## Evaluation
 
@@ -292,16 +293,18 @@ click accuracy (every point ≤15 px, order included) and error percentiles. The
 labeler's **Evaluate** tab runs the same report via `Evaluate YOLO pipeline
 (val)`.
 
-Current first smoke model (`atrust_yolo_smoke2.pt`, YOLO11n, conf 0.15,
-imgsz 416) on the 38-image val split:
+Current default pipeline (`atrust_yolo_smoke2.pt` + background templates +
+`embedder_ft.pt`, YOLO conf 0.15, imgsz 416) on the current 67-image val split:
 
-- detector target recall: **99.1%** (113/114 targets within 15 px; avg 7.0 candidates)
-- matching point accuracy: **67.5%** (77/114)
-- exact click accuracy: **44.7%** (17/38; template baseline 23.7%)
-- median point error: **2.9 px** (mean 29.4 px from mismatched assignments)
+- detector target recall: **99.5%** (200/201 targets within 15 px; avg 5.99 candidates, exact-six 98.5%)
+- matching point accuracy: **85.6%** (172/201)
+- exact click accuracy: **65.7%** (44/67)
+- median point error: **1.4 px** (mean 14.8 px from mismatched assignments)
 
-The detector finds candidates well; assignment/matching and more reviewed
-training data are the remaining bottlenecks before live auto-solving.
+The candidate `atrust_yolo_cleanbg285.pt` reaches 100% exact-six boxes but 64.2%
+exact clicks, so `smoke2` remains the default. With 3 total attempts the
+estimated all-fail rate is `(1 - 0.657)^3 ≈ 4.0%` (see
+[atrust-model.md](atrust-model.md) for the full table and assumptions).
 
 Define per-sample success as: every predicted point lies inside its ground-truth
 glyph box (or within a radius such as 12 px), in the correct order. Report
