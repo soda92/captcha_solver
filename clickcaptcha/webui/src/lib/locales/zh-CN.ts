@@ -155,6 +155,7 @@ export const zhCN: Record<MessageKey, string> = {
   "pair.missingTarget": "缺少目标框",
   "gallery.modelAccuracy": "aTrust 模型准确率",
   "gallery.modelAcceptedDetail": "接受 {accepted} / 模型辅助 {total}",
+  "gallery.modelPointDetail": "第 {order} 字：接受 {accepted}/{total}",
   "gallery.outcomeAccepted": "已接受",
   "gallery.outcomeEdited": "已修改",
   "gallery.modelManual": "纯手动",

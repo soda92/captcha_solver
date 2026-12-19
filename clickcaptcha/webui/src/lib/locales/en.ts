@@ -153,6 +153,7 @@ export const en = {
   "pair.missingTarget": "missing target box",
   "gallery.modelAccuracy": "aTrust model accuracy",
   "gallery.modelAcceptedDetail": "{accepted} accepted / {total} model-assisted",
+  "gallery.modelPointDetail": "Point #{order}: {accepted}/{total} accepted",
   "gallery.outcomeAccepted": "accepted",
   "gallery.outcomeEdited": "edited",
   "gallery.modelManual": "manual",

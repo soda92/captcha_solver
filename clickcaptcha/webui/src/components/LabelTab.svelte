@@ -539,6 +539,11 @@
     syncBoxes();
   }
 
+  function pct(value) {
+    if (value === null || value === undefined) return "—";
+    return `${(Number(value) * 100).toFixed(1)}%`;
+  }
+
   function pointConfidence(index) {
     const values = lastSuggestion?.point_confidences;
     if (!Array.isArray(values) || index >= values.length) return null;
@@ -1483,6 +1488,31 @@
             <span class="warn">{tr("gallery.outcomeEdited")} {modelAccuracy.edited}</span>
             <span class="muted">{tr("gallery.modelManual")} {modelAccuracy.manual}</span>
           </div>
+          {#if modelAccuracy.points?.length}
+            <div class="point-accuracy-list">
+              {#each modelAccuracy.points as point}
+                <div
+                  class="point-accuracy-row"
+                  title={tr("gallery.modelPointDetail", {
+                    order: point.order,
+                    accepted: point.accepted,
+                    total: point.total,
+                  })}
+                >
+                  <span class="point-accuracy-label">#{point.order}</span>
+                  <span class="point-accuracy-bar" aria-hidden="true">
+                    <span
+                      style={`width:${point.total
+                        ? Math.round(Number(point.rate) * 100)
+                        : 0}%`}
+                    ></span>
+                  </span>
+                  <strong>{pct(point.rate)}</strong>
+                  <span class="point-accuracy-frac">{point.accepted}/{point.total}</span>
+                </div>
+              {/each}
+            </div>
+          {/if}
         </div>
       {/if}
     </div>

@@ -149,12 +149,20 @@ export interface LabeledListResponse {
   entries: LabeledEntry[];
 }
 
+export interface PerPointAccuracy {
+  order: number;
+  accepted: number;
+  total: number;
+  rate: number | null;
+}
+
 export interface ClickGalleryStats {
   accepted: number;
   edited: number;
   assisted: number;
   manual: number;
   rate: number | null;
+  points?: PerPointAccuracy[];
 }
 
 export interface SaveClickPayload {

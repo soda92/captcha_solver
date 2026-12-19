@@ -545,6 +545,33 @@ kbd {
 }
 .model-accuracy-counts .ok { color: #52c41a; }
 .model-accuracy-counts .warn { color: #faad14; }
+.point-accuracy-list {
+  display: grid;
+  gap: 4px;
+  margin-top: 7px;
+}
+.point-accuracy-row {
+  display: grid;
+  grid-template-columns: 22px 1fr 48px 34px;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.point-accuracy-label { color: var(--muted); }
+.point-accuracy-bar {
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(127, 127, 127, 0.25);
+  overflow: hidden;
+}
+.point-accuracy-bar span {
+  display: block;
+  height: 100%;
+  background: #52c41a;
+}
+.point-accuracy-row strong { color: var(--text); font-size: 11px; }
+.point-accuracy-frac { text-align: right; font-variant-numeric: tabular-nums; }
 .dock-hint {
   margin: 2px 0 4px;
   color: var(--muted);

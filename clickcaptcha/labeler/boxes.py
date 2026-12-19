@@ -128,6 +128,33 @@ def click_suggestion_outcome(
     return "accepted"
 
 
+def click_suggestion_point_outcomes(
+    points: list[list[int]],
+    suggestion_boxes: list[list[int]],
+    *,
+    padding: float = 3.0,
+) -> list[str]:
+    """逐个点击位置判断是否落在对应的模型目标框内。"""
+    outcomes: list[str] = []
+    for index in range(3):
+        if index >= len(points) or index >= len(suggestion_boxes):
+            outcomes.append("edited")
+            continue
+        point = points[index]
+        box = suggestion_boxes[index]
+        try:
+            px, py = float(point[0]), float(point[1])
+            x1, y1, x2, y2 = (float(v) for v in box[:4])
+            inside = (
+                x1 - padding <= px <= x2 + padding
+                and y1 - padding <= py <= y2 + padding
+            )
+        except (TypeError, ValueError, IndexError):
+            inside = False
+        outcomes.append("accepted" if inside else "edited")
+    return outcomes
+
+
 def normalize_click_suggestion(payload, points: list[list[int]]) -> dict | None:
     """校验前端提交的模型建议并计算 accepted / edited 结果。"""
     if not isinstance(payload, dict):
@@ -176,24 +203,7 @@ def normalize_click_suggestion(payload, points: list[list[int]]) -> dict | None:
     point_margins = clean_scores("point_assignment_margins") or clean_scores(
         "point_margins"
     )
-    # 每个点单独按对应检测框判断 accepted / edited。
-    point_outcomes = []
-    for index in range(3):
-        if index >= len(points) or index >= len(boxes):
-            point_outcomes.append("edited")
-            continue
-        point = points[index]
-        box = boxes[index]
-        try:
-            px, py = float(point[0]), float(point[1])
-            x1, y1, x2, y2 = (float(v) for v in box[:4])
-            inside = (
-                x1 - 3.0 <= px <= x2 + 3.0
-                and y1 - 3.0 <= py <= y2 + 3.0
-            )
-        except (TypeError, ValueError, IndexError):
-            inside = False
-        point_outcomes.append("accepted" if inside else "edited")
+    point_outcomes = click_suggestion_point_outcomes(points, boxes)
     return {
         "model": str(payload.get("model") or "")[:64],
         "confidence": confidence_value,

@@ -17,6 +17,7 @@ from PIL import Image
 from .. import backgrounds
 from .boxes import (
     boxes_from_proposal,
+    click_suggestion_point_outcomes,
     normalize_boxes,
     normalize_click_suggestion,
     normalize_prompt_chars,
@@ -100,6 +101,27 @@ def stats(
         if kind_of(e) == "click" and e.get("suggestion_outcome") == "edited"
     )
     assisted = accepted + edited
+    point_accepted = [0, 0, 0]
+    point_total = [0, 0, 0]
+    for entry in entries:
+        if kind_of(entry) != "click":
+            continue
+        points = entry.get("points") or []
+        boxes = entry.get("suggestion_boxes") or []
+        outcomes = entry.get("suggestion_point_outcomes")
+        if not (
+            isinstance(outcomes, list)
+            and len(outcomes) >= 3
+            and all(item in ("accepted", "edited") for item in outcomes[:3])
+        ):
+            if len(points) >= 3 and len(boxes) >= 3:
+                outcomes = click_suggestion_point_outcomes(points, boxes)
+            else:
+                continue
+        for index in range(3):
+            point_total[index] += 1
+            if outcomes[index] == "accepted":
+                point_accepted[index] += 1
     state = load_fetch_state(inbox)
     calibration = load_calibration()
     return {
@@ -112,6 +134,19 @@ def stats(
             "assisted": assisted,
             "manual": max(0, click - assisted),
             "rate": round(accepted / assisted, 4) if assisted else None,
+            "points": [
+                {
+                    "order": index + 1,
+                    "accepted": point_accepted[index],
+                    "total": point_total[index],
+                    "rate": (
+                        round(point_accepted[index] / point_total[index], 4)
+                        if point_total[index]
+                        else None
+                    ),
+                }
+                for index in range(3)
+            ],
         },
         "fetch": {
             "date": state.get("date", ""),
