@@ -29,10 +29,12 @@ export type {
   LabeledEntry,
   PersistedBox,
   Point,
+  PointConflict,
   ProposalBox,
   ProposalResponse,
   ProposalTarget,
   SuggestionOutcome,
+  TopCandidate,
 } from "./types.ts";
 
 /** 从 /api/detect 的响应生成待保存的模型建议。 */
@@ -66,6 +68,7 @@ export function suggestionFromDetect(
       data.point_assignment_margins || data.point_row_margins || [],
     conflicts: data.conflicts || [],
     top_candidates: data.top_candidates || [],
+    assignments: data.assignments || [],
   };
 }
 

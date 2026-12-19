@@ -13,6 +13,7 @@
     boxesAtPoint,
     clampBox,
     demoteTargetBoxes,
+    detectPointConflicts,
     nextPromptOrder,
     nextTargetOrder,
     pickOverlapBox,
@@ -93,6 +94,7 @@
   let activeModel = "";
   let detecting = false;
   let lastSuggestion = null;
+  let pointAlternativePosition = [0, 0, 0];
   $: tr = $i18nT;
   $: overlapStack =
     editBoxes && hoverPoint
@@ -273,6 +275,7 @@
       activeModel = "";
       detecting = false;
       lastSuggestion = null;
+      pointAlternativePosition = [0, 0, 0];
       onSuggestionChange(null);
       bgFiltered = "";
       bgFilterName = "";
@@ -497,6 +500,7 @@
       applyProposal(data.proposal || {}, true, true, nextPoints);
       const suggestion = suggestionFromDetect(data, activeModel);
       lastSuggestion = suggestion;
+      pointAlternativePosition = [0, 0, 0];
       onSuggestionChange(suggestion);
       pushToast(
         tr("label.detectedPoints", {
@@ -529,6 +533,7 @@
     promptChars = "";
     pointsKey = "";
     lastSuggestion = null;
+    pointAlternativePosition = [0, 0, 0];
     onSuggestionChange(null);
     onSetPoints([]);
     syncBoxes();
@@ -578,17 +583,109 @@
     return title || undefined;
   }
 
+  function pointCandidates(index) {
+    return lastSuggestion?.top_candidates?.[index] || [];
+  }
+
   function pointCandidateTitle(index) {
-    const candidates = lastSuggestion?.top_candidates?.[index] || [];
+    const candidates = pointCandidates(index);
+    const current = pointAlternativePosition[index] || 0;
     return candidates
       .slice(0, 3)
       .map(
-        (candidate) =>
-          `#${Number(candidate.index) + 1}: ${Math.round(
+        (candidate, position) =>
+          `${position === current ? "▶ " : ""}#${Number(candidate.index) + 1}: ${Math.round(
             Number(candidate.score) * 100,
           )}% @ ${(candidate.center || []).join(",")}`,
       )
       .join("\n");
+  }
+
+  function pointDisplayScore(index) {
+    const candidates = pointCandidates(index);
+    const position = pointAlternativePosition[index] || 0;
+    if (candidates[position]) return Number(candidates[position].score);
+    return pointConfidence(index);
+  }
+
+  function canCyclePoint(index) {
+    return pointCandidates(index).length > 1 && points.length > index;
+  }
+
+  function applyPointChoices(updates) {
+    if (!points.length) return;
+    const nextPositions = [...pointAlternativePosition];
+    let nextPoints = points.map((point) => [...point]);
+    let nextBoxes = boxes.map((item) => ({ ...item, box: [...item.box] }));
+    let changed = false;
+    for (const [index, position] of updates) {
+      const candidate = pointCandidates(index)[position];
+      if (!candidate || index >= nextPoints.length) continue;
+      nextPositions[index] = position;
+      nextPoints[index] = [
+        Number(candidate.center[0]),
+        Number(candidate.center[1]),
+      ];
+      nextBoxes = nextBoxes.map((item) =>
+        item.role === "glyph" && Number(item.target_order) === index + 1
+          ? {
+              ...item,
+              box: [...candidate.box],
+              reviewed: true,
+            }
+          : item,
+      );
+      changed = true;
+    }
+    if (!changed) return;
+    pointAlternativePosition = nextPositions;
+    pointsKey = nextPoints.map((point) => point.join(",")).join(";");
+    boxes = nextBoxes;
+    if (lastSuggestion) {
+      const targetBoxes = [1, 2, 3].map(
+        (order) =>
+          boxes.find(
+            (item) =>
+              item.role === "glyph" &&
+              Number(item.target_order) === order,
+          )?.box,
+      );
+      lastSuggestion = {
+        ...lastSuggestion,
+        conflicts: detectPointConflicts(nextPoints.slice(0, 3), targetBoxes),
+      };
+    }
+    onSetPoints(nextPoints);
+    syncBoxes();
+  }
+
+  function cyclePointCandidate(index, direction = 1) {
+    const candidates = pointCandidates(index);
+    if (candidates.length <= 1) return;
+    const current = Number(pointAlternativePosition[index]) || 0;
+    const next = (current + direction + candidates.length) % candidates.length;
+    applyPointChoices([[index, next]]);
+  }
+
+  function fixConflicts() {
+    const conflicts = lastSuggestion?.conflicts || [];
+    if (!conflicts.length) return;
+    const updates = new Map();
+    for (const conflict of conflicts) {
+      const pair = (conflict.points || [])
+        .map((value) => Number(value) - 1)
+        .filter((value) => Number.isInteger(value) && value >= 0 && value < 3);
+      if (pair.length < 2) continue;
+      const [a, b] = pair;
+      const marginA = pointMargin(a) ?? pointConfidence(a) ?? 0;
+      const marginB = pointMargin(b) ?? pointConfidence(b) ?? 0;
+      const target = marginA <= marginB ? a : b;
+      if (!canCyclePoint(target)) continue;
+      const candidates = pointCandidates(target);
+      const current = Number(pointAlternativePosition[target]) || 0;
+      updates.set(target, (current + 1) % candidates.length);
+    }
+    if (updates.size) applyPointChoices([...updates.entries()]);
   }
 
   function updateBox(id, nextBox) {
@@ -887,6 +984,17 @@
       return;
     }
     if (["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName)) return;
+    if (
+      !mod &&
+      key === "c" &&
+      selectedPoint != null &&
+      points[selectedPoint] &&
+      !editBoxes
+    ) {
+      event.preventDefault();
+      cyclePointCandidate(selectedPoint, event.shiftKey ? -1 : 1);
+      return;
+    }
     if (!mod && key === "d") {
       event.preventDefault();
       if (event.shiftKey) resetBoxes();
@@ -1083,6 +1191,10 @@
             class:conf-high={mode === "click" && pointConfidenceClass(index) === "high"}
             title={pointMarkerTitle(index)}
             on:pointerdown={(event) => startPointDrag(event, index)}
+            on:dblclick={(event) => {
+              event.stopPropagation();
+              if (mode === "click" && !editBoxes) cyclePointCandidate(index);
+            }}
             on:click={(event) => event.stopPropagation()}
             on:contextmenu={(event) => {
               if (mode !== "click" || editBoxes) return;
@@ -1311,15 +1423,20 @@
           class="point-confidence-row"
           title={tr("label.pointConfidenceTitle")}
         >
-          {#each lastSuggestion.point_confidences as confidence, index}
-            <span
+          {#each lastSuggestion.point_confidences as _confidence, index}
+            {@const displayScore = pointDisplayScore(index)}
+            <button
+              type="button"
               class={`tag point-conf-tag ${pointConfidenceClass(index)}`}
-              title={pointCandidateTitle(index)}
+              title={`${pointCandidateTitle(index)}\n${tr("label.cycleCandidateHint")}`}
+              disabled={!canCyclePoint(index)}
+              on:click={() => cyclePointCandidate(index)}
             >
-              #{index + 1} {Math.round(Number(confidence) * 100)}%{#if pointMargin(index) != null}
-                · Δ{Math.round(Number(pointMargin(index)) * 100)}%{/if}{#if pointHasConflict(index)}
+              #{index + 1} {Math.round(Number(displayScore ?? 0) * 100)}%{#if pointMargin(index) != null}
+                · Δ{Math.round(Number(pointMargin(index)) * 100)}%{/if}{#if pointCandidates(index).length > 1}
+                · {Number(pointAlternativePosition[index] || 0) + 1}/{pointCandidates(index).length}{/if}{#if pointHasConflict(index)}
                 !{/if}
-            </span>
+            </button>
           {/each}
           {#if lastSuggestion.conflicts?.length}
             <span class="tag warn-tag" title={tr("label.conflictDetectedTitle")}>
@@ -1329,6 +1446,12 @@
                   .join(", "),
               })}
             </span>
+            <button
+              type="button"
+              class="secondary point-conflict-fix"
+              title={tr("label.fixConflictsTitle")}
+              on:click={fixConflicts}
+            >{tr("label.fixConflicts")}</button>
           {/if}
         </div>
       {/if}

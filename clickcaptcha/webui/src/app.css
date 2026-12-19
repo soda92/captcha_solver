@@ -500,7 +500,13 @@ kbd {
   gap: 4px;
   margin-top: 6px;
 }
-.point-conf-tag { font-size: 11px; }
+.point-conf-tag {
+  font-size: 11px;
+  cursor: pointer;
+  background: transparent;
+}
+.point-conf-tag:disabled { cursor: default; opacity: 0.8; }
+.point-conflict-fix { font-size: 11px; padding: 2px 6px; }
 .point-conf-tag.low { color: #ff4d4f; border-color: #ff4d4f; }
 .point-conf-tag.medium { color: #faad14; border-color: #faad14; }
 .point-conf-tag.high { color: #52c41a; border-color: #52c41a; }

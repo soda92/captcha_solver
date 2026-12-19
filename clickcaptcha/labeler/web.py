@@ -1128,6 +1128,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                 or [],
                 "conflicts": result.get("conflicts") or [],
                 "top_candidates": result.get("top_candidates") or [],
+                "assignments": result.get("assignments") or [],
                 "detector_model": proposal.get("detector_model"),
                 "proposal": proposal,
             }

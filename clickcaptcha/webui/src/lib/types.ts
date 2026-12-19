@@ -80,6 +80,7 @@ export interface DetectResponse {
   point_assignment_margins?: number[];
   conflicts?: PointConflict[];
   top_candidates?: TopCandidate[][];
+  assignments?: number[];
 }
 
 export interface PersistedBox {
@@ -102,6 +103,7 @@ export interface ClickSuggestion {
   point_margins?: number[];
   conflicts?: PointConflict[];
   top_candidates?: TopCandidate[][];
+  assignments?: number[];
   point_outcomes?: Array<"accepted" | "edited">;
 }
 

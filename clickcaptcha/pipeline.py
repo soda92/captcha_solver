@@ -260,10 +260,14 @@ def match_candidates(
             conflicts.append({"points": [i + 1, j + 1], "reason": reason})
     top_candidates = []
     for i in range(3):
-        order = sorted(
+        full_order = sorted(
             range(len(candidate_boxes)),
             key=lambda j: -float(similarity[i, j]),
-        )[:3]
+        )
+        chosen_index = best_choice[i]
+        order = [chosen_index] + [
+            j for j in full_order if j != chosen_index
+        ][:2]
         top_candidates.append(
             [
                 {

@@ -9,6 +9,7 @@ import {
   boxesAtPoint,
   clampBox,
   demoteTargetBoxes,
+  detectPointConflicts,
   nextPromptOrder,
   nextTargetOrder,
   pickOverlapBox,
@@ -97,6 +98,34 @@ test("planTargetAssignments uses unique local boxes and falls back to server", (
   const fallback = planTargetAssignments([[25, 30]], [], server);
   assert.equal(fallback[0].localId, null);
   assert.equal(fallback[0].serverTarget?.order, 1);
+});
+
+test("detectPointConflicts finds occupied, overlapping and close points", () => {
+  const boxes: BoxRect[] = [
+    [0, 0, 40, 40],
+    [30, 0, 70, 40],
+    [5, 5, 25, 25],
+  ];
+  const occupied = detectPointConflicts(
+    [
+      [10, 10],
+      [50, 20],
+      [20, 20],
+    ],
+    boxes,
+  );
+  assert.ok(
+    occupied.some((item) => item.reason === "occupies" && item.points.includes(3)),
+  );
+  const close = detectPointConflicts(
+    [
+      [5, 5],
+      [12, 5],
+      [90, 90],
+    ],
+    [[0, 0, 10, 10], [15, 0, 25, 10], [80, 80, 100, 100]],
+  );
+  assert.ok(close.some((item) => item.reason === "close"));
 });
 
 test("demoteTargetBoxes keeps geometry as a local distractor box", () => {
