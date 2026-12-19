@@ -617,6 +617,10 @@
     dragging = null;
     const firstUnreviewed = boxes.find((item) => !item.reviewed);
     selectedBox = (firstUnreviewed || boxes[0])?.id ?? null;
+    // 首轮保存可能没有框提议；进入编辑时按当前点自动补一轮，避免空编辑页和缺失配对预览。
+    if (kind === "click" && !boxes.length && points.length) {
+      void redetectBoxes();
+    }
   }
 
   function cancelEdit() {
@@ -631,15 +635,18 @@
 
   async function redetectBoxes() {
     if (!entry || redetecting) return;
+    const sha = entry.image_sha256;
     redetecting = true;
     try {
       const data = await api("/api/labeled/detect-boxes", {
-        sha: entry.image_sha256,
+        sha,
         points: points.map((point) => [
           Math.round(point[0]),
           Math.round(point[1]),
         ]),
       });
+      // 请求期间切换了样本或取消了编辑，丢弃旧响应。
+      if (!editing || loadedSha !== sha) return;
       pushHistory();
       const fresh = [];
       for (const item of data.prompt_boxes || []) {
