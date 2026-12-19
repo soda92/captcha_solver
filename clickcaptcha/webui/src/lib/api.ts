@@ -1,5 +1,11 @@
 import { localizeError } from "./i18n.ts";
 
+interface ApiErrorPayload {
+  error?: string;
+  code?: string;
+  [key: string]: unknown;
+}
+
 let activeProvider = "";
 
 export class ApiError extends Error {
@@ -34,15 +40,20 @@ export async function api<T = unknown>(
           body: JSON.stringify(body),
         },
   );
-  let data: any = {};
+  let data: ApiErrorPayload = {};
   try {
-    data = await response.json();
+    const parsed: unknown = await response.json();
+    data =
+      parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? (parsed as ApiErrorPayload)
+        : {};
   } catch (_) {
     data = {};
   }
   if (!response.ok) {
-    const code = typeof data?.code === "string" ? data.code : null;
-    const fallback = data?.error || response.statusText;
+    const code = typeof data.code === "string" ? data.code : null;
+    const fallback =
+      typeof data.error === "string" ? data.error : response.statusText;
     throw new ApiError(localizeError(code, fallback), response.status, code);
   }
   return data as T;

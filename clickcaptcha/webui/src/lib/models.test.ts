@@ -6,6 +6,8 @@ import {
   normalizeProposalTarget,
   serializeBox,
   serializeBoxes,
+  suggestionFromDetect,
+  summarizeClickGallery,
 } from "./models.ts";
 
 test("normalizeBox separates UI origin from persisted source", () => {
@@ -80,4 +82,56 @@ test("normalizeBox and normalizeProposalTarget reject malformed boxes", () => {
     order: 2,
     box: [1, 2, 3, 4],
   });
+});
+
+test("suggestionFromDetect sorts target boxes and keeps 3 points", () => {
+  const suggestion = suggestionFromDetect(
+    {
+      points: [[10, 20], [30, 40], [50, 60]],
+      confidence: 0.51,
+      detector_model: "atrust_yolo_smoke2.pt",
+      proposal: {
+        target_boxes: [
+          { order: 3, box: [40, 40, 60, 60] },
+          { order: 1, box: [0, 10, 20, 30] },
+          { order: 2, box: [20, 30, 40, 50] },
+        ],
+      },
+    },
+    "fallback.pt",
+  );
+  assert.ok(suggestion);
+  assert.equal(suggestion.model, "atrust_yolo_smoke2.pt");
+  assert.deepEqual(suggestion.boxes, [
+    [0, 10, 20, 30],
+    [20, 30, 40, 50],
+    [40, 40, 60, 60],
+  ]);
+  assert.deepEqual(suggestion.points, [[10, 20], [30, 40], [50, 60]]);
+  assert.equal(
+    suggestionFromDetect({
+      points: [],
+      confidence: 0,
+      proposal: { target_boxes: [] },
+    }),
+    null,
+  );
+});
+
+test("summarizeClickGallery counts accepted, edited and manual", () => {
+  const stats = summarizeClickGallery([
+    { kind: "click", suggestion_outcome: "accepted" },
+    { kind: "click", suggestion_outcome: "accepted" },
+    { kind: "click", suggestion_outcome: "edited" },
+    { kind: "click" },
+    { kind: "text", suggestion_outcome: "accepted" },
+  ]);
+  assert.deepEqual(stats, {
+    accepted: 2,
+    edited: 1,
+    assisted: 3,
+    manual: 1,
+    rate: 2 / 3,
+  });
+  assert.equal(summarizeClickGallery([]).rate, null);
 });

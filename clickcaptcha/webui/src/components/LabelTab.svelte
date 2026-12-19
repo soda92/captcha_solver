@@ -18,7 +18,11 @@
     planTargetAssignments,
   } from "../lib/boxInteraction.ts";
   import { t as i18nT } from "../lib/i18n.ts";
-  import { normalizeBox, normalizeProposalTarget } from "../lib/models.ts";
+  import {
+    normalizeBox,
+    normalizeProposalTarget,
+    suggestionFromDetect,
+  } from "../lib/models.ts";
   import { clampPoint } from "../lib/pointEditing.ts";
   import { pushToast } from "../lib/toasts.ts";
 
@@ -470,21 +474,7 @@
       pointsKey = nextPoints.map((point) => point.join(",")).join(";");
       onSetPoints(nextPoints);
       applyProposal(data.proposal || {}, true, true, nextPoints);
-      const suggestionBoxes = (data.proposal?.target_boxes || [])
-        .slice()
-        .sort((a, b) => Number(a.order) - Number(b.order))
-        .map((item) => item.box)
-        .filter((box) => Array.isArray(box) && box.length === 4);
-      onSuggestionChange(
-        suggestionBoxes.length === 3
-          ? {
-              model: data.detector_model || activeModel,
-              confidence: Number(data.confidence ?? 0),
-              points: nextPoints,
-              boxes: suggestionBoxes,
-            }
-          : null,
-      );
+      onSuggestionChange(suggestionFromDetect(data, activeModel));
       pushToast(
         tr("label.detectedPoints", {
           count: nextPoints.length,

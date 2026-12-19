@@ -1,69 +1,91 @@
 // 前端框/点数据模型与 API 边界转换；组件内只使用统一的 BoxModel。
+import type {
+  BoxOrigin,
+  BoxRect,
+  BoxRole,
+  BoxSource,
+  ClickGalleryStats,
+  ClickSuggestion,
+  DetectResponse,
+  EditableBox,
+  LabeledEntry,
+  PersistedBox,
+  Point,
+  ProposalBox,
+  ProposalResponse,
+  ProposalTarget,
+} from "./types.ts";
 
-export type BoxRect = [number, number, number, number];
-export type Point = [number, number];
-export type BoxRole = "prompt" | "glyph";
-export type BoxOrigin = "local" | "proposal";
-export type BoxSource =
-  | "caption"
-  | "manual"
-  | "detector"
-  | "yolo"
-  | "template"
-  | "match";
+export type {
+  BoxOrigin,
+  BoxRect,
+  BoxRole,
+  BoxSource,
+  BoxModel,
+  ClickGalleryStats,
+  ClickSuggestion,
+  DetectResponse,
+  EditableBox,
+  LabeledEntry,
+  PersistedBox,
+  Point,
+  ProposalBox,
+  ProposalResponse,
+  ProposalTarget,
+  SuggestionOutcome,
+} from "./types.ts";
 
-export interface BoxModel {
-  id: number;
-  role: BoxRole;
-  box: BoxRect;
-  source: BoxSource;
-  /** local 框跨提议刷新保留；proposal 框可重建 */
-  origin: BoxOrigin;
-  reviewed?: boolean;
-  /** 仅 prompt */
-  order?: number;
-  /** 仅 glyph */
-  target_order?: number;
-  angle?: number;
-  char?: string;
+/** 从 /api/detect 的响应生成待保存的模型建议。 */
+export function suggestionFromDetect(
+  data: DetectResponse,
+  fallbackModel = "",
+): ClickSuggestion | null {
+  const boxes = (data.proposal?.target_boxes || [])
+    .slice()
+    .sort((a, b) => Number(a.order) - Number(b.order))
+    .map((item) => item.box)
+    .filter((box): box is BoxRect => Array.isArray(box) && box.length === 4);
+  if (boxes.length !== 3) return null;
+  const points = (data.points || [])
+    .slice(0, 3)
+    .map(
+      (point) =>
+        [Number(point[0]), Number(point[1])] as Point,
+    )
+    .filter(
+      (point) => Number.isFinite(point[0]) && Number.isFinite(point[1]),
+    );
+  if (points.length !== 3) return null;
+  return {
+    model: data.detector_model || fallbackModel,
+    confidence: Number(data.confidence ?? 0),
+    points,
+    boxes,
+  };
 }
 
-/** normalizeBox 的输出：保存/导入时可能还没有 UI id。 */
-export type EditableBox = Omit<BoxModel, "id"> & { id?: number };
-
-export interface ProposalBox {
-  box: BoxRect;
-  order?: number;
-  angle?: number;
-  score?: number;
-  source?: string;
-}
-
-export interface ProposalTarget {
-  order: number;
-  box: BoxRect;
-  angle?: number;
-  score?: number;
-  source?: string;
-}
-
-export interface ProposalResponse {
-  photo_start?: number;
-  detector_model?: string | null;
-  prompt_boxes?: ProposalBox[];
-  target_boxes?: ProposalTarget[];
-  glyph_boxes?: ProposalBox[];
-}
-
-export interface PersistedBox {
-  role: BoxRole;
-  box: BoxRect;
-  source: string;
-  reviewed?: boolean;
-  order?: number;
-  target_order?: number;
-  angle?: number;
-  char?: string;
+/** 汇总 Gallery 中模型辅助保存的接受 / 修改 / 手动数量。 */
+export function summarizeClickGallery(
+  entries: LabeledEntry[],
+): ClickGalleryStats {
+  let accepted = 0;
+  let edited = 0;
+  let clickTotal = 0;
+  for (const entry of entries) {
+    if (entry.kind && entry.kind !== "click") continue;
+    clickTotal += 1;
+    if (entry.suggestion_outcome === "accepted") accepted += 1;
+    else if (entry.suggestion_outcome === "edited") edited += 1;
+  }
+  const assisted = accepted + edited;
+  const manual = Math.max(0, clickTotal - assisted);
+  return {
+    accepted,
+    edited,
+    assisted,
+    manual,
+    rate: assisted ? accepted / assisted : null,
+  };
 }
 
 function finiteBox(box: unknown): BoxRect | null {

@@ -1,17 +1,27 @@
-<script>
+<script lang="ts">
   import { api } from "../lib/api.ts";
   import { t as i18nT } from "../lib/i18n.ts";
+  import { summarizeClickGallery } from "../lib/models.ts";
+  import type { LabeledEntry, LabeledListResponse } from "../lib/types.ts";
+  import type { MessageKey } from "../lib/locales/en.ts";
 
   export let provider = "";
-  export let onOpen = () => {};
-  export let onEdit = () => {};
-  export let onChanged = () => {};
+  export let onOpen: (sha: string) => void = () => {};
+  export let onEdit: (sha: string) => void = () => {};
+  export let onChanged: () => void = () => {};
 
-  let entries = [];
+  interface SizeOption {
+    value: string;
+    label: MessageKey;
+    cols: number;
+    rows: number;
+  }
+
+  let entries: LabeledEntry[] = [];
   let loading = false;
   let error = "";
   let message = "";
-  const SIZE_OPTIONS = [
+  const SIZE_OPTIONS: SizeOption[] = [
     { value: "small", label: "gallery.size.small", cols: 4, rows: 3 },
     { value: "medium", label: "gallery.size.medium", cols: 3, rows: 2 },
     { value: "large", label: "gallery.size.large", cols: 2, rows: 2 },
@@ -27,7 +37,7 @@
   let filter = storedFilter();
   let size = storedSize();
   let savingSha = "";
-  let lastProvider = null;
+  let lastProvider: string | null = null;
   $: tr = $i18nT;
 
   $: if (provider !== lastProvider) {
@@ -35,17 +45,17 @@
     if (provider) void load();
   }
 
-  function storedFilter() {
+  function storedFilter(): string {
     try {
       const value = localStorage.getItem("captcha.gallery.filter");
-      if (FILTER_VALUES.includes(value)) return value;
+      if (value && FILTER_VALUES.includes(value)) return value;
     } catch (_) {
       /* 存储不可用 */
     }
     return "unreviewed";
   }
 
-  function setFilter(value) {
+  function setFilter(value: string): void {
     filter = value;
     try {
       localStorage.setItem("captcha.gallery.filter", value);
@@ -54,8 +64,13 @@
     }
   }
 
-  function iconCells(option) {
-    const cells = [];
+  function onFilterChange(event: Event): void {
+    const target = event.target as HTMLSelectElement | null;
+    if (target) setFilter(target.value);
+  }
+
+  function iconCells(option: SizeOption) {
+    const cells: Array<{ x: number; y: number; w: number; h: number }> = [];
     const pad = 2;
     const gap = 1.5;
     const cellW = (28 - pad * 2 - (option.cols - 1) * gap) / option.cols;
@@ -73,10 +88,10 @@
     return cells;
   }
 
-  function storedSize() {
+  function storedSize(): string {
     try {
       const value = localStorage.getItem("captcha.gallery.size");
-      if (["small", "medium", "large", "xlarge"].includes(value)) {
+      if (value && ["small", "medium", "large", "xlarge"].includes(value)) {
         return value;
       }
     } catch (_) {
@@ -85,7 +100,7 @@
     return "medium";
   }
 
-  function setSize(value) {
+  function setSize(value: string): void {
     size = value;
     try {
       localStorage.setItem("captcha.gallery.size", value);
@@ -94,7 +109,7 @@
     }
   }
 
-  function boxStats(entry) {
+  function boxStats(entry: LabeledEntry) {
     const boxes = entry.boxes || [];
     const points = entry.points || [];
     const prompts = boxes.filter((box) => box.role === "prompt").length;
@@ -110,7 +125,7 @@
     };
   }
 
-  function matchesFilter(entry, value = filter) {
+  function matchesFilter(entry: LabeledEntry, value = filter): boolean {
     const stats = boxStats(entry);
     if (value === "all") return true;
     if (value === "reviewed") return stats.allReviewed;
@@ -123,22 +138,7 @@
   }
 
   $: clickEntries = entries.filter((entry) => entry.kind === "click");
-  $: modelStats = (() => {
-    const accepted = clickEntries.filter(
-      (entry) => entry.suggestion_outcome === "accepted",
-    ).length;
-    const edited = clickEntries.filter(
-      (entry) => entry.suggestion_outcome === "edited",
-    ).length;
-    const assisted = accepted + edited;
-    return {
-      accepted,
-      edited,
-      assisted,
-      manual: Math.max(0, clickEntries.length - assisted),
-      rate: assisted ? accepted / assisted : null,
-    };
-  })();
+  $: modelStats = summarizeClickGallery(clickEntries);
   $: shown = clickEntries.filter((entry) => matchesFilter(entry, filter));
   $: counts = {
     all: clickEntries.length,
@@ -153,43 +153,47 @@
     missing: clickEntries.filter((entry) => boxStats(entry).missing).length,
   };
 
-  function imageUrl(entry) {
+  function imageUrl(entry: LabeledEntry): string {
     return (
       "/api/labeled/image?sha=" +
-      encodeURIComponent(entry.image_sha256) +
+      encodeURIComponent(entry.image_sha256 || "") +
       "&provider=" +
       encodeURIComponent(provider)
     );
   }
 
-  function dims(entry) {
+  function dims(entry: LabeledEntry): { w: number; h: number } {
     return {
       w: entry.width || 272,
       h: entry.height || 192,
     };
   }
 
-  function pct(value) {
+  function pct(value: number | null | undefined): string {
     if (value === null || value === undefined) return "—";
     return `${(Number(value) * 100).toFixed(1)}%`;
   }
 
-  async function load() {
+  function errorText(err: unknown): string {
+    return err instanceof Error ? err.message : String(err);
+  }
+
+  async function load(): Promise<void> {
     loading = true;
     error = "";
     message = "";
     try {
-      const data = await api("/api/labeled/list");
+      const data = await api<LabeledListResponse>("/api/labeled/list");
       entries = (data.entries || []).slice().reverse();
     } catch (err) {
-      error = String(err.message || err);
+      error = errorText(err);
     } finally {
       loading = false;
     }
   }
 
-  async function markReviewed(entry) {
-    if (savingSha) return;
+  async function markReviewed(entry: LabeledEntry): Promise<void> {
+    if (savingSha || !entry.image_sha256) return;
     const stats = boxStats(entry);
     if (!stats.complete || stats.allReviewed) return;
     savingSha = entry.image_sha256;
@@ -200,7 +204,7 @@
         ...box,
         reviewed: true,
       }));
-      const data = await api("/api/labeled/boxes", {
+      const data = await api<{ entry?: LabeledEntry }>("/api/labeled/boxes", {
         sha: entry.image_sha256,
         boxes,
         prompt_chars: (entry.prompt_chars || []).join(""),
@@ -220,7 +224,7 @@
       message = tr("gallery.markedReviewed");
       onChanged();
     } catch (err) {
-      error = String(err.message || err);
+      error = errorText(err);
     } finally {
       savingSha = "";
     }
@@ -261,7 +265,7 @@
       id="gallery-filter"
       name="gallery-filter"
       value={filter}
-      on:change={(event) => setFilter(event.target.value)}
+      on:change={onFilterChange}
     >
       <option value="unreviewed">{tr("gallery.filter.unreviewed", { count: counts.unreviewed })}</option>
       <option value="reviewed">{tr("gallery.filter.reviewed", { count: counts.reviewed })}</option>
@@ -381,17 +385,17 @@
             {/if}
             <span class="tag">{entry.boxes_source || tr("gallery.sourceNone")}</span>
           </div>
-          <code class="gallery-sha">{entry.image_sha256.slice(0, 12)}</code>
+          <code class="gallery-sha">{(entry.image_sha256 || "").slice(0, 12)}</code>
         </div>
         <div class="toolbar gallery-actions">
           <button
             class="secondary"
-            on:click={() => onEdit(entry.image_sha256)}
+            on:click={() => onEdit(entry.image_sha256 || "")}
             title={tr("gallery.jumpEditTitle")}
           >{tr("common.edit")}</button>
           <button
             class="secondary"
-            on:click={() => onOpen(entry.image_sha256)}
+            on:click={() => onOpen(entry.image_sha256 || "")}
             title={tr("gallery.openTitle")}
           >{tr("common.open")}</button>
           {#if !stats.allReviewed}
