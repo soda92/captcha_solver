@@ -828,6 +828,11 @@
       return;
     }
     if (mod) return;
+    if (key === "d") {
+      event.preventDefault();
+      void redetectBoxes();
+      return;
+    }
     if (
       (event.key === "Delete" || event.key === "Backspace") &&
       canDeleteSelected
