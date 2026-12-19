@@ -222,13 +222,32 @@ dialog is preferable.
   image, not the ~3 distractor glyph boxes; that is the likely reason it did
   not help. The calibrated confidence gate already rejects many of these
   low-margin failures (0.60 threshold keeps ~50% coverage at ~95% precision).
-- **Next experiment:** retrain the embedder with **distractor glyph boxes**
-  included as hard negatives (plus background negatives), and optionally add a
-  reranker using candidate box/angle/template features. Keep the pipeline
-  validation entries explicitly held out from embedder training to avoid split
-  leakage. Use `scripts/train_atrust_embedder.sh` with `CURVE_AUG=1`,
-  `HARD_NEGATIVES=1`, `BACKGROUND_NEGATIVES=1`, or `EDITED_WEIGHT=2.0` to keep
-  each run in its own `runs/atrust-<timestamp>/` directory.
+- **Distractor hard-negative + held-out split experiment (done):** added
+  distractor glyph crops to the hard-negative pool and added
+  `--holdout-pipeline-val` so the 78 pipeline-validation images are excluded
+  from embedder training/early stopping. Results on the same 78-image split:
+
+  | embedder candidate | best weight | point accuracy | exact click |
+  | :--- | ---: | ---: | ---: |
+  | **current `embedder_ft.pt` (285)** | **0.15** | **86.3%** | **66.7% (52/78)** |
+  | holdout baseline (200 train / 50 val) | 0.10–0.15 | 85.5% | 65.4% (51/78) |
+  | distractor hard-neg + holdout | 0.15 | 82.1% | 62.8% (49/78) |
+  | distractor hard-neg + random split | 0.20–0.25 | 82.9% | 62.8% (49/78) |
+
+  Including distractors as hard negatives did not improve assignment; both
+  variants were slightly worse than the holdout baseline. The holdout baseline
+  (51/78) is close to the previous random-split baseline (51/78), so split
+  leakage was not the main reason. Keep current default; artifacts are in
+  `runs/atrust-exp-328-v3/`.
+- **Next experiment:** instead of further triplet embedding tweaks, analyze
+  candidate-level ranking on the remaining distractor failures (is the correct
+  box present and ranked 2nd/3rd?) and try a lightweight supervised reranker or
+  calibrated point-level gate using template score, embedder score, detector
+  confidence, box size/angle, and prompt position. Keep pipeline validation
+  held out from any supervised reranker training. Use
+  `scripts/train_atrust_embedder.sh` with `CURVE_AUG=1`, `HARD_NEGATIVES=1`,
+  `BACKGROUND_NEGATIVES=1`, `EDITED_WEIGHT=2.0`, or `HOLDOUT_PIPELINE_VAL=1`
+  to keep each run in its own `runs/atrust-<timestamp>/` directory.
 
 ## Evaluation protocol and guardrails
 
