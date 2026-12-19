@@ -634,6 +634,47 @@ class BoxAPITest(unittest.TestCase):
             [1, 2],
         )
 
+    def test_export_clean_background_replaces_scene(self):
+        image = self.root / "clean-export.png"
+        Image.new("RGB", (100, 100), "white").save(image)
+        save_sample(
+            sample_root=self.samples,
+            provider="atrust",
+            image_path=image,
+            gateway="g",
+            kind="click",
+            points=[[20, 20], [50, 20]],
+            extra={
+                "boxes": sample_boxes(),
+                "boxes_source": "review",
+                "photo_start": 80,
+                "prompt_chars": ["中", "文"],
+            },
+        )
+        dest = self.root / "clean-exported"
+        cleaned = np.full((100, 100, 3), 128, dtype=np.uint8)
+        with patch(
+            "clickcaptcha.backgrounds.load_default_background_model",
+            return_value=object(),
+        ), patch(
+            "clickcaptcha.backgrounds.clean_image",
+            return_value=(cleaned, None),
+        ):
+            summary = export_boxes(
+                self.samples,
+                dest,
+                "atrust",
+                val_fraction=0.0,
+                clean_background=True,
+            )
+        self.assertTrue(summary["clean_background"])
+        self.assertEqual(summary["images"], 1)
+        images = list((dest / "images" / "train").glob("*.jpg"))
+        self.assertEqual(len(images), 1)
+        with Image.open(images[0]) as scene:
+            pixel = scene.convert("RGB").getpixel((10, 10))
+            self.assertTrue(all(100 <= value <= 160 for value in pixel))
+
     def test_review_boxes_update_in_place(self):
         image = self.root / "review.png"
         Image.new("RGB", (100, 100), "white").save(image)

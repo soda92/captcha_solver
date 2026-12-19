@@ -223,6 +223,9 @@ is listed, so copying an experimental checkpoint there (for example
 `atrust_yolo_experimental.pt`) lets you try it without replacing the default.
 Detect points runs the full YOLO + prompt-matching pipeline and fills the ordered
 1,2,3 click points and boxes just like manual clicks; Reset detection clears them.
+The matcher blends template correlation with the fine-tuned embedder similarity
+when `embedder_ft.pt` exists, and background-cleaned inputs are used automatically
+when `atrust_backgrounds.npz` exists.
 Label click mode accepts at most three points. When a sample saved after model
 detection is compared against its suggested target boxes, the Gallery records
 `suggestion_outcome` as `accepted` if all three final points stay inside their

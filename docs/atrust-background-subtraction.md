@@ -81,27 +81,34 @@ it calls `/api/bg-clean` and displays an RGBA image with non-glyph photo pixels
 truly transparent (caption strip remains visible), so the webpage/stage styling
 (white background) shows through and glyph/box review is much easier.
 
-## Results (50-image validation split, tolerance 15 px)
+## Results (56-image validation split on the 236-sample snapshot, tolerance 15 px)
 
-| detector | input | target recall | point accuracy | exact click | median error |
-| :--- | :--- | ---: | ---: | ---: | ---: |
-| `atrust_yolo_smoke2.pt` | raw | 92.7% | 65.3% | 42.0% | 2.9 px |
-| `atrust_yolo_smoke2.pt` | background-cleaned | **99.3%** | **78.7%** | **52.0%** | **2.2 px** |
-| `atrust_yolo_experimental.pt` | raw | 97.3% | 66.7% | 40.0% | 2.9 px |
-| `atrust_yolo_experimental.pt` | background-cleaned | 98.7% | 77.3% | 52.0% | 2.2 px |
-| `atrust_yolo_clean1.pt` | raw | 99.3% | 67.3% | 42.0% | 2.8 px |
-| `atrust_yolo_clean1.pt` | background-cleaned | 96.7% | 76.7% | 50.0% | 2.2 px |
+| detector / input | target recall | exact-six boxes | point accuracy | exact click | median error |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| `smoke2`, background + template only | 99.4% | 98.2% | 80.4% | 55.4% | 2.2 px |
+| `smoke2`, background + embedder boost | **99.4%** | 98.2% | **81.0%** | **58.9%** | **2.2 px** |
+| `cleanbg` (trained on cleaned scenes), background + embedder | 98.8% | **100%** | 78.6% | 55.4% | 2.2 px |
+| `cleanbg`, raw input + embedder | 88.1% | 78.6% | 67.3% | 37.5% | 3.2 px |
 
 Notes:
 
-- Box deduplication plus top-6 capping already gives 98% images with exactly six
-  boxes before background subtraction.
+- Box deduplication plus top-6 capping gives ~98% images with exactly six boxes
+  before background subtraction; `cleanbg` training on cleaned scenes reaches
+  100% exact-six on this split.
 - Background cleaning's main gains are **full target recall** and much better
   matching accuracy/median localization: clean white glyphs remove photo clutter
   from template matching.
-- `atrust_yolo_clean1.pt` was trained on cleaned labels from raw photos; training
-  a detector directly on background-cleaned scenes is the natural next step if
-  we want to make cleaned input and detector training fully consistent.
+- `pipeline.match_candidates()` combines template correlation with the fine-tuned
+  `embedder_ft.pt` cosine score at weight `0.25` when available (disable with
+  `--no-embedder`). Embedder boost improves both point accuracy and exact clicks
+  over template matching alone.
+- Clean-scene detector training (`export_boxes --clean-background`) gives perfect
+  six-box counts but slightly lower matching accuracy than `smoke2`; `smoke2 +
+  background + embedder` remains the default best combination.
+- Incomplete `auto` boxes can be repaired in place with residual components:
+  `python -m clickcaptcha.labeler.clean_boxes --provider atrust --repair-auto`.
+  The current 236-sample snapshot has 129/134 auto samples repaired to six glyph
+  boxes (5 remain at five); 99/102 reviewed samples have six boxes.
 
 ## Limitations / next steps
 
