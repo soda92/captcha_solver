@@ -77,8 +77,9 @@ uv run --extra click python -m clickcaptcha.pipeline \
 The labeler's `/api/detect` and `/api/propose` paths also use the background
 model automatically when it is present, so the Label page benefits from cleaner
 detection and matching. Label and Review also have a **Clean bg / 去背景** toggle:
-it calls `/api/bg-clean` and displays an RGBA image with non-glyph photo pixels
-transparent (caption strip remains visible), making glyph/box review much easier.
+it calls `/api/bg-clean` and displays an opaque cleaned image with non-glyph
+photo pixels replaced by a checkerboard grid background (caption strip remains
+visible), making glyph/box review much easier without depending on page alpha.
 
 ## Results (50-image validation split, tolerance 15 px)
 

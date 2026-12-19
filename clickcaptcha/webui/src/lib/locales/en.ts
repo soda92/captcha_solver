@@ -301,7 +301,7 @@ export const en = {
   "label.skipTitle": "Skip image (S)",
   "label.magnifier": "Magnifier",
   "label.bgFilter": "Clean bg",
-  "label.bgFilterTitle": "Show only glyphs on a transparent background using the fixed-background template",
+  "label.bgFilterTitle": "Show only glyphs on a checkerboard grid background using the fixed-background template",
   "label.bgFilterNoMatch": "No matching background template for this image.",
   "label.pointsCount": "{count} point(s)",
   "label.selectedPoint": "selected #{n}",

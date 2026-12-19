@@ -1002,10 +1002,10 @@ def create_site(contexts: list[LabelerContext], webui: Path):
             image = cv2.imread(str(image_path), cv2.IMREAD_COLOR)
             if image is None:
                 return fail(404, "cannot read image")
-            rgba, template = backgrounds.transparent_image(image, model)
-            if rgba is None or template is None:
+            cleaned, template = backgrounds.grid_cleaned_image(image, model)
+            if cleaned is None or template is None:
                 return jsonify({"matched": False, "image": None})
-            ok, encoded = cv2.imencode(".png", rgba)
+            ok, encoded = cv2.imencode(".png", cleaned)
             if not ok:
                 return fail(500, "could not encode filtered image")
             data_url = "data:image/png;base64," + base64.b64encode(
