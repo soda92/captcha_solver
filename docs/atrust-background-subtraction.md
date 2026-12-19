@@ -90,11 +90,16 @@ it calls `/api/bg-clean` and displays an RGBA image with non-glyph photo pixels
 truly transparent (caption strip remains visible), so the webpage/stage styling
 (white background) shows through and glyph/box review is much easier.
 
-## Results (67-image validation split on the 285-sample snapshot, tolerance 15 px)
+## Results (historical 67-image split on the 285-sample snapshot, tolerance 15 px)
 
-Measured 2026-12-19 with the active `embedder_ft.pt` and
-`atrust_backgrounds.npz`; see [atrust-model.md](atrust-model.md) for the model
-card and training commands.
+Measured 2026-12-19 with `embedder_ft.pt` at the then-default weight `0.25`
+and the 220-snapshot `atrust_backgrounds.npz`; see
+[atrust-model.md](atrust-model.md) for current calibration on the 328-snapshot
+78-image validation split and training commands. Current default metrics on the
+328 split with weight `0.15`: **99.6% target recall, 86.3% point accuracy,
+66.7% exact click (52/78), 1.4 px median error**; the 328-rebuilt background
+model gave the same point/exact scores but 97.4% exact-six vs 98.7% for the
+local 220 build, so the latter is kept locally.
 
 | detector / input (residual threshold 20) | target recall | exact-six boxes | point accuracy | exact click | median error |
 | :--- | ---: | ---: | ---: | ---: | ---: |
@@ -118,10 +123,10 @@ Notes:
 - Clean-scene detector training (`export_boxes --clean-background`) gives perfect
   six-box counts but slightly lower matching accuracy than `smoke2`; `smoke2 +
   background + embedder` remains the default best combination.
-- Incomplete `auto` boxes can be repaired in place with residual components:
+- Incomplete boxes can be repaired in place with residual components:
   `python -m clickcaptcha.labeler.clean_boxes --provider atrust --repair-auto`.
-  The current 285-sample snapshot has 129/134 auto samples with six glyph boxes
-  (5 remain at five) and 146/151 review samples with six (5 remain at five).
+  The current 328-sample snapshot has 325/328 samples with six glyph boxes
+  (3 remain at five) and 302 samples with all boxes marked reviewed.
 
 ## Limitations / next steps
 

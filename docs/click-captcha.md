@@ -54,10 +54,11 @@ The original template-matching baseline was replaced by a YOLO11n glyph
 detector, fixed-background subtraction and a fine-tuned triplet-loss CNN
 embedder. `clickcaptcha/trainer/` trains the synthetic pretrain, real-pair
 fine-tune and legacy heatmap detector; the labeler's Train tab runs those jobs.
-On the current 285-sample snapshot the default pipeline reaches **65.7% exact
-clicks / 85.6% point accuracy** on the 67-image validation split (tolerance
-15 px); details and training commands are in
-[atrust-model.md](atrust-model.md).
+On the current 328-sample snapshot the calibrated default pipeline reaches
+**66.7% exact clicks / 86.3% point accuracy** on the 78-image validation split
+(tolerance 15 px, embedder weight `0.15`); details, calibration and experiment
+results are in [atrust-model.md](atrust-model.md) and
+[atrust-model-improvements.md](atrust-model-improvements.md).
 
 `clickcaptcha/solver.py` implements steps 1–3 with OpenCV (`--extra click`), and
 `clickcaptcha/evaluate.py` reports per-point error on an exported dataset. The
@@ -173,9 +174,9 @@ uv run --extra click python -m clickcaptcha.labeler.backfill_boxes \
   --provider atrust --samples datasets
 ```
 
-`datasets/atrust/index.jsonl` (285 samples, with reviewed boxes cleaned of
-duplicates and incomplete auto boxes repaired from residual masks) and the live
-store are backfilled with `boxes_source: "auto"`. Export YOLO labels + matching crops:
+`datasets/atrust/index.jsonl` (328 samples; 302 fully reviewed, 325 with six
+glyph boxes) stores reviewed/cleaned boxes and the live store is kept in sync
+with `scripts/bundle_samples.py`. Export YOLO labels + matching crops:
 
 ```bash
 uv run --extra click python -m clickcaptcha.labeler.export_boxes \
@@ -307,16 +308,18 @@ labeler's **Evaluate** tab runs the same report via `Evaluate YOLO pipeline
 (val)`.
 
 Current default pipeline (`atrust_yolo_smoke2.pt` + background templates +
-`embedder_ft.pt`, YOLO conf 0.15, imgsz 416) on the current 67-image val split:
+`embedder_ft.pt` at weight `0.15`, YOLO conf 0.15, imgsz 416) on the current
+78-image val split of the 328 snapshot:
 
-- detector target recall: **99.5%** (200/201 targets within 15 px; avg 5.99 candidates, exact-six 98.5%)
-- matching point accuracy: **85.6%** (172/201)
-- exact click accuracy: **65.7%** (44/67)
-- median point error: **1.4 px** (mean 14.8 px from mismatched assignments)
+- detector target recall: **99.6%** (233/234 targets within 15 px; avg 6 candidates, exact-six 98.7%)
+- matching point accuracy: **86.3%** (202/234)
+- exact click accuracy: **66.7%** (52/78)
+- median point error: **1.4 px** (mean 13.7 px from mismatched assignments)
 
-The candidate `atrust_yolo_cleanbg285.pt` reaches 100% exact-six boxes but 64.2%
-exact clicks, so `smoke2` remains the default. With 3 total attempts the
-estimated all-fail rate is `(1 - 0.657)^3 ≈ 4.0%` (see
+Retrained 328 detector/embedder candidates and hardness/curvature experiments
+did not beat this default (best 51/78) and were not promoted; see
+[atrust-model-improvements.md](atrust-model-improvements.md). With 3 total
+attempts the estimated all-fail rate is `(1 - 0.667)^3 ≈ 3.7%` (see
 [atrust-model.md](atrust-model.md) for the full table and assumptions).
 
 Define per-sample success as: every predicted point lies inside its ground-truth
@@ -358,10 +361,11 @@ coordinate object). When the helper is stopped, slow, returns malformed JSON,
 cannot solve the image, or falls below the confidence threshold, the client
 opens the interactive dialog instead of submitting a guess.
 
-The validation is still experimental: the 65.7% exact-click result is on the
-67-image validation split, and the model confidence is not a calibrated
-probability. Use a real account sparingly, prefer `MAX_AUTO=1`, and inspect
-gateway acceptance before increasing it.
+The validation is still experimental: the 66.7% exact-click result is on the
+78-image validation split of the 328 snapshot, and model confidence is a
+ranking score rather than a calibrated probability. Use a real account
+sparingly, prefer `MAX_AUTO=1`, and inspect gateway acceptance before
+increasing it.
 
 ## Learning resources and public datasets
 
@@ -434,7 +438,7 @@ Also: [janzd/awesome-scene-text](https://github.com/janzd/awesome-scene-text) (c
 
 1. Train a small **YOLOv8n** on the public Chinese click dataset (one `char`
    class, or `char` + `target` as in MgArcher).
-2. Export the 285 aTrust box annotations with `labeler.export_boxes`
+2. Export the 328 aTrust box annotations with `labeler.export_boxes`
    (scene crops above the caption strip, `glyph` class) and fine-tune the
    detector; review auto boxes in the labeler's Edit boxes / Review filters
    first.

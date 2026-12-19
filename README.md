@@ -328,8 +328,8 @@ train and evaluate without collecting first:
 
 | dir | provider | samples |
 | :--- | :--- | :--- |
-| `datasets/vone/` | VONE text | 264 (243 gateway-verified) |
-| `datasets/atrust/` | aTrust click | 285 |
+| `datasets/vone/` | VONE text | 446 (400 gateway-verified) |
+| `datasets/atrust/` | aTrust click | 328 |
 
 The layout matches `~/.config/vpngui/captcha-samples/<provider>/`
 (`<label>_<sha12>.png` + `index.jsonl`). Use it in place:

@@ -1,17 +1,22 @@
 # aTrust click CAPTCHA model card
 
 > Status: trained pipeline used by the labeler, Label detection, Review
-> predictions and `/api/atrust/models`. Last updated: 2026-12-19.
-> See [click-captcha.md](click-captcha.md) for the pipeline/UI and
+> predictions and `/api/atrust/models`. Last updated: 2026-12-20.
+> See [click-captcha.md](click-captcha.md) for the pipeline/UI,
 > [atrust-background-subtraction.md](atrust-background-subtraction.md) for
-> background subtraction details. VONE uses a separate model and dataset.
+> background subtraction details, and
+> [atrust-model-improvements.md](atrust-model-improvements.md) for experiment
+> results. VONE uses a separate model and dataset.
 
 ## Dataset snapshot
 
-- `datasets/atrust/index.jsonl` + PNGs: **285 click samples**.
-- Box provenance: **151** `boxes_source: "review"`, **134** `"auto"`.
-- **275/285** samples have six glyph boxes (129/134 auto and 146/151 review);
-  all 285 have three click points.
+- Current bundled `datasets/atrust/index.jsonl` + PNGs: **328 click samples**.
+- **302** samples have all boxes marked reviewed; **325/328** have six glyph
+  boxes (3 have five); all 328 have three click points.
+- **Active checkpoints were trained/evaluated on the earlier 285-sample
+  snapshot** (151 reviewed boxes at that time). Retraining experiments on the
+  328 snapshot did not beat the active defaults and were not promoted; see
+  [atrust-model-improvements.md](atrust-model-improvements.md).
 - Do not mix these samples with VONE text CAPTCHA samples.
 
 ## Artifacts
@@ -22,10 +27,10 @@ tracked, but a fresh clone must rebuild/download them.
 
 | Role | Path | Status / notes |
 | :--- | :--- | :--- |
-| Background templates | `atrust_backgrounds.npz` | Generated from samples; 5 templates with cluster counts `35 / 43 / 57 / 45 / 40` (built from the 220-sample snapshot at build time). Rebuild after adding background types. |
+| Background templates | `atrust_backgrounds.npz` | Generated from samples; local default has 5 templates with cluster counts `35 / 43 / 57 / 45 / 40` (built from the 220-sample snapshot). A 328-snapshot rebuild (`56 / 70 / 72 / 67 / 63`) is under `runs/atrust-328/`; it had the same point/exact scores but slightly lower exact-six (97.4% vs 98.7%), so the 220 build remains local default. Rebuild after new background types appear. |
 | Glyph detector | `atrust_yolo_smoke2.pt` | **Default detector.** YOLO11n, trained 2026-12-14, 20 epochs, imgsz 416, batch 8, CPU, no flips, `degrees=15`, seed 0. |
-| Glyph detector (candidate) | `atrust_yolo_cleanbg285.pt` | Candidate fine-tuned from `smoke2` on background-cleaned 285 data, 20 epochs, same geometry settings. Kept as a selectable checkpoint; not default. |
-| Matching embedder | `embedder_ft.pt` (+ `.json`) | **Active embedder** used by `pipeline.match_candidates()` at calibrated weight `0.15` (`pipeline.EMBEDDER_WEIGHT`). 128-d, 342-char vocab. Fine-tuned 2026-12-19 from `embedder.pt` on the 285 snapshot. |
+| Glyph detector (candidate) | `atrust_yolo_cleanbg285.pt` | Candidate fine-tuned from `smoke2` on background-cleaned 285 data, 20 epochs, same geometry settings. Kept as a selectable checkpoint; not default. A 328-retrain candidate (`atrust_yolo_cleanbg328.pt`) is under `runs/atrust-328/`; it also did not beat `smoke2`. |
+| Matching embedder | `embedder_ft.pt` (+ `.json`) | **Active embedder** used by `pipeline.match_candidates()` at calibrated weight `0.15` (`pipeline.EMBEDDER_WEIGHT`). 128-d, 342-char vocab. Fine-tuned 2026-12-19 from `embedder.pt` on the 285 snapshot. The 328-retrain candidate (`runs/atrust-328/embedder_ft_328.pt`) peaked at 51/78 exact vs 52/78 for the active default and was not promoted. |
 | Matching embedder (base) | `embedder.pt` | Synthetic triplet pretraining checkpoint (1500 steps, batch 32, margin 0.3, seed 0, 2026-12-13); kept as the fine-tuning init. |
 
 ### Loading and selection
@@ -51,25 +56,19 @@ following training arguments: 20 epochs, `imgsz=416`, batch 8, CPU, flips off,
 `degrees=15`, seed 0. Its training validation metrics were mAP50 `0.7234`,
 recall `0.7097`.
 
-The clean-background candidate was produced from the 285 snapshot with:
+The clean-background candidate is produced with:
 
 ```bash
 bash scripts/train_clean_background_detector.sh
-# or manually:
-WORK=/tmp/atrust-yolo-285
-python -m clickcaptcha.labeler.export_boxes \
-  --samples datasets --provider atrust --dest "$WORK" \
-  --min-glyphs 6 --max-glyphs 6 --clean-background
-printf 'path: %s\ntrain: images/train\nval: images/val\nnames:\n  0: glyph\n' \
-  "$(cd "$WORK" && pwd)" > "$WORK/data.yaml"
-./.venv/bin/yolo detect train data="$WORK/data.yaml" \
-  model=clickcaptcha/models/atrust_yolo_smoke2.pt \
-  epochs=20 imgsz=416 batch=8 device=cpu \
-  fliplr=0.0 flipud=0.0 degrees=15.0
 ```
 
-The script rewrites `data.yaml` with an absolute dataset path before training.
-Its training validation metrics were mAP50 `0.8039`, recall `0.8327`.
+Each invocation writes its background templates, exported clean-background
+dataset, YOLO run and candidate checkpoint into a fresh git-ignored
+`runs/atrust-<timestamp>/` directory (override with `RUN_DIR=...` /
+`RUN_ID=...`), so retrains never overwrite active models. The 285 candidate's
+training validation metrics were mAP50 `0.8039`, recall `0.8327`; the 328
+candidate was trained with the same settings (20 epochs, imgsz 416, batch 8,
+CPU, flips off, `degrees=15`).
 
 ### Matching embedder
 
@@ -80,30 +79,37 @@ accuracy `80.7%` / exact `54.4%` on the 57-image split; the `.json` sidecar
 scores all 285 images at point accuracy `81.9%` / exact `53.7%`. These are
 embedder-only matching numbers, not end-to-end detector+matcher results.
 
-Fine-tune from the labeler Train tab or CLI:
+Fine-tune into an isolated run directory with:
 
 ```bash
-./.venv/bin/python -m clickcaptcha.trainer.train \
-  --steps 0 --init clickcaptcha/models/embedder.pt \
-  --real-steps 800 --batch 32 \
-  --out clickcaptcha/models/embedder_ft.pt
+bash scripts/train_atrust_embedder.sh
+# or:
+RUN_DIR=runs/atrust-$(date +%Y%m%d-%H%M%S) \
+  EMBEDDER_STEPS=800 \
+  bash scripts/train_atrust_embedder.sh
 ```
 
-When retraining the embedder, keep a backup of the previous checkpoint and
-compare both on the end-to-end validation split before promoting.
+The script keeps output under git-ignored `runs/atrust-<timestamp>/` and
+supports `CURVE_AUG=1`, `HARD_NEGATIVES=1`, `BACKGROUND_NEGATIVES=1`,
+`EDITED_WEIGHT=2.0`, and `HOLDOUT_PIPELINE_VAL=1` for controlled experiments.
+Use `--holdout-pipeline-val` for unbiased end-to-end comparisons: it excludes
+the pipeline hash-validation images from embedder train/early-stop splits.
+When retraining, keep the previous checkpoint and promote only if end-to-end
+exact click improves on the fixed validation split.
 
 ## End-to-end evaluation
 
-Run on the deterministic 67-image hash validation split (`val_fraction=0.2`),
-tolerance 15 px per point:
+Run on the deterministic **78-image** hash validation split of the current 328
+snapshot (`val_fraction=0.2`), tolerance 15 px per point:
 
 ```bash
 ./.venv/bin/python -m clickcaptcha.pipeline \
   --evaluate --provider atrust --split val
 ```
 
-Historical 2026-12-19 results at the then-default weight `0.25` (the default
-was later recalibrated to `0.15`; see the 328-snapshot calibration below):
+Historical 2026-12-19 results on the 285 snapshot's 67-image split at the
+then-default weight `0.25` (the default was later recalibrated to `0.15`; see
+the current 328-snapshot calibration below):
 
 | pipeline | target recall | exact-six boxes | point accuracy | exact click | median error |
 | :--- | ---: | ---: | ---: | ---: | ---: |
@@ -121,7 +127,10 @@ changing checkpoints so the `.eval.json` sidecar is not stale.
 ### 2026-12-20 328-snapshot matcher calibration
 
 On the fixed 78-image validation split of the 328 snapshot (67 old val + 11 new
-samples), using `smoke2` + `embedder_ft.pt`:
+samples), using `smoke2` + `embedder_ft.pt`. Current default metrics at weight
+`0.15`: target recall **99.6%**, point accuracy **86.3%**, exact click
+**66.7% (52/78)**, median error **1.4 px** (exact-six **98.7%** with the local
+220 background templates, **97.4%** with the 328 rebuild).
 
 | embedder weight | point accuracy | exact click |
 | ---: | ---: | ---: |
@@ -136,11 +145,28 @@ Detector metrics are unchanged across weights (target recall 99.6%, exact-six
 from assignment/ranking rather than detection. Assignment modes (`sum`, `row_z`,
 `row_norm`) tie at weight `0.15`; keep `sum`.
 
-The retrained 328 candidates did **not** beat the current default on this split:
-`smoke2 + embedder_ft_328` peaked at 51/78 exact (65.4% at w=0.10), and
-`cleanbg328 + embedder_ft` peaked at 51/78 (65.4% at w=0.15). They are kept under
-`runs/atrust-328/` as candidates; the default checkpoints remain `smoke2` +
-`embedder_ft.pt`.
+The retrained 328 candidates and follow-up experiments did **not** beat the
+current default on this split:
+
+| candidate | best exact click | point accuracy | decision |
+| :--- | ---: | ---: | :--- |
+| **active `smoke2` + `embedder_ft.pt` (285)** | **52/78 (66.7%)** | **86.3%** | **keep** |
+| `smoke2` + `embedder_ft_328` | 51/78 (65.4%) | 85.5% | not promoted |
+| `cleanbg328` + `embedder_ft` | 51/78 (65.4%) | 85.9% | not promoted |
+| fresh 328 baseline | 51/78 (65.4%) | 85.5% | reference |
+| `--curve-aug` | 51/78 (65.4%) | 85.5% | no gain |
+| hard negatives (targets) + edited weight | 50/78 (64.1%) | 83.8% | worse |
+| holdout baseline (no pipeline-val leak) | 51/78 (65.4%) | 85.5% | reference |
+| distractor hard-neg + holdout | 49/78 (62.8%) | 82.1% | worse |
+| distractor hard-neg + random split | 49/78 (62.8%) | 82.9% | worse |
+
+Candidates are kept under git-ignored `runs/atrust-328/`,
+`runs/atrust-exp-328-v2/`, and `runs/atrust-exp-328-v3/`; the default
+checkpoints remain `smoke2` + `embedder_ft.pt` at weight `0.15`. The validation
+error taxonomy shows **30/32 wrong points are assignment errors** (27 chose a
+distractor glyph, 3 another target glyph); only 1 detector miss and 1
+same-glyph localization error remain (details in
+[atrust-model-improvements.md](atrust-model-improvements.md)).
 
 Confidence/margin gating curves for the calibrated default (min per-point
 confidence is `pipeline` `confidence`; assignment margin is the gap between the
@@ -193,15 +219,16 @@ to measure live acceptance before packaging a native runtime; see
 
 ## Retry / login reliability estimate
 
-Using the default pipeline's exact-click rate `65.7%` as the per-attempt
-success probability and assuming every retry gets a fresh independent CAPTCHA:
+Using the current calibrated default's exact-click rate `66.7%` (52/78 on the
+328 validation split) as the per-attempt success probability and assuming every
+retry gets a fresh independent CAPTCHA:
 
 | attempt budget | all attempts wrong | login succeeds |
 | :--- | ---: | ---: |
-| 1 attempt | 34.3% | 65.7% |
-| 3 attempts total | `0.343³` = **4.0%** | **96.0%** |
-| 3 retries = 4 attempts total | `0.343⁴` = **1.4%** | **98.6%** |
-| 5 attempts total | `0.343⁵` = **0.5%** | **99.5%** |
+| 1 attempt | 33.3% | 66.7% |
+| 3 attempts total | `0.333³` = **3.7%** | **96.3%** |
+| 3 retries = 4 attempts total | `0.333⁴` = **1.2%** | **98.8%** |
+| 5 attempts total | `0.333⁵` = **0.4%** | **99.6%** |
 
 `vpnc`/aTrust client note: the bundled
 `easyconnect-go/client/atrust/auth/auth.go` uses `maxAttempts = 5` total

@@ -2,10 +2,11 @@
 
 > Status: ideas and experiments for the aTrust click pipeline.
 > Last updated: 2026-12-20. Current model card: [atrust-model.md](atrust-model.md).
-> The bundled dataset has grown to 328 labels (302 fully reviewed); checkpoints
-> currently in `clickcaptcha/models/` were trained/evaluated on the earlier
-> 285-sample snapshot, so the first step is to rerun the fixed validation split
-> with new checkpoints.
+> The bundled dataset has 328 labels (302 fully reviewed); active checkpoints
+> in `clickcaptcha/models/` were trained/evaluated on the earlier 285-sample
+> snapshot and kept because all 328 retrain/follow-up candidates scored lower on
+> the fixed 78-image validation split. Active default: `smoke2` +
+> `embedder_ft.pt` at weight `0.15` → 52/78 exact (66.7%).
 
 ## Training cost overview
 
