@@ -118,6 +118,31 @@ missing sixth box, but `smoke2` has slightly better point/exact-click accuracy,
 so `smoke2` stays the default. Re-run the Models-tab **Evaluate** action after
 changing checkpoints so the `.eval.json` sidecar is not stale.
 
+## Local serving for validation
+
+`clickcaptcha.atrust_server` wraps this pipeline as a warm loopback HTTP
+helper without changing the model or adding Python to the `vpngui` package:
+
+```bash
+./.venv/bin/python -m clickcaptcha.atrust_server --host 127.0.0.1 --port 8099
+```
+
+It preloads `atrust_yolo_smoke2.pt`, `embedder_ft.pt` and
+`atrust_backgrounds.npz`, serves `GET /health` and `POST /solve`, and returns
+the click coordinates plus the pipeline confidence and model identifier. Start
+the GUI with:
+
+```bash
+VPNGUI_CAPTCHA_CLICK_SOLVER=http://127.0.0.1:8099/solve \
+VPNGUI_CAPTCHA_CLICK_MAX_AUTO=1 vpngui
+```
+
+`MAX_AUTO=1` uses the model for the first click challenge of a login and falls
+back to the human dialog after the budget is spent. A solver error or low
+confidence falls back without consuming the budget. This is the preferred way
+to measure live acceptance before packaging a native runtime; see
+[click-captcha.md](click-captcha.md#integration).
+
 ## Retry / login reliability estimate
 
 Using the default pipeline's exact-click rate `65.7%` as the per-attempt

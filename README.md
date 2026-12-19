@@ -228,12 +228,19 @@ python3 scripts/captcha/export_click.py --dest /tmp/click-dataset
 uv run --extra click python -m clickcaptcha.evaluate --dataset /tmp/click-dataset
 ```
 
-Integration: vpngui and vpnc accept the solver as an `exec:` command, and the
-JSON already carries the `confidence` field their thresholds use:
+Start the warm local helper for the current detector + embedder pipeline (see
+[docs/click-captcha.md](docs/click-captcha.md#integration) for validation and
+fallback guidance):
 
 ```bash
-VPNGUI_CAPTCHA_CLICK_SOLVER='exec:python3 /opt/captcha_solver/clickcaptcha/solver.py'
+./.venv/bin/python -m clickcaptcha.atrust_server --host 127.0.0.1 --port 8099
+VPNGUI_CAPTCHA_CLICK_SOLVER=http://127.0.0.1:8099/solve VPNGUI_CAPTCHA_CLICK_MAX_AUTO=1 vpngui
 ```
+
+`vpnc` can target the same endpoint with `--captcha-url`; the JSON carries the
+`confidence` field used by the client's threshold. The old
+`clickcaptcha/solver.py` entrypoint is the template-matching baseline, not this
+pipeline.
 
 ## VONE text CAPTCHA solver
 

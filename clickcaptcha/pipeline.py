@@ -295,8 +295,8 @@ def match_candidates(
     }
 
 
-def solve_image(
-    image_path: Path | str,
+def solve_decoded_image(
+    image: np.ndarray,
     model,
     *,
     conf: float = 0.15,
@@ -310,9 +310,7 @@ def solve_image(
     no_embedder: bool = False,
     assignment_mode: str = "sum",
 ) -> dict:
-    image = cv2.imread(str(image_path), cv2.IMREAD_COLOR)
-    if image is None:
-        raise ValueError(f"could not decode image: {image_path}")
+    """在已解码的 BGR 图像上运行完整的检测与匹配流水线。"""
     if not no_background:
         from clickcaptcha import backgrounds
 
@@ -344,6 +342,55 @@ def solve_image(
     )
     result["detector_boxes"] = len(boxes)
     return result
+
+
+def solve_image_bytes(
+    payload: bytes,
+    model,
+    **kwargs,
+) -> dict:
+    """解码内存中的图片字节并求解，避免服务端为每张验证码写临时文件。"""
+    if not payload:
+        raise ValueError("empty image")
+    buffer = np.frombuffer(payload, dtype=np.uint8)
+    image = cv2.imdecode(buffer, cv2.IMREAD_COLOR)
+    if image is None:
+        raise ValueError("could not decode image")
+    return solve_decoded_image(image, model, **kwargs)
+
+
+def solve_image(
+    image_path: Path | str,
+    model,
+    *,
+    conf: float = 0.15,
+    imgsz: int = 416,
+    device: str = "cpu",
+    background_model=None,
+    no_background: bool = False,
+    clean_threshold: int = DEFAULT_CLEAN_THRESHOLD,
+    embedder=None,
+    embedder_weight: float = EMBEDDER_WEIGHT,
+    no_embedder: bool = False,
+    assignment_mode: str = "sum",
+) -> dict:
+    image = cv2.imread(str(image_path), cv2.IMREAD_COLOR)
+    if image is None:
+        raise ValueError(f"could not decode image: {image_path}")
+    return solve_decoded_image(
+        image,
+        model,
+        conf=conf,
+        imgsz=imgsz,
+        device=device,
+        background_model=background_model,
+        no_background=no_background,
+        clean_threshold=clean_threshold,
+        embedder=embedder,
+        embedder_weight=embedder_weight,
+        no_embedder=no_embedder,
+        assignment_mode=assignment_mode,
+    )
 
 
 def _val_member(entry: dict, val_fraction: float) -> bool:

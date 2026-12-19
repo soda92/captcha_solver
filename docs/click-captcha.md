@@ -313,14 +313,39 @@ mistakes from localisation mistakes.
 
 ## Integration
 
-`vpngui` and `vpnc` already accept solver commands:
+The current detector + background + embedder pipeline is served by a warm local
+helper. Do not point the integration at `clickcaptcha/solver.py`, which is the
+older template matcher:
 
-- GUI: `VPNGUI_CAPTCHA_CLICK_SOLVER=exec:python3 /opt/click-solver/solve.py`
-- `vpnc`: `--captcha-cmd "python3 /opt/click-solver/solve.py"` (click answers
-  must print the JSON coordinate object on stdout)
+```bash
+./.venv/bin/python -m clickcaptcha.atrust_server --host 127.0.0.1 --port 8099
+```
 
-A solver should print the coordinate JSON and exit non-zero on failure so the
-client falls back to the interactive dialog.
+The helper loads the default detector, background templates and embedder once
+at startup, exposes `GET /health` and `POST /solve`, and accepts raw image bytes.
+It binds only to loopback and does not persist images. A per-image `exec:`
+wrapper would reload Torch, Ultralytics and the weights on every attempt, which
+is too slow for retries.
+
+Point `vpngui` at the helper and allow one automatic attempt per login before
+falling back to the human click dialog:
+
+```bash
+VPNGUI_CAPTCHA_CLICK_SOLVER=http://127.0.0.1:8099/solve
+VPNGUI_CAPTCHA_CLICK_MAX_AUTO=1
+# Optional after calibrating precision by confidence bucket:
+# VPNGUI_CAPTCHA_CLICK_MIN_CONFIDENCE=0.8
+```
+
+`vpnc` can use the same endpoint with `--captcha-url` (click answers are the JSON
+coordinate object). When the helper is stopped, slow, returns malformed JSON,
+cannot solve the image, or falls below the confidence threshold, the client
+opens the interactive dialog instead of submitting a guess.
+
+The validation is still experimental: the 65.7% exact-click result is on the
+67-image validation split, and the model confidence is not a calibrated
+probability. Use a real account sparingly, prefer `MAX_AUTO=1`, and inspect
+gateway acceptance before increasing it.
 
 ## Learning resources and public datasets
 
