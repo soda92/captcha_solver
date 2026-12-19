@@ -728,6 +728,7 @@
 {#if mode !== "click" && textView === "queue"}
   <QueueView
     {provider}
+    {paused}
     {verifyChecked}
     onVerifyChange={setVerifyChecked}
     onChanged={onQueueChanged}
@@ -736,7 +737,7 @@
   <p class="hint">{hint}</p>
   {#if !current}
     <p class="empty">
-      {tr("label.waiting", { prefetch })}
+      {paused ? tr("label.waitingPaused") : tr("label.waiting", { prefetch })}
     </p>
   {:else}
   {#if mode === "click" && editBoxes}

@@ -359,4 +359,6 @@ export const zhCN: Record<MessageKey, string> = {
   "errors.solver_unavailable": "未安装求解器可选依赖（uv sync --extra click）。",
   "errors.training_bad_params": "训练参数无效。",
   "errors.storage_error": "无法保存获取状态：{message}",
+  "queue.emptyPaused": "队列为空。已停止自动获取。点击“继续获取”恢复。",
+  "label.waitingPaused": "已停止获取。点击“继续获取”获取新图片。",
 };

@@ -6,6 +6,7 @@
   import QueueRow from "./QueueRow.svelte";
 
   export let provider = "";
+  export let paused = false;
   export let verifyChecked = false;
   export let onVerifyChange = () => {};
   export let onChanged = async () => {};
@@ -149,7 +150,7 @@
   <p class="msg ok-msg">{message}</p>
 {/if}
 {#if !loading && !items.length}
-  <p class="empty">{tr("queue.empty")}</p>
+  <p class="empty">{paused ? tr("queue.emptyPaused") : tr("queue.empty")}</p>
 {:else if !loading && !shownItems.length}
   <p class="empty">{tr("queue.noMatch")}</p>
 {:else}

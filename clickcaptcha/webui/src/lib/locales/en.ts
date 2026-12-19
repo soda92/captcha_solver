@@ -357,6 +357,8 @@ export const en = {
   "errors.solver_unavailable": "Solver extras are not installed (uv sync --extra click).",
   "errors.training_bad_params": "Invalid training parameters.",
   "errors.storage_error": "Could not save the fetching state: {message}",
+  "queue.emptyPaused": "Queue is empty. Auto-fetching is paused. Click Resume fetching to continue.",
+  "label.waitingPaused": "Fetching is paused. Click Resume fetching to fetch new images.",
 } as const;
 
 export type MessageKey = keyof typeof en;
