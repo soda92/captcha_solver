@@ -123,6 +123,22 @@
   }
 
   $: clickEntries = entries.filter((entry) => entry.kind === "click");
+  $: modelStats = (() => {
+    const accepted = clickEntries.filter(
+      (entry) => entry.suggestion_outcome === "accepted",
+    ).length;
+    const edited = clickEntries.filter(
+      (entry) => entry.suggestion_outcome === "edited",
+    ).length;
+    const assisted = accepted + edited;
+    return {
+      accepted,
+      edited,
+      assisted,
+      manual: Math.max(0, clickEntries.length - assisted),
+      rate: assisted ? accepted / assisted : null,
+    };
+  })();
   $: shown = clickEntries.filter((entry) => matchesFilter(entry, filter));
   $: counts = {
     all: clickEntries.length,
@@ -151,6 +167,11 @@
       w: entry.width || 272,
       h: entry.height || 192,
     };
+  }
+
+  function pct(value) {
+    if (value === null || value === undefined) return "—";
+    return `${(Number(value) * 100).toFixed(1)}%`;
   }
 
   async function load() {
@@ -209,6 +230,30 @@
 <p class="hint">
   {tr("gallery.hint")}
 </p>
+{#if clickEntries.length}
+  <div class="vone-stats">
+    <div class="vone-stat">
+      <span>{tr("gallery.modelAccuracy")}</span>
+      <strong>{pct(modelStats.rate)}</strong>
+      <span>{tr("gallery.modelAcceptedDetail", {
+        accepted: modelStats.accepted,
+        total: modelStats.assisted,
+      })}</span>
+    </div>
+    <div class="vone-stat">
+      <span>{tr("gallery.outcomeAccepted")}</span>
+      <strong>{modelStats.accepted}</strong>
+    </div>
+    <div class="vone-stat">
+      <span>{tr("gallery.outcomeEdited")}</span>
+      <strong>{modelStats.edited}</strong>
+    </div>
+    <div class="vone-stat">
+      <span>{tr("gallery.modelManual")}</span>
+      <strong>{modelStats.manual}</strong>
+    </div>
+  </div>
+{/if}
 <div class="toolbar">
   <label class="hint">
     {tr("gallery.filter")}
@@ -324,6 +369,15 @@
             {/if}
             {#if stats.missing}
               <span class="tag warn-tag">{tr("gallery.missingTag")}</span>
+            {/if}
+            {#if entry.suggestion_outcome === "accepted"}
+              <span class="tag ok-tag" title={entry.suggestion_model || ""}>
+                {tr("gallery.outcomeAccepted")}
+              </span>
+            {:else if entry.suggestion_outcome === "edited"}
+              <span class="tag warn-tag" title={entry.suggestion_model || ""}>
+                {tr("gallery.outcomeEdited")}
+              </span>
             {/if}
             <span class="tag">{entry.boxes_source || tr("gallery.sourceNone")}</span>
           </div>

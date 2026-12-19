@@ -100,6 +100,73 @@ def normalize_boxes(boxes, width: int, height: int) -> list[dict]:
     return result
 
 
+def click_suggestion_outcome(
+    points: list[list[int]],
+    suggestion_boxes: list[list[int]],
+    *,
+    padding: float = 3.0,
+) -> str:
+    """判断人工最终点击是否接受模型建议：三点都落在对应检测框内即 accepted。"""
+    if len(points) != 3 or len(suggestion_boxes) != 3:
+        return "edited"
+    for point, box in zip(points, suggestion_boxes):
+        if not isinstance(point, (list, tuple)) or len(point) < 2:
+            return "edited"
+        if not isinstance(box, (list, tuple)) or len(box) < 4:
+            return "edited"
+        try:
+            px, py = float(point[0]), float(point[1])
+            x1, y1, x2, y2 = (float(v) for v in box[:4])
+        except (TypeError, ValueError):
+            return "edited"
+        if not (
+            x1 - padding <= px <= x2 + padding
+            and y1 - padding <= py <= y2 + padding
+        ):
+            return "edited"
+    return "accepted"
+
+
+def normalize_click_suggestion(payload, points: list[list[int]]) -> dict | None:
+    """校验前端提交的模型建议并计算 accepted / edited 结果。"""
+    if not isinstance(payload, dict):
+        return None
+    raw_boxes = payload.get("boxes")
+    if not isinstance(raw_boxes, list) or len(raw_boxes) != 3:
+        return None
+    boxes: list[list[int]] = []
+    for item in raw_boxes:
+        if not isinstance(item, (list, tuple)) or len(item) < 4:
+            return None
+        try:
+            boxes.append([int(round(float(v))) for v in item[:4]])
+        except (TypeError, ValueError):
+            return None
+    raw_points = payload.get("points") or []
+    suggestion_points = []
+    if isinstance(raw_points, list):
+        for point in raw_points[:3]:
+            if isinstance(point, (list, tuple)) and len(point) >= 2:
+                try:
+                    suggestion_points.append(
+                        [int(round(float(point[0]))), int(round(float(point[1])))]
+                    )
+                except (TypeError, ValueError):
+                    continue
+    confidence = payload.get("confidence")
+    try:
+        confidence_value = round(float(confidence), 3)
+    except (TypeError, ValueError):
+        confidence_value = None
+    return {
+        "model": str(payload.get("model") or "")[:64],
+        "confidence": confidence_value,
+        "points": suggestion_points,
+        "boxes": boxes,
+        "outcome": click_suggestion_outcome(points, boxes),
+    }
+
+
 def normalize_prompt_chars(value) -> list[str]:
     if isinstance(value, str):
         chars = list("".join(value.split()))

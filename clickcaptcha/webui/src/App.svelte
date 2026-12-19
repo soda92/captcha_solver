@@ -94,7 +94,7 @@ import TrainTab from "./components/TrainTab.svelte";
     try {
       const raw = localStorage.getItem(draftKey(name));
       const parsed = raw ? JSON.parse(raw) : [];
-      return Array.isArray(parsed) ? parsed : [];
+      return Array.isArray(parsed) ? parsed.slice(0, 3) : [];
     } catch (_) {
       return [];
     }
@@ -130,6 +130,7 @@ import TrainTab from "./components/TrainTab.svelte";
   let currentBoxes = [];
   let currentPromptChars = "";
   let currentPhotoStart = 0;
+  let currentSuggestion = null;
   let natural = { w: 0, h: 0 };
   let hint = "";
   let message = "";
@@ -199,6 +200,7 @@ import TrainTab from "./components/TrainTab.svelte";
     currentBoxes = [];
     currentPromptChars = "";
     currentPhotoStart = 0;
+    currentSuggestion = null;
     await refreshStats();
     await loadNext();
     if (tab === "review") await loadReview();
@@ -244,6 +246,7 @@ import TrainTab from "./components/TrainTab.svelte";
     currentBoxes = [];
     currentPromptChars = "";
     currentPhotoStart = 0;
+    currentSuggestion = null;
     message = "";
     hint = tr("label.fetchingNext");
     if (cooldownTimer) {
@@ -282,6 +285,7 @@ import TrainTab from "./components/TrainTab.svelte";
   }
 
   function addPoint(point) {
+    if (points.length >= 3) return;
     points = [...points, point];
     selectedPoint = points.length - 1;
     persistPoints();
@@ -331,14 +335,16 @@ import TrainTab from "./components/TrainTab.svelte";
     if (!current || points.length === 0 || savingPoints) return;
     savingPoints = true;
     try {
-      await api("/api/save", {
+      const payload = {
         name: current.name,
         points,
         boxes: serializeBoxes(currentBoxes),
         prompt_chars: currentPromptChars,
         photo_start: currentPhotoStart,
         boxes_source: currentBoxes.length ? "review" : "auto",
-      });
+      };
+      if (currentSuggestion) payload.suggestion = currentSuggestion;
+      await api("/api/save", payload);
       clearPointsDraft(current.name);
       bumpSession();
       pushToast(tr("toast.pointsSaved"), "ok");
@@ -804,6 +810,7 @@ import TrainTab from "./components/TrainTab.svelte";
       onSelectPoint={(index) => (selectedPoint = index)}
       onMovePoint={updatePoint}
       onSetPoints={setDetectedPoints}
+      onSuggestionChange={(value) => (currentSuggestion = value)}
       onRemovePoint={removePoint}
       onSave={savePoints}
       onSkip={skip}

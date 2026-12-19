@@ -42,6 +42,7 @@
   export let onSelectPoint = () => {};
   export let onMovePoint = () => {};
   export let onSetPoints = () => {};
+  export let onSuggestionChange = () => {};
   export let onRemovePoint = () => {};
   export let onUndo = () => {};
   export let onClear = () => {};
@@ -263,6 +264,7 @@
       photoStart = 0;
       activeModel = "";
       detecting = false;
+      onSuggestionChange(null);
       bgFiltered = "";
       bgFilterName = "";
       bgFilterSeq += 1;
@@ -306,7 +308,7 @@
   }
 
   function handleClick(event) {
-    if (mode !== "click" || editBoxes) return;
+    if (mode !== "click" || editBoxes || points.length >= 3) return;
     const point = naturalPoint(event);
     if (point) onAddPoint([point.x, point.y]);
   }
@@ -468,6 +470,21 @@
       pointsKey = nextPoints.map((point) => point.join(",")).join(";");
       onSetPoints(nextPoints);
       applyProposal(data.proposal || {}, true, true, nextPoints);
+      const suggestionBoxes = (data.proposal?.target_boxes || [])
+        .slice()
+        .sort((a, b) => Number(a.order) - Number(b.order))
+        .map((item) => item.box)
+        .filter((box) => Array.isArray(box) && box.length === 4);
+      onSuggestionChange(
+        suggestionBoxes.length === 3
+          ? {
+              model: data.detector_model || activeModel,
+              confidence: Number(data.confidence ?? 0),
+              points: nextPoints,
+              boxes: suggestionBoxes,
+            }
+          : null,
+      );
       pushToast(
         tr("label.detectedPoints", {
           count: nextPoints.length,
@@ -498,6 +515,7 @@
     photoStart = 0;
     promptChars = "";
     pointsKey = "";
+    onSuggestionChange(null);
     onSetPoints([]);
     syncBoxes();
   }

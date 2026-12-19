@@ -17,6 +17,7 @@ from .. import backgrounds
 from .boxes import (
     boxes_from_proposal,
     normalize_boxes,
+    normalize_click_suggestion,
     normalize_prompt_chars,
     propose_boxes,
 )
@@ -372,6 +373,15 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                         pass
                 if prompt_chars:
                     extra["prompt_chars"] = prompt_chars
+                suggestion = normalize_click_suggestion(
+                    payload.get("suggestion"), points
+                )
+                if suggestion is not None:
+                    extra["suggestion_model"] = suggestion["model"]
+                    extra["suggestion_confidence"] = suggestion["confidence"]
+                    extra["suggestion_points"] = suggestion["points"]
+                    extra["suggestion_boxes"] = suggestion["boxes"]
+                    extra["suggestion_outcome"] = suggestion["outcome"]
                 saved = save_sample(
                     sample_root=context.sample_root,
                     provider=context.provider,

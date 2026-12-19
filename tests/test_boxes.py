@@ -16,8 +16,10 @@ from clickcaptcha.labeler.boxes import (
     backfill_boxes,
     boxes_from_proposal,
     clean_stored_boxes,
+    click_suggestion_outcome,
     export_boxes,
     normalize_boxes,
+    normalize_click_suggestion,
     normalize_prompt_chars,
 )
 from clickcaptcha.labeler.geometry import (
@@ -116,6 +118,40 @@ class BoxHelpersTest(unittest.TestCase):
             "other.pt",
         ):
             self.assertIsNone(resolve_proposal_yolo(name))
+
+    def test_click_suggestion_outcome_ignores_minor_moves(self):
+        boxes = [[10, 10, 30, 30], [40, 10, 60, 30], [70, 10, 90, 30]]
+        self.assertEqual(
+            click_suggestion_outcome([[20, 20], [50, 20], [80, 20]], boxes),
+            "accepted",
+        )
+        self.assertEqual(
+            click_suggestion_outcome([[12, 28], [58, 12], [72, 22]], boxes),
+            "accepted",
+        )
+        self.assertEqual(
+            click_suggestion_outcome([[20, 20], [54, 20], [80, 20]], boxes),
+            "accepted",
+        )
+        self.assertEqual(
+            click_suggestion_outcome([[50, 20], [20, 20], [80, 20]], boxes),
+            "edited",
+        )
+        self.assertEqual(
+            click_suggestion_outcome([[20, 20], [50, 20]], boxes),
+            "edited",
+        )
+        suggestion = normalize_click_suggestion(
+            {
+                "model": "atrust_yolo_smoke2.pt",
+                "confidence": 0.61,
+                "points": [[20, 20], [50, 20], [80, 20]],
+                "boxes": boxes,
+            },
+            [[50, 20], [20, 20], [80, 20]],
+        )
+        self.assertEqual(suggestion["outcome"], "edited")
+        self.assertEqual(suggestion["confidence"], 0.61)
 
     def test_dedupe_glyph_boxes_prefers_click_and_merges_target_order(self):
         boxes = [
@@ -271,6 +307,34 @@ class BoxAPITest(unittest.TestCase):
         self.assertEqual(target2[0]["box"], [45, 10, 65, 30])
         manual = [b for b in entry["boxes"] if b.get("source") == "manual"]
         self.assertEqual(len(manual), 1)
+
+    def test_save_records_click_suggestion_outcome(self):
+        payload = {
+            "name": "one.jpg",
+            "points": [[20, 20], [50, 20], [80, 20]],
+            "boxes": [
+                {"role": "prompt", "order": 1, "box": [5, 72, 15, 82], "source": "caption"},
+                {"role": "prompt", "order": 2, "box": [25, 72, 35, 82], "source": "caption"},
+                {"role": "prompt", "order": 3, "box": [45, 72, 55, 82], "source": "caption"},
+                {"role": "glyph", "target_order": 1, "box": [10, 10, 30, 30], "source": "yolo"},
+                {"role": "glyph", "target_order": 2, "box": [40, 10, 60, 30], "source": "yolo"},
+                {"role": "glyph", "target_order": 3, "box": [70, 10, 90, 30], "source": "yolo"},
+            ],
+            "photo_start": 70,
+            "boxes_source": "review",
+            "suggestion": {
+                "model": "atrust_yolo_smoke2.pt",
+                "confidence": 0.55,
+                "points": [[20, 20], [50, 20], [80, 20]],
+                "boxes": [[10, 10, 30, 30], [40, 10, 60, 30], [70, 10, 90, 30]],
+            },
+        }
+        response = self.client.post("/api/save", json=payload)
+        self.assertEqual(response.status_code, 200)
+        entry = load_index(self.samples, "atrust")[0]
+        self.assertEqual(entry["suggestion_outcome"], "accepted")
+        self.assertEqual(entry["suggestion_model"], "atrust_yolo_smoke2.pt")
+        self.assertEqual(len(entry["suggestion_boxes"]), 3)
 
     def test_propose_endpoint_and_errors(self):
         with patch(
