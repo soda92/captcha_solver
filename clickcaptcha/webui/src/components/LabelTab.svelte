@@ -700,8 +700,8 @@
 />
 
 <p class="msg">{message}</p>
-{#if mode !== "click"}
-  <div class="toolbar text-view-toolbar">
+<div class="toolbar text-view-toolbar">
+  {#if mode !== "click"}
     <button
       class="secondary"
       class:active={textView === "single"}
@@ -712,17 +712,17 @@
       class:active={textView === "queue"}
       on:click={() => setTextView("queue")}
     >Queue ({queue})</button>
-    <button
-      class="secondary"
-      class:active={paused}
-      title={paused ? "Resume automatic CAPTCHA fetching" : "Stop automatic CAPTCHA fetching"}
-      on:click={onToggleFetch}
-    >{paused ? "Resume fetching" : "Stop fetching"}</button>
-    {#if paused}
-      <span class="status">fetch paused</span>
-    {/if}
-  </div>
-{/if}
+  {/if}
+  <button
+    class="secondary"
+    class:active={paused}
+    title={paused ? "Resume automatic CAPTCHA fetching" : "Stop automatic CAPTCHA fetching"}
+    on:click={onToggleFetch}
+  >{paused ? "Resume fetching" : "Stop fetching"}</button>
+  {#if paused}
+    <span class="status">fetch paused</span>
+  {/if}
+</div>
 {#if mode !== "click" && textView === "queue"}
   <QueueView
     {provider}
