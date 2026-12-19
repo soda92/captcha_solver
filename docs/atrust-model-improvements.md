@@ -74,12 +74,15 @@ training cost.
 
 **What:** Try:
 
+- `--curve-aug` (smooth nonlinear bend/shear augmentation on scene crops,
+  directly mimicking the captcha's curved glyph rendering)
 - `--background-negatives` (real pairs with background patches as negatives)
-- rotation/scale/light contrast augmentation on real crops
+- `--hard-negatives` + `--edited-weight 2.0` (mine hardest same-image lookalike
+  glyphs online and oversample edited/corrected samples)
 - more real steps (1200-1600) with validation early stopping
-- sweep `--embedder-weight` around `0.15-0.4`
-- optionally a stronger metric-learning objective/head (e.g. harder negative
-  mining or classification/ArcFace auxiliary loss)
+- sweep `--embedder-weight` around `0.10-0.25`
+- optionally a stronger metric-learning objective/head (e.g. classification/
+  ArcFace auxiliary loss)
 
 **Why it should help:**
 
@@ -175,9 +178,14 @@ dialog is preferable.
   coverage at 94.9% precision; min assignment margin `>= 0.117` gives 27%
   coverage at 100% precision. Reproduce with
   `scripts/calibrate_atrust_matcher.py`.
-- **Next experiment:** hard-example/hard-negative fine-tuning focused on edited
-  and low-margin samples, then re-run this calibration because a better
-  embedder can change the optimal weight and gate.
+- **In progress / next:** controlled embedder experiments comparing baseline,
+  `--curve-aug`, and hard-negative/edited-sample mining
+  (`--hard-negatives --background-negatives --edited-weight 2.0`) on the same
+  fixed split; after choosing a winner, re-run weight calibration because a
+  better embedder changes the optimal weight and gate. Use
+  `scripts/train_atrust_embedder.sh` with `CURVE_AUG=1`, `HARD_NEGATIVES=1`,
+  `BACKGROUND_NEGATIVES=1`, or `EDITED_WEIGHT=2.0` to keep each run in its own
+  `runs/atrust-<timestamp>/` directory.
 
 ## Evaluation protocol and guardrails
 

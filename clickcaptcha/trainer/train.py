@@ -254,7 +254,6 @@ def main(argv=None) -> int:
                         f"(best {best_accuracy:.3f})",
                         flush=True,
                     )
-                    model.train()
                     if args.hard_negatives:
                         pairs.refresh_hard_negatives(model)
             if best_state is not None:
