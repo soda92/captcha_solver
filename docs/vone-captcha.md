@@ -135,6 +135,9 @@ newest 25 samples. Beam decoding remains as a guard against dropped characters
 
 **Live gateway acceptance (2026-12-13): 26/30 = 86.7%** (95% CI ~70–95%), with
 zero connection errors at 12 s spacing. It matches the 86.5% validation result.
+The pure-Go VONE2 `crnn_conv` solver repeated **26/30 = 86.7%** in the
+2026-12-19 live test; see
+[`vone-architecture-comparison.md`](vone-architecture-comparison.md).
 The confidence buckets were not discriminative on this sample (high 22/26,
 medium 1/1, low 3/3), so do not gate auto-submit on the current thresholds.
 With three fresh-captcha retries, 86.7% per attempt is ~99.8% per login *if the

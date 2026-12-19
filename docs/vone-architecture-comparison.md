@@ -155,6 +155,26 @@ Run politely (each verification is a real login attempt; 12 s + jitter spacing):
   as `no verify` images because their original `cgid` is gone; saving them
   produces unverified training labels.
 
+### Live result (2026-12-19, pure-Go VONE2)
+
+30 fresh captchas, 12 s interval + 0–3 s jitter, **26 accepted / 30 = 86.7%**
+(0 gateway errors). This matches the earlier BiLSTM live measurement
+(26/30 = 86.7% on 2026-12-13), despite the lower offline validation score.
+
+| confidence bucket | rows | accepted | rate |
+| :--- | ---: | ---: | ---: |
+| high (`>= -0.45`) | 25 | 24 | 96.0% |
+| medium (`[-0.7, -0.45)`) | 2 | 2 | 100% |
+| low (`< -0.7`) | 3 | 0 | 0% |
+
+All four misses were low/marginal confidence (`-0.11`, `-1.361`, `-1.831`,
+`-2.209`); the three low-confidence rows were all wrong. This supports
+abstaining/retrying on low confidence rather than auto-submitting, though the
+sample is small (30) and the high-confidence miss shows a threshold is not
+foolproof. The 26 accepted answers were saved as verified samples. This run
+started before `--save-rejected` existed, so its 4 misses were not retained;
+future runs keep rejected captchas in the labeler inbox by default.
+
 ### Relabeling rejected captchas in the WebUI
 
 - **In-place live verification rejection** (Label/Queue tab with "Verify with
