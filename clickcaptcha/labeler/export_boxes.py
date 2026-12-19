@@ -45,6 +45,12 @@ def main(argv=None) -> int:
         action="store_true",
         help="replace non-glyph photo pixels using the background template",
     )
+    parser.add_argument(
+        "--background-model",
+        type=Path,
+        default=None,
+        help="background templates path used with --clean-background",
+    )
     args = parser.parse_args(argv)
     summary = export_boxes(
         args.samples,
@@ -55,6 +61,7 @@ def main(argv=None) -> int:
         min_glyphs=args.min_glyphs,
         max_glyphs=args.max_glyphs,
         clean_background=args.clean_background,
+        background_model_path=args.background_model,
     )
     print(json.dumps(summary, indent=2))
     return 0

@@ -48,6 +48,7 @@ def export_boxes(
     min_glyphs: int = 0,
     max_glyphs: int = 0,
     clean_background: bool = False,
+    background_model_path: Path | str | None = None,
 ) -> dict:
     """导出 YOLO 场景框 + 提示/目标裁剪图 + pairs.jsonl。
 
@@ -60,7 +61,12 @@ def export_boxes(
     if clean_background:
         from .. import backgrounds
 
-        bg_model = backgrounds.load_default_background_model()
+        if background_model_path:
+            bg_model = backgrounds.load_background_model(
+                Path(background_model_path)
+            )
+        else:
+            bg_model = backgrounds.load_default_background_model()
         if bg_model is None:
             raise RuntimeError(
                 "no background model; run python -m clickcaptcha.backgrounds build"

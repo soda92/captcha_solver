@@ -227,3 +227,4 @@ clickcaptcha/calibration.json
 
 # trained click-CAPTCHA models
 clickcaptcha/models/
+/runs/
