@@ -92,11 +92,20 @@ def load_real_samples(
         if all(order in prompts for order in (1, 2, 3)) and all(
             order in targets for order in (1, 2, 3)
         ):
+            distractors = [
+                _box_crop(image, box["box"])
+                for box in boxes
+                if box.get("role") == "glyph"
+                and box.get("target_order") is None
+                and box.get("box")
+            ]
             samples.append(
                 {
                     "name": path.name,
+                    "sha": str(entry.get("image_sha256") or ""),
                     "anchors": [_box_crop(image, prompts[i]) for i in (1, 2, 3)],
                     "scenes": [_box_crop(image, targets[i]) for i in (1, 2, 3)],
+                    "distractors": distractors,
                     "edited": edited,
                 }
             )
@@ -125,8 +134,10 @@ def load_real_samples(
         samples.append(
             {
                 "name": path.name,
+                "sha": str(entry.get("image_sha256") or ""),
                 "anchors": [_caption_crop(image, start, box) for box in glyphs],
                 "scenes": scenes,
+                "distractors": [],
                 "edited": edited,
             }
         )
@@ -167,7 +178,7 @@ class RealPairs:
         self.curve_aug = bool(curve_aug)
         self.hard_negative_prob = float(hard_negative_prob)
         self.sample_weights = sample_weights
-        self.hard_negatives: dict[tuple[int, int], int] = {}
+        self.hard_negatives: dict[tuple[int, int], tuple[str, int]] = {}
         self.rng = random.Random(seed)
 
     def _curve_warp(self, array: np.ndarray) -> np.ndarray:
@@ -234,17 +245,34 @@ class RealPairs:
                 ).float()
                 anchor_emb = model(anchors)
                 scene_emb = model(scenes)
-                similarity = (anchor_emb @ scene_emb.T).cpu().numpy()
+                distractors = sample.get("distractors") or []
+                distractor_emb = None
+                if distractors:
+                    distractor_tensor = torch.from_numpy(
+                        np.stack([item[None, :, :] for item in distractors])
+                    ).float()
+                    distractor_emb = model(distractor_tensor)
                 for index in range(len(sample["scenes"])):
-                    others = [
-                        other
-                        for other in range(len(sample["scenes"]))
-                        if other != index
-                    ]
-                    if not others:
+                    candidates: list[tuple[str, int, torch.Tensor]] = []
+                    for other in range(len(sample["scenes"])):
+                        if other != index:
+                            candidates.append(("scene", other, scene_emb[other]))
+                    if distractor_emb is not None:
+                        for other in range(len(distractors)):
+                            candidates.append(
+                                ("distractor", other, distractor_emb[other])
+                            )
+                    if not candidates:
                         continue
-                    hardest = max(others, key=lambda other: similarity[index, other])
-                    self.hard_negatives[(sample_index, index)] = hardest
+                    prompt_emb = anchor_emb[index]
+                    hardest = max(
+                        candidates,
+                        key=lambda item: float((prompt_emb * item[2]).sum()),
+                    )
+                    self.hard_negatives[(sample_index, index)] = (
+                        hardest[0],
+                        hardest[1],
+                    )
         if was_training:
             model.train()
 
@@ -277,9 +305,11 @@ class RealPairs:
             and self.rng.random() < self.hard_negative_prob
             and (sample_index, index) in self.hard_negatives
         ):
-            negative_patch = sample["scenes"][
-                self.hard_negatives[(sample_index, index)]
-            ]
+            kind, negative_index = self.hard_negatives[(sample_index, index)]
+            if kind == "distractor":
+                negative_patch = (sample.get("distractors") or [])[negative_index]
+            else:
+                negative_patch = sample["scenes"][negative_index]
         else:
             negative_patch = self.rng.choice(candidates)
         negative = self._augment(negative_patch, scene=True)

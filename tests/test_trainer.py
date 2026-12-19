@@ -110,6 +110,7 @@ class EmbedderTest(unittest.TestCase):
                     np.full((32, 32), 0.3 + 0.1 * i, dtype=np.float32)
                     for i in range(3)
                 ],
+                "distractors": [np.full((32, 32), 0.8, dtype=np.float32)],
                 "edited": True,
             }
         ]
@@ -120,7 +121,7 @@ class EmbedderTest(unittest.TestCase):
             hard_negative_prob=1.0,
             sample_weights=[2.0],
         )
-        pairs.hard_negatives[(0, 0)] = 2
+        pairs.hard_negatives[(0, 0)] = ("distractor", 0)
         anchor, positive, negative = pairs.triplet()
         for patch in (anchor, positive, negative):
             self.assertEqual(patch.shape, (32, 32))

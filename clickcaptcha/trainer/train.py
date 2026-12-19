@@ -21,6 +21,7 @@ import numpy as np
 import torch
 from torch import optim
 
+from clickcaptcha.atrust.evaluation import _val_member
 from clickcaptcha.labeler.config import default_samples
 from clickcaptcha.labeler.store import load_index
 
@@ -106,6 +107,11 @@ def main(argv=None) -> int:
         default=1.0,
         help="sampling weight for samples with edited suggestion outcome",
     )
+    parser.add_argument(
+        "--holdout-pipeline-val",
+        action="store_true",
+        help="exclude pipeline hash-validation images from embedder train/val",
+    )
     parser.add_argument("--no-eval", action="store_true")
     args = parser.parse_args(argv)
 
@@ -185,13 +191,37 @@ def main(argv=None) -> int:
         if len(real_samples) < 5:
             print("not enough real samples for fine-tuning", flush=True)
         else:
-            shuffled = list(real_samples)
+            pool = list(real_samples)
+            held_out = 0
+            if args.holdout_pipeline_val:
+                withheld = [
+                    sample
+                    for sample in real_samples
+                    if sample.get("sha")
+                    and _val_member(
+                        {"image_sha256": sample["sha"]}, args.val_fraction
+                    )
+                ]
+                held_out = len(withheld)
+                withheld_ids = {id(sample) for sample in withheld}
+                pool = [
+                    sample
+                    for sample in real_samples
+                    if id(sample) not in withheld_ids
+                ]
+            shuffled = list(pool)
             random.Random(args.seed).shuffle(shuffled)
             val_count = max(1, int(len(shuffled) * args.val_fraction))
             validation = shuffled[:val_count]
             training = shuffled[val_count:]
             print(
-                f"fine-tuning on {len(training)} images, validating on {len(validation)}",
+                f"fine-tuning on {len(training)} images, validating on "
+                f"{len(validation)}"
+                + (
+                    f" (held out {held_out} pipeline-val images)"
+                    if args.holdout_pipeline_val
+                    else ""
+                ),
                 flush=True,
             )
             sample_weights = None
@@ -282,6 +312,7 @@ def main(argv=None) -> int:
             "hard_negative_prob": args.hard_negative_prob,
             "edited_weight": args.edited_weight,
             "background_negatives": bool(args.background_negatives),
+            "holdout_pipeline_val": bool(args.holdout_pipeline_val),
             "real": real_metrics,
         },
     }
