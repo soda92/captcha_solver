@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import logging
 import math
 import shutil
 import threading
@@ -17,7 +18,7 @@ from PIL import Image
 from .. import backgrounds
 from .boxes import (
     boxes_from_proposal,
-    click_suggestion_point_outcomes,
+    evaluate_saved_click_suggestion,
     normalize_boxes,
     normalize_click_suggestion,
     normalize_prompt_chars,
@@ -90,38 +91,29 @@ def stats(
 
     click = sum(1 for e in entries if kind_of(e) == "click")
     text = sum(1 for e in entries if kind_of(e) == "text")
-    accepted = sum(
-        1
-        for e in entries
-        if kind_of(e) == "click" and e.get("suggestion_outcome") == "accepted"
-    )
-    edited = sum(
-        1
-        for e in entries
-        if kind_of(e) == "click" and e.get("suggestion_outcome") == "edited"
-    )
-    assisted = accepted + edited
+    accepted = 0
+    edited = 0
     point_accepted = [0, 0, 0]
     point_total = [0, 0, 0]
     for entry in entries:
         if kind_of(entry) != "click":
             continue
-        points = entry.get("points") or []
-        boxes = entry.get("suggestion_boxes") or []
-        outcomes = entry.get("suggestion_point_outcomes")
+        outcome, outcomes = evaluate_saved_click_suggestion(entry)
+        if outcome == "accepted":
+            accepted += 1
+        elif outcome == "edited":
+            edited += 1
         if not (
             isinstance(outcomes, list)
             and len(outcomes) >= 3
             and all(item in ("accepted", "edited") for item in outcomes[:3])
         ):
-            if len(points) >= 3 and len(boxes) >= 3:
-                outcomes = click_suggestion_point_outcomes(points, boxes)
-            else:
-                continue
+            continue
         for index in range(3):
             point_total[index] += 1
             if outcomes[index] == "accepted":
                 point_accepted[index] += 1
+    assisted = accepted + edited
     state = load_fetch_state(inbox)
     calibration = load_calibration()
     return {
@@ -200,6 +192,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
 
     app = Flask(__name__)
     app.json.ensure_ascii = False
+    app.logger.setLevel(logging.INFO)
     work_lock = threading.Lock()
     prediction_lock = threading.Lock()
     predictions: dict[tuple, dict] = {}
@@ -231,6 +224,35 @@ def create_site(contexts: list[LabelerContext], webui: Path):
         response = jsonify(payload)
         response.status_code = status
         return response
+
+    def audit(event: str, **fields) -> None:
+        """写入可检索的结构化标注事件日志，包含模型建议与人工最终结果的差异。"""
+        payload = {"event": event, **fields}
+        app.logger.info(
+            "labeler_audit %s",
+            json.dumps(payload, ensure_ascii=False, sort_keys=True),
+        )
+
+    def point_distances(
+        points: list, suggestion_points: list
+    ) -> list[float | None]:
+        distances: list[float | None] = []
+        for index in range(3):
+            try:
+                point = points[index]
+                suggested = suggestion_points[index]
+                distances.append(
+                    round(
+                        math.hypot(
+                            float(point[0]) - float(suggested[0]),
+                            float(point[1]) - float(suggested[1]),
+                        ),
+                        1,
+                    )
+                )
+            except (IndexError, TypeError, ValueError):
+                distances.append(None)
+        return distances
 
     register_train_routes(app, fail)
     register_model_routes(app, fail)
@@ -458,6 +480,24 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                     mode="click",
                     extra=extra,
                 )
+                if saved is not None:
+                    suggestion_points = (
+                        (suggestion or {}).get("points") or []
+                    )
+                    audit(
+                        "click_saved",
+                        provider=context.provider,
+                        sample=saved.name,
+                        model=(suggestion or {}).get("model"),
+                        confidence=(suggestion or {}).get("confidence"),
+                        suggestion_points=suggestion_points,
+                        points=points,
+                        moved_px=point_distances(points, suggestion_points),
+                        outcome=(suggestion or {}).get("outcome"),
+                        point_outcomes=(suggestion or {}).get("point_outcomes"),
+                        boxes_source=extra.get("boxes_source"),
+                        boxes=len(extra.get("boxes") or []),
+                    )
             else:
                 code = str(payload.get("code", ""))
                 if payload.get("verify"):
@@ -872,13 +912,18 @@ def create_site(contexts: list[LabelerContext], webui: Path):
     def api_labeled_list():
         context = current_context()
         default_kind = "text" if context.provider == "vone" else "click"
-        entries = [
-            {
+        entries = []
+        for entry in load_index(context.sample_root, context.provider):
+            item = {
                 **{k: v for k, v in entry.items() if not k.startswith("_")},
                 "kind": entry.get("kind") or default_kind,
             }
-            for entry in load_index(context.sample_root, context.provider)
-        ]
+            outcome, outcomes = evaluate_saved_click_suggestion(entry)
+            if outcome is not None:
+                item["suggestion_outcome"] = outcome
+            if outcomes is not None:
+                item["suggestion_point_outcomes"] = outcomes
+            entries.append(item)
         return jsonify({"entries": entries})
 
     @app.get("/api/labeled/image")
@@ -1243,6 +1288,16 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                 points,
                 detector_model=detector_model,
             )
+            audit(
+                "click_boxes_detected",
+                provider=context.provider,
+                sha=sha,
+                model=result.get("detector_model") or detector_model,
+                points=points,
+                prompt=len(result.get("prompt_boxes") or []),
+                target=len(result.get("target_boxes") or []),
+                glyph=len(result.get("glyph_boxes") or []),
+            )
             return jsonify(result)
         except Exception as exc:  # noqa: BLE001 - cv2/模型边界
             return fail(503, str(exc))
@@ -1295,6 +1350,8 @@ def create_site(contexts: list[LabelerContext], webui: Path):
             photo_start = int(entry.get("photo_start") or 0)
         if photo_start <= 0:
             photo_start = int(entry.get("photo_start") or 0)
+        previous_points = entry.get("points") or []
+        previous_outcome, _previous_outcomes = evaluate_saved_click_suggestion(entry)
         try:
             updated = update_boxes(
                 context.sample_root,
@@ -1309,6 +1366,23 @@ def create_site(contexts: list[LabelerContext], webui: Path):
             return fail(500, str(exc))
         if updated is None:
             return fail(404, "sample not found in index", "sample_not_found")
+        current_points = points if points is not None else previous_points
+        suggestion_points = entry.get("suggestion_points") or []
+        audit(
+            "click_boxes_saved",
+            provider=context.provider,
+            sha=sha,
+            model=entry.get("suggestion_model"),
+            previous_points=previous_points,
+            points=current_points,
+            moved_px=point_distances(current_points, previous_points),
+            suggestion_points=suggestion_points,
+            suggestion_moved_px=point_distances(current_points, suggestion_points),
+            previous_outcome=previous_outcome,
+            outcome=updated.get("suggestion_outcome"),
+            point_outcomes=updated.get("suggestion_point_outcomes"),
+            boxes=len(boxes),
+        )
         return jsonify({"ok": True, "entry": updated})
 
     @app.post("/api/labeled/correct")

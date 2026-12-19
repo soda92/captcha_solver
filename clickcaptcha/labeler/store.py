@@ -253,6 +253,16 @@ def update_boxes(
                 entry["label"] = label
             entry["boxes"] = boxes
             entry["boxes_source"] = "review"
+            if entry.get("suggestion_model") or entry.get("suggestion_points") or entry.get("suggestion_boxes"):
+                from .boxes import evaluate_saved_click_suggestion
+
+                suggestion_outcome, suggestion_points = evaluate_saved_click_suggestion(
+                    entry
+                )
+                if suggestion_outcome is not None:
+                    entry["suggestion_outcome"] = suggestion_outcome
+                if suggestion_points is not None:
+                    entry["suggestion_point_outcomes"] = suggestion_points
             if not entry.get("width") or not entry.get("height"):
                 if old_file is not None:
                     size = image_dimensions(old_file)

@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 import os
 import statistics
 from pathlib import Path
@@ -101,58 +102,137 @@ def normalize_boxes(boxes, width: int, height: int) -> list[dict]:
     return result
 
 
+CLICK_SUGGESTION_RADIUS = 6.0
+CLICK_SUGGESTION_PADDING = 3.0
+
+
+def _click_point_accepted(
+    point,
+    box,
+    suggested_point,
+    *,
+    padding: float,
+    tolerance: float,
+) -> bool:
+    """单个点是否接受模型建议：优先按与建议点的距离判断，旧数据回退到框判断。"""
+    if not isinstance(point, (list, tuple)) or len(point) < 2:
+        return False
+    try:
+        px, py = float(point[0]), float(point[1])
+    except (TypeError, ValueError):
+        return False
+    if isinstance(suggested_point, (list, tuple)) and len(suggested_point) >= 2:
+        try:
+            sx, sy = float(suggested_point[0]), float(suggested_point[1])
+        except (TypeError, ValueError):
+            return False
+        return math.hypot(px - sx, py - sy) <= tolerance
+    if not isinstance(box, (list, tuple)) or len(box) < 4:
+        return False
+    try:
+        x1, y1, x2, y2 = (float(v) for v in box[:4])
+    except (TypeError, ValueError):
+        return False
+    return (
+        x1 - padding <= px <= x2 + padding
+        and y1 - padding <= py <= y2 + padding
+    )
+
+
 def click_suggestion_outcome(
     points: list[list[int]],
     suggestion_boxes: list[list[int]],
+    suggestion_points: list[list[int]] | None = None,
     *,
-    padding: float = 3.0,
+    padding: float = CLICK_SUGGESTION_PADDING,
+    tolerance: float = CLICK_SUGGESTION_RADIUS,
 ) -> str:
-    """判断人工最终点击是否接受模型建议：三点都落在对应检测框内即 accepted。"""
-    if len(points) != 3 or len(suggestion_boxes) != 3:
+    """判断人工最终点击是否接受模型建议。
+
+    三个点都靠近模型建议点（默认 6 px）才算 accepted；缺少建议点的旧数据
+    回退到“落在对应检测框 ±3 px 内”的兼容判断。
+    """
+    if len(points) != 3:
         return "edited"
-    for point, box in zip(points, suggestion_boxes):
-        if not isinstance(point, (list, tuple)) or len(point) < 2:
-            return "edited"
-        if not isinstance(box, (list, tuple)) or len(box) < 4:
-            return "edited"
-        try:
-            px, py = float(point[0]), float(point[1])
-            x1, y1, x2, y2 = (float(v) for v in box[:4])
-        except (TypeError, ValueError):
-            return "edited"
-        if not (
-            x1 - padding <= px <= x2 + padding
-            and y1 - padding <= py <= y2 + padding
-        ):
-            return "edited"
-    return "accepted"
+    has_points = isinstance(suggestion_points, list) and len(suggestion_points) >= 3
+    has_boxes = isinstance(suggestion_boxes, list) and len(suggestion_boxes) >= 3
+    if not has_points and not has_boxes:
+        return "edited"
+    outcomes = click_suggestion_point_outcomes(
+        points,
+        suggestion_boxes or [],
+        suggestion_points,
+        padding=padding,
+        tolerance=tolerance,
+    )
+    return "accepted" if all(item == "accepted" for item in outcomes) else "edited"
 
 
 def click_suggestion_point_outcomes(
     points: list[list[int]],
     suggestion_boxes: list[list[int]],
+    suggestion_points: list[list[int]] | None = None,
     *,
-    padding: float = 3.0,
+    padding: float = CLICK_SUGGESTION_PADDING,
+    tolerance: float = CLICK_SUGGESTION_RADIUS,
 ) -> list[str]:
-    """逐个点击位置判断是否落在对应的模型目标框内。"""
+    """逐个点击位置判断是否接受模型建议，区分轻度修正和换到另一个字形。"""
     outcomes: list[str] = []
     for index in range(3):
-        if index >= len(points) or index >= len(suggestion_boxes):
-            outcomes.append("edited")
-            continue
-        point = points[index]
-        box = suggestion_boxes[index]
-        try:
-            px, py = float(point[0]), float(point[1])
-            x1, y1, x2, y2 = (float(v) for v in box[:4])
-            inside = (
-                x1 - padding <= px <= x2 + padding
-                and y1 - padding <= py <= y2 + padding
-            )
-        except (TypeError, ValueError, IndexError):
-            inside = False
-        outcomes.append("accepted" if inside else "edited")
+        point = points[index] if index < len(points) else None
+        box = (
+            suggestion_boxes[index]
+            if isinstance(suggestion_boxes, list)
+            and index < len(suggestion_boxes)
+            else None
+        )
+        suggested = (
+            suggestion_points[index]
+            if isinstance(suggestion_points, list)
+            and index < len(suggestion_points)
+            else None
+        )
+        accepted = _click_point_accepted(
+            point,
+            box,
+            suggested,
+            padding=padding,
+            tolerance=tolerance,
+        )
+        outcomes.append("accepted" if accepted else "edited")
     return outcomes
+
+
+def evaluate_saved_click_suggestion(
+    entry: dict,
+) -> tuple[str | None, list[str] | None]:
+    """根据当前最终点和已保存的模型建议重新计算接受/修改状态。"""
+    stored_outcome = entry.get("suggestion_outcome")
+    stored_points = entry.get("suggestion_point_outcomes")
+    if not any(
+        entry.get(key)
+        for key in (
+            "suggestion_outcome",
+            "suggestion_point_outcomes",
+            "suggestion_points",
+            "suggestion_boxes",
+            "suggestion_model",
+        )
+    ):
+        return None, None
+    points = entry.get("points") or []
+    suggestion_points = entry.get("suggestion_points") or []
+    boxes = entry.get("suggestion_boxes") or []
+    if len(points) == 3 and (
+        len(suggestion_points) >= 3 or len(boxes) >= 3
+    ):
+        return (
+            click_suggestion_outcome(points, boxes, suggestion_points),
+            click_suggestion_point_outcomes(points, boxes, suggestion_points),
+        )
+    outcome = stored_outcome if stored_outcome in ("accepted", "edited") else None
+    outcomes = stored_points if isinstance(stored_points, list) else None
+    return outcome, outcomes
 
 
 def normalize_click_suggestion(payload, points: list[list[int]]) -> dict | None:
@@ -203,13 +283,15 @@ def normalize_click_suggestion(payload, points: list[list[int]]) -> dict | None:
     point_margins = clean_scores("point_assignment_margins") or clean_scores(
         "point_margins"
     )
-    point_outcomes = click_suggestion_point_outcomes(points, boxes)
+    point_outcomes = click_suggestion_point_outcomes(
+        points, boxes, suggestion_points
+    )
     return {
         "model": str(payload.get("model") or "")[:64],
         "confidence": confidence_value,
         "points": suggestion_points,
         "boxes": boxes,
-        "outcome": click_suggestion_outcome(points, boxes),
+        "outcome": click_suggestion_outcome(points, boxes, suggestion_points),
         "point_confidences": point_confidences,
         "point_margins": point_margins,
         "point_outcomes": point_outcomes,

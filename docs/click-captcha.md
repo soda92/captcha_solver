@@ -237,11 +237,13 @@ are available; `sum` remains best on the current validation split. An ensemble
 test (smoke2 + cleanbg union/intersection) did not beat smoke2 on exact clicks,
 so it is not enabled by default.
 Label click mode accepts at most three points. When a sample saved after model
-detection is compared against its suggested target boxes, the Gallery records
-`suggestion_outcome` as `accepted` if all three final points stay inside their
-corresponding detected boxes (3 px padding, ignoring minor moves), otherwise
-`edited`; Gallery shows accepted/edited/manual counts like the VONE accuracy
-panel.
+detection is compared against the saved model suggestion, the Gallery records
+`suggestion_outcome` as `accepted` only if all three final points stay within
+6 px of their suggested points; moving to another glyph or another part of the
+box is `edited` (legacy entries without `suggestion_points` fall back to staying
+inside the suggested box ±3 px). Stats and Review re-evaluate stored samples on
+read, so later point edits cannot leave a stale `accepted` result; Gallery shows
+accepted/edited/manual counts like the VONE accuracy panel.
 The same source → target crop row (`PairPreviews.svelte`) is shown on Label and
 Review.
 

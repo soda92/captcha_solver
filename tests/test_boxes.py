@@ -17,6 +17,8 @@ from clickcaptcha.labeler.boxes import (
     boxes_from_proposal,
     clean_stored_boxes,
     click_suggestion_outcome,
+    click_suggestion_point_outcomes,
+    evaluate_saved_click_suggestion,
     export_boxes,
     normalize_boxes,
     normalize_click_suggestion,
@@ -121,37 +123,72 @@ class BoxHelpersTest(unittest.TestCase):
 
     def test_click_suggestion_outcome_ignores_minor_moves(self):
         boxes = [[10, 10, 30, 30], [40, 10, 60, 30], [70, 10, 90, 30]]
+        points = [[20, 20], [50, 20], [80, 20]]
+        self.assertEqual(click_suggestion_outcome(points, boxes), "accepted")
         self.assertEqual(
-            click_suggestion_outcome([[20, 20], [50, 20], [80, 20]], boxes),
+            click_suggestion_outcome(points, boxes, points),
             "accepted",
         )
         self.assertEqual(
-            click_suggestion_outcome([[12, 28], [58, 12], [72, 22]], boxes),
+            click_suggestion_outcome([[16, 24], [53, 16], [75, 18]], boxes, points),
             "accepted",
         )
         self.assertEqual(
-            click_suggestion_outcome([[20, 20], [54, 20], [80, 20]], boxes),
-            "accepted",
-        )
-        self.assertEqual(
-            click_suggestion_outcome([[50, 20], [20, 20], [80, 20]], boxes),
+            click_suggestion_outcome([[20, 20], [54, 20], [86, 24]], boxes, points),
             "edited",
         )
         self.assertEqual(
-            click_suggestion_outcome([[20, 20], [50, 20]], boxes),
+            click_suggestion_outcome([[50, 20], [20, 20], [80, 20]], boxes, points),
+            "edited",
+        )
+        self.assertEqual(
+            click_suggestion_outcome([[20, 20], [50, 20]], boxes, points),
             "edited",
         )
         suggestion = normalize_click_suggestion(
             {
                 "model": "atrust_yolo_smoke2.pt",
                 "confidence": 0.61,
-                "points": [[20, 20], [50, 20], [80, 20]],
+                "points": points,
                 "boxes": boxes,
             },
             [[50, 20], [20, 20], [80, 20]],
         )
         self.assertEqual(suggestion["outcome"], "edited")
         self.assertEqual(suggestion["confidence"], 0.61)
+
+        # 移动到同一目标框另一角/另一字形也算 edited，而不是仅凭框内判断。
+        box3 = [49, 29, 80, 61]
+        suggested3 = [[20, 20], [50, 20], [65, 45]]
+        final3 = [[20, 20], [50, 20], [82, 28]]
+        self.assertEqual(
+            click_suggestion_outcome(
+                final3, [[10, 10, 30, 30], [40, 10, 60, 30], box3], suggested3
+            ),
+            "edited",
+        )
+        self.assertEqual(
+            click_suggestion_point_outcomes(
+                final3, [[10, 10, 30, 30], [40, 10, 60, 30], box3], suggested3
+            ),
+            ["accepted", "accepted", "edited"],
+        )
+        self.assertEqual(
+            evaluate_saved_click_suggestion(
+                {
+                    "points": final3,
+                    "suggestion_points": suggested3,
+                    "suggestion_boxes": [[10, 10, 30, 30], [40, 10, 60, 30], box3],
+                    "suggestion_outcome": "accepted",
+                    "suggestion_point_outcomes": [
+                        "accepted",
+                        "accepted",
+                        "accepted",
+                    ],
+                }
+            ),
+            ("edited", ["accepted", "accepted", "edited"]),
+        )
 
     def test_dedupe_glyph_boxes_prefers_click_and_merges_target_order(self):
         boxes = [

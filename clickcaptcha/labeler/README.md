@@ -97,3 +97,6 @@ The Svelte UI lives in `../webui` and talks only to `web.py`'s JSON endpoints.
 - VONE and PHIS/EasyConnect samples are separate stores and must not be mixed.
 - Fetch failures back off and reset the TLS session; repeated
   `RemoteDisconnected` usually means the IP is being throttled, not a lockout.
+- Save/edit/detect actions emit structured `labeler_audit {json}` info lines
+  (model, suggestion/final points, per-point moves, accepted/edited outcome and
+  box counts) to the server log, e.g. `rg labeler_audit /tmp/opencode/labeler.log`.

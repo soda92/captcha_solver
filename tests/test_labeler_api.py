@@ -95,6 +95,54 @@ class LabelerAPITest(unittest.TestCase):
         )
         self.assertEqual((updated["width"], updated["height"]), (272, 216))
 
+    def test_saved_suggestion_outcome_is_recomputed_after_point_edits(self):
+        points = [[20, 20], [50, 20], [82, 28]]
+        extra = {
+            "suggestion_model": "atrust_yolo_smoke2.pt",
+            "suggestion_points": [[20, 20], [50, 20], [65, 45]],
+            "suggestion_boxes": [
+                [10, 10, 30, 30],
+                [40, 10, 60, 30],
+                [49, 29, 80, 61],
+            ],
+            "suggestion_outcome": "accepted",
+            "suggestion_point_outcomes": ["accepted", "accepted", "accepted"],
+        }
+        save_sample(
+            sample_root=self.samples,
+            provider="atrust",
+            image_path=self.image,
+            gateway="g",
+            kind="click",
+            points=points,
+            extra=extra,
+        )
+        entries = self.client.get("/api/labeled/list").get_json()["entries"]
+        self.assertEqual(entries[0]["suggestion_outcome"], "edited")
+        self.assertEqual(
+            entries[0]["suggestion_point_outcomes"],
+            ["accepted", "accepted", "edited"],
+        )
+        stats = self.client.get("/api/stats").get_json()["model_accuracy"]
+        self.assertEqual((stats["accepted"], stats["edited"]), (0, 1))
+        self.assertEqual(stats["points"][2]["accepted"], 0)
+        sha = entries[0]["image_sha256"]
+        response = self.client.post(
+            "/api/labeled/boxes",
+            json={
+                "sha": sha,
+                "boxes": [{"role": "glyph", "box": [10, 10, 30, 30]}],
+                "points": points,
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        stored = load_index(self.samples, "atrust")[0]
+        self.assertEqual(stored["suggestion_outcome"], "edited")
+        self.assertEqual(
+            stored["suggestion_point_outcomes"],
+            ["accepted", "accepted", "edited"],
+        )
+
     def test_relabel_moves_back_to_queue(self):
         save_sample(
             sample_root=self.samples,
