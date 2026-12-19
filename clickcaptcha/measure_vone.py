@@ -129,8 +129,9 @@ def main(argv=None) -> int:
     parser.add_argument("--max-errors", type=int, default=3)
     parser.add_argument(
         "--save-samples",
-        action="store_true",
-        help="store gateway-accepted answers as verified samples (assisted)",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="store gateway-accepted answers as verified samples (assisted; default: on)",
     )
     parser.add_argument(
         "--solver-cmd",
@@ -139,8 +140,9 @@ def main(argv=None) -> int:
     parser.add_argument("--solver-timeout", type=float, default=20.0)
     parser.add_argument(
         "--save-rejected",
-        action="store_true",
-        help="copy gateway-rejected captchas into the labeler inbox for manual relabeling",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="copy gateway-rejected captchas into the labeler inbox for manual relabeling (default: on)",
     )
     parser.add_argument(
         "--rejected-inbox",

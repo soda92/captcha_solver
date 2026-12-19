@@ -143,11 +143,13 @@ Run politely (each verification is a real login attempt; 12 s + jitter spacing):
 
 ./.venv/bin/python -m clickcaptcha.measure_vone \
   --count 30 --interval 12 --jitter 3 \
-  --solver-cmd /tmp/vonesolve --save-samples --save-rejected
+  --solver-cmd /tmp/vonesolve
 ```
 
-- `--save-samples` stores gateway-accepted answers as verified samples.
-- `--save-rejected` copies rejected captcha images into the labeler VONE inbox
+- `--save-samples` (default on; disable with `--no-save-samples`) stores
+  gateway-accepted answers as verified samples.
+- `--save-rejected` (default on; disable with `--no-save-rejected`) copies
+  rejected captcha images into the labeler VONE inbox
   (`captcha-inbox/vone/`) with `source: "live-measure-miss"` and the model's
   predicted code, so they can be manually relabeled in the WebUI. They appear
   as `no verify` images because their original `cgid` is gone; saving them
