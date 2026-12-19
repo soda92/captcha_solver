@@ -4,6 +4,8 @@
   import { api } from "../lib/api.ts";
   import { t as i18nT } from "../lib/i18n.ts";
 
+  export let provider = "";
+
   let models = [];
   let dataset = null;
   let atrust = null;
@@ -64,7 +66,8 @@
   });
 </script>
 
-<p class="hint">{tr("models.hint")}</p>
+<p class="hint">{provider === "atrust" ? tr("models.atrustHint") : tr("models.hint")}</p>
+{#if provider !== "atrust"}
 {#if dataset?.labeled}
   <p class="hint">
     {tr("models.datasetContext", {
@@ -177,7 +180,9 @@
     {/each}
   </div>
 {/if}
+{/if}
 
+{#if provider !== "vone"}
 <section class="atrust-models">
   <h2>{tr("models.atrustTitle")}</h2>
   <p class="hint">{tr("models.atrustHint")}</p>
@@ -261,3 +266,4 @@
     {/if}
   {/if}
 </section>
+{/if}

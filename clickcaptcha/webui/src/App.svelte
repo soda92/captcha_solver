@@ -888,7 +888,7 @@ import TrainTab from "./components/TrainTab.svelte";
       onChanged={refreshStats}
     />
   {:else if tab === "models"}
-    <ModelsTab />
+    <ModelsTab {provider} />
   {:else if tab === "train"}
     <TrainTab />
   {:else if tab === "eval"}
