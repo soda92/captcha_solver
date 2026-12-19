@@ -56,10 +56,40 @@ def _load_solver():
     return solve_image
 
 
+_CLICK_MODEL_CACHE: dict[str, object] = {}
+
+
+def _load_click_model():
+    """加载并缓存当前 aTrust YOLO 检测器。"""
+    from clickcaptcha.pipeline import default_model_path, load_yolo
+
+    path = default_model_path()
+    if not path.is_file():
+        raise FileNotFoundError(f"YOLO model not found: {path}")
+    key = f"{path}:{path.stat().st_mtime_ns}"
+    if key not in _CLICK_MODEL_CACHE:
+        _CLICK_MODEL_CACHE.clear()
+        _CLICK_MODEL_CACHE[key] = load_yolo(path)
+    return _CLICK_MODEL_CACHE.get(key), path.name
+
+
+def _predict_click_with_model(image_path: Path) -> tuple[dict, str]:
+    """运行当前 YOLO + 背景清理 + embedder 端到端流水线。"""
+    from clickcaptcha.pipeline import solve_image
+
+    model, model_name = _load_click_model()
+    result = solve_image(image_path, model)
+    return result, model_name
+
+
 def predict_sample(image_path: Path, expected: list[list[int]]) -> dict:
-    """对单个已标注样本运行求解器，并与保存的点进行比较。"""
-    solve = _load_solver()
-    result = solve(image_path)
+    """对单个已标注样本运行当前模型流水线，并与保存的点进行比较。"""
+    try:
+        result, model_name = _predict_click_with_model(image_path)
+    except Exception:  # noqa: BLE001 - YOLO 不可用时退回模板匹配基线
+        solve = _load_solver()
+        result = solve(image_path)
+        model_name = "template"
     comparison = compare_points(expected, result.get("coordinates") or [])
     return {
         "coordinates": result.get("coordinates") or [],
@@ -68,6 +98,9 @@ def predict_sample(image_path: Path, expected: list[list[int]]) -> dict:
         "errors": comparison["errors"],
         "exact": comparison["exact"],
         "tolerance": EVAL_TOLERANCE,
+        "model": model_name,
+        "point_confidences": result.get("point_confidences") or [],
+        "conflicts": result.get("conflicts") or [],
     }
 
 

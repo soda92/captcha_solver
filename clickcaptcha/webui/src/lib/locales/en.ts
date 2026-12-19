@@ -352,7 +352,7 @@ export const en = {
   "review.matchesLabel": "· matches the label",
   "review.editsFromLabel": "· {distance} edit(s) from the label",
   "review.confidence": "· confidence {confidence} (margin {margin})",
-  "review.solverLine": "Solver: confidence {confidence}, {result} (≤{tolerance}px); errors: [{errors}] px",
+  "review.solverLine": "Model {model}: confidence {confidence}, {result} (≤{tolerance}px); errors: [{errors}] px",
   "review.accepted": "accepted",
   "review.miss": "miss",
   "review.prev": "← Previous",

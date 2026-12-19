@@ -1000,7 +1000,11 @@
     {#if prediction && prediction.coordinates && !editing}
       {#each prediction.coordinates as point, i}
         <span class="marker predicted"
-              title={tr("review.errorPx", { value: prediction.errors?.[i] ?? "?" })}
+              title={`${tr("review.errorPx", { value: prediction.errors?.[i] ?? "?" })}${
+                prediction.point_confidences?.[i] != null
+                  ? ` · ${Math.round(Number(prediction.point_confidences[i]) * 100)}%`
+                  : ""
+              }`}
               style={`left:${(point[0] / natural.w) * 100}%;top:${(point[1] / natural.h) * 100}%`}>
           {i + 1}
         </span>
@@ -1191,6 +1195,7 @@
     {:else if prediction}
       <p class="hint">
         {tr("review.solverLine", {
+          model: prediction.model || "model",
           confidence: prediction.confidence,
           result: prediction.exact ? tr("review.accepted") : tr("review.miss"),
           tolerance: prediction.tolerance,

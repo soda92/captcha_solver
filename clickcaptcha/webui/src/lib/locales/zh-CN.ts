@@ -354,7 +354,7 @@ export const zhCN: Record<MessageKey, string> = {
   "review.matchesLabel": "· 与标签一致",
   "review.editsFromLabel": "· 与标签相差 {distance} 处",
   "review.confidence": "· 置信度 {confidence}（间隔 {margin}）",
-  "review.solverLine": "求解器：置信度 {confidence}，{result}（≤{tolerance} 像素）；误差：[{errors}] 像素",
+  "review.solverLine": "模型 {model}：置信度 {confidence}，{result}（≤{tolerance} 像素）；误差：[{errors}] 像素",
   "review.accepted": "通过",
   "review.miss": "未通过",
   "review.prev": "← 上一个",

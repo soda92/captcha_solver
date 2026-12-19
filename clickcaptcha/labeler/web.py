@@ -202,7 +202,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
     app.json.ensure_ascii = False
     work_lock = threading.Lock()
     prediction_lock = threading.Lock()
-    predictions: dict[tuple[str, str], dict] = {}
+    predictions: dict[tuple, dict] = {}
     inbox_suggestions: dict[tuple, dict | None] = {}
     history_cache: dict[tuple[str, str, str], dict] = {}
     history_model_key: list[object] = [None]
@@ -1200,15 +1200,13 @@ def create_site(contexts: list[LabelerContext], webui: Path):
     @app.post("/api/labeled/delete")
     def api_delete():
         payload = request.get_json(silent=True) or {}
-        context = current_context(payload)
-        predictions.pop((context.provider, str(payload.get("sha", ""))), None)
+        predictions.clear()
         return review_action("delete", payload)
 
     @app.post("/api/labeled/relabel")
     def api_relabel():
         payload = request.get_json(silent=True) or {}
-        context = current_context(payload)
-        predictions.pop((context.provider, str(payload.get("sha", ""))), None)
+        predictions.clear()
         return review_action("relabel", payload)
 
     @app.post("/api/labeled/detect-boxes")
@@ -1333,8 +1331,25 @@ def create_site(contexts: list[LabelerContext], webui: Path):
             return fail(500, str(exc))
         if updated is None:
             return fail(404, "sample not found in index", "sample_not_found")
-        predictions.pop((context.provider, sha), None)
+        predictions.clear()
         return jsonify({"ok": True, "label": label})
+
+    def click_model_tag() -> tuple:
+        from ..backgrounds import default_background_model_path
+        from ..pipeline import default_embedder_path, default_model_path
+
+        parts = []
+        for path in (
+            default_model_path(),
+            default_embedder_path(),
+            default_background_model_path(),
+        ):
+            try:
+                stat = path.stat()
+                parts.append((str(path), stat.st_mtime_ns, stat.st_size))
+            except OSError:
+                parts.append((str(path), None, None))
+        return tuple(parts)
 
     @app.post("/api/labeled/predict")
     def api_predict():
@@ -1343,7 +1358,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
         sha = str(payload.get("sha", ""))
         if not sha:
             return fail(400, "sha is required", "invalid_input")
-        key = (context.provider, sha)
+        key = (context.provider, sha, click_model_tag())
         with prediction_lock:
             if key in predictions:
                 return jsonify(predictions[key])
