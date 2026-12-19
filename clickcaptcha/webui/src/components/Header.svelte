@@ -57,7 +57,7 @@
       title={paused ? "Resume automatic fetching" : "Pause automatic fetching"}
       on:click={() => dispatch("toggleFetch")}
     >
-      {paused ? "Resume" : "Pause"}
+      {paused ? "Resume fetching" : "Stop fetching"}
     </button>
     <button class="theme" title="Keyboard help (?)" on:click={() => dispatch("help")}>?</button>
     <select

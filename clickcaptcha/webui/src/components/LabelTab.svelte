@@ -29,6 +29,8 @@
   export let prefetch = 0;
   export let queue = 0;
   export let verifyEnabled = false;
+  export let paused = false;
+  export let onToggleFetch = () => {};
 
   export let selectedPoint = null;
   export let onAddPoint = () => {};
@@ -710,6 +712,15 @@
       class:active={textView === "queue"}
       on:click={() => setTextView("queue")}
     >Queue ({queue})</button>
+    <button
+      class="secondary"
+      class:active={paused}
+      title={paused ? "Resume automatic CAPTCHA fetching" : "Stop automatic CAPTCHA fetching"}
+      on:click={onToggleFetch}
+    >{paused ? "Resume fetching" : "Stop fetching"}</button>
+    {#if paused}
+      <span class="status">fetch paused</span>
+    {/if}
   </div>
 {/if}
 {#if mode !== "click" && textView === "queue"}

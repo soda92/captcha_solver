@@ -752,6 +752,8 @@ import TrainTab from "./components/TrainTab.svelte";
       {verifyEnabled}
       prefetch={stats.prefetch}
       queue={stats.queue || 0}
+      paused={Boolean(stats.paused)}
+      onToggleFetch={toggleFetch}
       onAddPoint={addPoint}
       onUndo={undo}
       onClear={clearPoints}
