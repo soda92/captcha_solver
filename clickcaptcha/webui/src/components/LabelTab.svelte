@@ -22,6 +22,7 @@
   import {
     normalizeBox,
     normalizeProposalTarget,
+    pointConfidenceLevel,
     suggestionFromDetect,
   } from "../lib/models.ts";
   import { clampPoint } from "../lib/pointEditing.ts";
@@ -91,6 +92,7 @@
   let selectedModel = "";
   let activeModel = "";
   let detecting = false;
+  let lastSuggestion = null;
   $: tr = $i18nT;
   $: overlapStack =
     editBoxes && hoverPoint
@@ -270,6 +272,7 @@
       photoStart = 0;
       activeModel = "";
       detecting = false;
+      lastSuggestion = null;
       onSuggestionChange(null);
       bgFiltered = "";
       bgFilterName = "";
@@ -492,7 +495,9 @@
       pointsKey = nextPoints.map((point) => point.join(",")).join(";");
       onSetPoints(nextPoints);
       applyProposal(data.proposal || {}, true, true, nextPoints);
-      onSuggestionChange(suggestionFromDetect(data, activeModel));
+      const suggestion = suggestionFromDetect(data, activeModel);
+      lastSuggestion = suggestion;
+      onSuggestionChange(suggestion);
       pushToast(
         tr("label.detectedPoints", {
           count: nextPoints.length,
@@ -523,9 +528,67 @@
     photoStart = 0;
     promptChars = "";
     pointsKey = "";
+    lastSuggestion = null;
     onSuggestionChange(null);
     onSetPoints([]);
     syncBoxes();
+  }
+
+  function pointConfidence(index) {
+    const values = lastSuggestion?.point_confidences;
+    if (!Array.isArray(values) || index >= values.length) return null;
+    const value = Number(values[index]);
+    return Number.isFinite(value) ? value : null;
+  }
+
+  function pointMargin(index) {
+    const values = lastSuggestion?.point_margins;
+    if (!Array.isArray(values) || index >= values.length) return null;
+    const value = Number(values[index]);
+    return Number.isFinite(value) ? value : null;
+  }
+
+  function pointHasConflict(index) {
+    return (lastSuggestion?.conflicts || []).some((conflict) =>
+      (conflict.points || []).includes(index + 1),
+    );
+  }
+
+  function pointConfidenceClass(index) {
+    const confidence = pointConfidence(index);
+    if (confidence == null) return "";
+    return pointConfidenceLevel(
+      confidence,
+      pointMargin(index),
+      pointHasConflict(index),
+    );
+  }
+
+  function pointMarkerTitle(index) {
+    let title =
+      mode === "click"
+        ? tr("label.pointTitle", { n: index + 1 })
+        : "";
+    const confidence = pointConfidence(index);
+    if (confidence != null) {
+      title += ` · ${Math.round(confidence * 100)}%`;
+      const margin = pointMargin(index);
+      if (margin != null) title += ` · Δ${Math.round(margin * 100)}%`;
+    }
+    return title || undefined;
+  }
+
+  function pointCandidateTitle(index) {
+    const candidates = lastSuggestion?.top_candidates?.[index] || [];
+    return candidates
+      .slice(0, 3)
+      .map(
+        (candidate) =>
+          `#${Number(candidate.index) + 1}: ${Math.round(
+            Number(candidate.score) * 100,
+          )}% @ ${(candidate.center || []).join(",")}`,
+      )
+      .join("\n");
   }
 
   function updateBox(id, nextBox) {
@@ -1015,9 +1078,10 @@
             class:editable={mode === "click" && !editBoxes}
             class:selected={selectedPoint === index}
             class:dragging={pointDrag && pointDrag.index === index}
-            title={mode === "click"
-              ? tr("label.pointTitle", { n: index + 1 })
-              : undefined}
+            class:conf-low={mode === "click" && pointConfidenceClass(index) === "low"}
+            class:conf-medium={mode === "click" && pointConfidenceClass(index) === "medium"}
+            class:conf-high={mode === "click" && pointConfidenceClass(index) === "high"}
+            title={pointMarkerTitle(index)}
             on:pointerdown={(event) => startPointDrag(event, index)}
             on:click={(event) => event.stopPropagation()}
             on:contextmenu={(event) => {
@@ -1242,6 +1306,32 @@
           </span>
         {/if}
       </div>
+      {#if lastSuggestion?.point_confidences?.length}
+        <div
+          class="point-confidence-row"
+          title={tr("label.pointConfidenceTitle")}
+        >
+          {#each lastSuggestion.point_confidences as confidence, index}
+            <span
+              class={`tag point-conf-tag ${pointConfidenceClass(index)}`}
+              title={pointCandidateTitle(index)}
+            >
+              #{index + 1} {Math.round(Number(confidence) * 100)}%{#if pointMargin(index) != null}
+                · Δ{Math.round(Number(pointMargin(index)) * 100)}%{/if}{#if pointHasConflict(index)}
+                !{/if}
+            </span>
+          {/each}
+          {#if lastSuggestion.conflicts?.length}
+            <span class="tag warn-tag" title={tr("label.conflictDetectedTitle")}>
+              {tr("label.conflictDetected", {
+                points: lastSuggestion.conflicts
+                  .map((item) => (item.points || []).join("↔"))
+                  .join(", "),
+              })}
+            </span>
+          {/if}
+        </div>
+      {/if}
       {#if modelAccuracy}
         <div
           class="model-accuracy-widget"

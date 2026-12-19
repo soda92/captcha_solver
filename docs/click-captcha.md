@@ -225,7 +225,13 @@ Detect points runs the full YOLO + prompt-matching pipeline and fills the ordere
 1,2,3 click points and boxes just like manual clicks; Reset detection clears them.
 The matcher blends template correlation with the fine-tuned embedder similarity
 when `embedder_ft.pt` exists, and background-cleaned inputs are used automatically
-when `atrust_backgrounds.npz` exists.
+when `atrust_backgrounds.npz` exists. `/api/detect` additionally returns
+per-point confidence, row/assignment margins, top candidates, and overlap /
+occupancy conflict flags; the Label page colors point markers by confidence
+(red / amber / green), shows per-point chips with margins, and saves those
+signals in `suggestion_*` metadata. Assignment experiment modes
+`--assignment-mode sum|row_z|row_norm` are available; `sum` remains best on the
+current validation split.
 Label click mode accepts at most three points. When a sample saved after model
 detection is compared against its suggested target boxes, the Gallery records
 `suggestion_outcome` as `accepted` if all three final points stay inside their

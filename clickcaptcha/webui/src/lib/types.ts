@@ -58,11 +58,28 @@ export interface ProposalResponse {
   glyph_boxes?: ProposalBox[];
 }
 
+export interface PointConflict {
+  points: number[];
+  reason: "overlap" | "occupies" | "close" | string;
+}
+
+export interface TopCandidate {
+  index: number;
+  score: number;
+  box: BoxRect;
+  center: Point;
+}
+
 export interface DetectResponse {
   points: Point[];
   confidence: number;
   detector_model?: string | null;
   proposal: ProposalResponse;
+  point_confidences?: number[];
+  point_row_margins?: number[];
+  point_assignment_margins?: number[];
+  conflicts?: PointConflict[];
+  top_candidates?: TopCandidate[][];
 }
 
 export interface PersistedBox {
@@ -81,6 +98,11 @@ export interface ClickSuggestion {
   confidence: number;
   points: Point[];
   boxes: BoxRect[];
+  point_confidences?: number[];
+  point_margins?: number[];
+  conflicts?: PointConflict[];
+  top_candidates?: TopCandidate[][];
+  point_outcomes?: Array<"accepted" | "edited">;
 }
 
 export interface LabeledTextSuggestion {
@@ -115,6 +137,9 @@ export interface LabeledEntry {
   suggestion_confidence?: number | null;
   suggestion_points?: Point[];
   suggestion_boxes?: BoxRect[];
+  suggestion_point_confidences?: number[];
+  suggestion_point_margins?: number[];
+  suggestion_point_outcomes?: Array<"accepted" | "edited">;
   [key: string]: unknown;
 }
 

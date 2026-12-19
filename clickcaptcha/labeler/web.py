@@ -401,6 +401,18 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                     extra["suggestion_points"] = suggestion["points"]
                     extra["suggestion_boxes"] = suggestion["boxes"]
                     extra["suggestion_outcome"] = suggestion["outcome"]
+                    if suggestion.get("point_confidences"):
+                        extra["suggestion_point_confidences"] = suggestion[
+                            "point_confidences"
+                        ]
+                    if suggestion.get("point_margins"):
+                        extra["suggestion_point_margins"] = suggestion[
+                            "point_margins"
+                        ]
+                    if suggestion.get("point_outcomes"):
+                        extra["suggestion_point_outcomes"] = suggestion[
+                            "point_outcomes"
+                        ]
                 saved = save_sample(
                     sample_root=context.sample_root,
                     provider=context.provider,
@@ -1108,6 +1120,14 @@ def create_site(contexts: list[LabelerContext], webui: Path):
             {
                 "points": points,
                 "confidence": result.get("confidence", 0.0),
+                "point_confidences": result.get("point_confidences") or [],
+                "point_row_margins": result.get("point_row_margins") or [],
+                "point_assignment_margins": result.get(
+                    "point_assignment_margins"
+                )
+                or [],
+                "conflicts": result.get("conflicts") or [],
+                "top_candidates": result.get("top_candidates") or [],
                 "detector_model": proposal.get("detector_model"),
                 "proposal": proposal,
             }

@@ -326,6 +326,8 @@ class BoxAPITest(unittest.TestCase):
                 "model": "atrust_yolo_smoke2.pt",
                 "confidence": 0.55,
                 "points": [[20, 20], [50, 20], [80, 20]],
+                "point_confidences": [0.8, 0.7, 0.6],
+                "point_assignment_margins": [0.12, 0.08, 0.04],
                 "boxes": [[10, 10, 30, 30], [40, 10, 60, 30], [70, 10, 90, 30]],
             },
         }
@@ -335,6 +337,14 @@ class BoxAPITest(unittest.TestCase):
         self.assertEqual(entry["suggestion_outcome"], "accepted")
         self.assertEqual(entry["suggestion_model"], "atrust_yolo_smoke2.pt")
         self.assertEqual(len(entry["suggestion_boxes"]), 3)
+        self.assertEqual(entry["suggestion_point_confidences"], [0.8, 0.7, 0.6])
+        self.assertEqual(
+            entry["suggestion_point_margins"], [0.12, 0.08, 0.04]
+        )
+        self.assertEqual(
+            entry["suggestion_point_outcomes"],
+            ["accepted", "accepted", "accepted"],
+        )
         stats = self.client.get("/api/stats").get_json()
         self.assertEqual(stats["model_accuracy"]["accepted"], 1)
         self.assertEqual(stats["model_accuracy"]["edited"], 0)

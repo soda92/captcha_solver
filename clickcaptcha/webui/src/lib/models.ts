@@ -61,7 +61,34 @@ export function suggestionFromDetect(
     confidence: Number(data.confidence ?? 0),
     points,
     boxes,
+    point_confidences: data.point_confidences || [],
+    point_margins:
+      data.point_assignment_margins || data.point_row_margins || [],
+    conflicts: data.conflicts || [],
+    top_candidates: data.top_candidates || [],
   };
+}
+
+export type ConfidenceLevel = "low" | "medium" | "high";
+
+/** 根据分数和分配 margin 给每个点分级；冲突/low margin 优先标红或标黄。 */
+export function pointConfidenceLevel(
+  confidence: number | null | undefined,
+  margin: number | null | undefined,
+  conflicted = false,
+): ConfidenceLevel {
+  if (conflicted) return "low";
+  if (margin != null && Number.isFinite(margin)) {
+    if (margin < 0.04) return "low";
+    if (margin < 0.1) return "medium";
+    return "high";
+  }
+  if (confidence != null && Number.isFinite(confidence)) {
+    if (confidence < 0.45) return "low";
+    if (confidence < 0.6) return "medium";
+    return "high";
+  }
+  return "medium";
 }
 
 /** 汇总 Gallery 中模型辅助保存的接受 / 修改 / 手动数量。 */

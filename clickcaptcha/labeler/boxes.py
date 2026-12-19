@@ -159,12 +159,50 @@ def normalize_click_suggestion(payload, points: list[list[int]]) -> dict | None:
         confidence_value = round(float(confidence), 3)
     except (TypeError, ValueError):
         confidence_value = None
+
+    def clean_scores(key):
+        raw = payload.get(key) or []
+        if not isinstance(raw, list):
+            return []
+        result = []
+        for value in raw[:3]:
+            try:
+                result.append(round(float(value), 3))
+            except (TypeError, ValueError):
+                return []
+        return result
+
+    point_confidences = clean_scores("point_confidences")
+    point_margins = clean_scores("point_assignment_margins") or clean_scores(
+        "point_margins"
+    )
+    # 每个点单独按对应检测框判断 accepted / edited。
+    point_outcomes = []
+    for index in range(3):
+        if index >= len(points) or index >= len(boxes):
+            point_outcomes.append("edited")
+            continue
+        point = points[index]
+        box = boxes[index]
+        try:
+            px, py = float(point[0]), float(point[1])
+            x1, y1, x2, y2 = (float(v) for v in box[:4])
+            inside = (
+                x1 - 3.0 <= px <= x2 + 3.0
+                and y1 - 3.0 <= py <= y2 + 3.0
+            )
+        except (TypeError, ValueError, IndexError):
+            inside = False
+        point_outcomes.append("accepted" if inside else "edited")
     return {
         "model": str(payload.get("model") or "")[:64],
         "confidence": confidence_value,
         "points": suggestion_points,
         "boxes": boxes,
         "outcome": click_suggestion_outcome(points, boxes),
+        "point_confidences": point_confidences,
+        "point_margins": point_margins,
+        "point_outcomes": point_outcomes,
     }
 
 

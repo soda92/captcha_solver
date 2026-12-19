@@ -99,6 +99,15 @@ main { padding: 14px 18px 20px; max-width: 980px; margin: 0 auto; }
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
 }
 .marker.review { background: rgba(82, 196, 26, 0.9); z-index: 2; }
+.marker.conf-low {
+  box-shadow: 0 0 0 2px #ff4d4f, 0 1px 4px rgba(0, 0, 0, 0.4);
+}
+.marker.conf-medium {
+  box-shadow: 0 0 0 2px #faad14, 0 1px 4px rgba(0, 0, 0, 0.4);
+}
+.marker.conf-high {
+  box-shadow: 0 0 0 2px #52c41a, 0 1px 4px rgba(0, 0, 0, 0.4);
+}
 .marker.predicted {
   width: 22px;
   height: 22px;
@@ -485,6 +494,16 @@ kbd {
 }
 .action-dock .toolbar { margin: 4px 0; }
 .action-dock .hint { margin: 0; }
+.point-confidence-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+.point-conf-tag { font-size: 11px; }
+.point-conf-tag.low { color: #ff4d4f; border-color: #ff4d4f; }
+.point-conf-tag.medium { color: #faad14; border-color: #faad14; }
+.point-conf-tag.high { color: #52c41a; border-color: #52c41a; }
 .model-accuracy-widget {
   margin-top: 8px;
   padding-top: 7px;

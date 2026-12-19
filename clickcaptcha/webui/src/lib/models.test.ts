@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   normalizeBox,
   normalizeProposalTarget,
+  pointConfidenceLevel,
   serializeBox,
   serializeBoxes,
   suggestionFromDetect,
@@ -116,6 +117,15 @@ test("suggestionFromDetect sorts target boxes and keeps 3 points", () => {
     }),
     null,
   );
+});
+
+test("pointConfidenceLevel prioritizes conflicts and margins", () => {
+  assert.equal(pointConfidenceLevel(0.9, 0.2, false), "high");
+  assert.equal(pointConfidenceLevel(0.9, 0.06, false), "medium");
+  assert.equal(pointConfidenceLevel(0.9, 0.02, false), "low");
+  assert.equal(pointConfidenceLevel(0.9, 0.2, true), "low");
+  assert.equal(pointConfidenceLevel(0.68, null, false), "high");
+  assert.equal(pointConfidenceLevel(0.5, null, false), "medium");
 });
 
 test("summarizeClickGallery counts accepted, edited and manual", () => {

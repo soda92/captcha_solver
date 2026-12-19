@@ -24,7 +24,12 @@ import numpy as np
 
 from clickcaptcha.backgrounds import DEFAULT_CLEAN_THRESHOLD
 from clickcaptcha.labeler.config import default_samples
-from clickcaptcha.labeler.geometry import dedupe_detection_boxes
+from clickcaptcha.labeler.geometry import (
+    _iou,
+    _is_duplicate_box,
+    _point_in_box,
+    dedupe_detection_boxes,
+)
 from clickcaptcha.labeler.store import load_index
 from clickcaptcha.solver import _match_template, caption_start, caption_templates
 
@@ -141,6 +146,18 @@ def _local_match_score(
     return float(score), int(mx + xa), int(my + ya)
 
 
+def _assignment_objective(similarity: np.ndarray, mode: str) -> np.ndarray:
+    """按实验模式构造分配矩阵；默认保持原始分数求和。"""
+    if mode == "row_z":
+        mean = similarity.mean(axis=1, keepdims=True)
+        std = np.maximum(similarity.std(axis=1, keepdims=True), 1e-6)
+        return (similarity - mean) / std
+    if mode == "row_norm":
+        row_max = np.maximum(similarity.max(axis=1, keepdims=True), 1e-6)
+        return similarity / row_max
+    return similarity
+
+
 def match_candidates(
     gray: np.ndarray,
     start: int,
@@ -150,6 +167,7 @@ def match_candidates(
     *,
     embedder=None,
     embedder_weight: float = EMBEDDER_WEIGHT,
+    assignment_mode: str = "sum",
 ) -> dict:
     """将提示字形与 YOLO 候选框匹配，并返回预测的中心点。"""
     if len(glyph_boxes) != 3:
@@ -188,21 +206,88 @@ def match_candidates(
         except Exception:  # noqa: BLE001 - 嵌入模型为可选增强
             pass
 
-    best_choice = None
-    best_score = -1e9
-    for choice in itertools.permutations(range(len(candidate_boxes)), 3):
-        score = sum(similarity[i, choice[i]] for i in range(3))
-        if score > best_score:
-            best_score = score
-            best_choice = choice
-    assert best_choice is not None
+    objective = _assignment_objective(similarity, assignment_mode)
+    ranked = [
+        (
+            choice,
+            sum(float(objective[i, choice[i]]) for i in range(3)),
+        )
+        for choice in itertools.permutations(range(len(candidate_boxes)), 3)
+    ]
+    best_choice, best_score = max(ranked, key=lambda item: item[1])
     coordinates = [[centers[j][0], centers[j][1]] for j in best_choice]
-    confidence = min(float(similarity[i, best_choice[i]]) for i in range(3))
+    point_confidences = [
+        float(similarity[i, best_choice[i]]) for i in range(3)
+    ]
+    confidence = min(point_confidences)
+    point_row_margins = []
+    for i in range(3):
+        chosen = best_choice[i]
+        others = [
+            float(similarity[i, j])
+            for j in range(len(candidate_boxes))
+            if j != chosen
+        ]
+        runner_up = max(others) if others else float(similarity[i, chosen])
+        point_row_margins.append(float(similarity[i, chosen]) - runner_up)
+    point_assignment_margins = []
+    for i in range(3):
+        alternatives = [
+            score
+            for choice, score in ranked
+            if choice[i] != best_choice[i]
+        ]
+        best_alternative = max(alternatives) if alternatives else best_score
+        point_assignment_margins.append(best_score - best_alternative)
+    chosen_boxes = [candidate_boxes[j][:4] for j in best_choice]
+    conflicts = []
+    for i in range(3):
+        for j in range(i + 1, 3):
+            box_i = chosen_boxes[i]
+            box_j = chosen_boxes[j]
+            point_i = centers[best_choice[i]]
+            point_j = centers[best_choice[j]]
+            if _is_duplicate_box(box_i, box_j, 0.1) or _iou(box_i, box_j) > 0.1:
+                reason = "overlap"
+            elif _point_in_box(point_i[0], point_i[1], box_j) or _point_in_box(
+                point_j[0], point_j[1], box_i
+            ):
+                reason = "occupies"
+            elif math.hypot(point_i[0] - point_j[0], point_i[1] - point_j[1]) < 8:
+                reason = "close"
+            else:
+                continue
+            conflicts.append({"points": [i + 1, j + 1], "reason": reason})
+    top_candidates = []
+    for i in range(3):
+        order = sorted(
+            range(len(candidate_boxes)),
+            key=lambda j: -float(similarity[i, j]),
+        )[:3]
+        top_candidates.append(
+            [
+                {
+                    "index": int(j),
+                    "score": round(float(similarity[i, j]), 3),
+                    "box": [int(round(v)) for v in candidate_boxes[j][:4]],
+                    "center": [int(centers[j][0]), int(centers[j][1])],
+                }
+                for j in order
+            ]
+        )
     return {
         "coordinates": coordinates,
         "confidence": round(max(0.0, confidence), 3),
         "candidates": len(candidate_boxes),
         "scores": [[round(float(v), 3) for v in row] for row in similarity],
+        "assignments": list(best_choice),
+        "point_confidences": [round(v, 3) for v in point_confidences],
+        "point_row_margins": [round(v, 3) for v in point_row_margins],
+        "point_assignment_margins": [
+            round(v, 3) for v in point_assignment_margins
+        ],
+        "conflicts": conflicts,
+        "top_candidates": top_candidates,
     }
 
 
@@ -219,6 +304,7 @@ def solve_image(
     embedder=None,
     embedder_weight: float = EMBEDDER_WEIGHT,
     no_embedder: bool = False,
+    assignment_mode: str = "sum",
 ) -> dict:
     image = cv2.imread(str(image_path), cv2.IMREAD_COLOR)
     if image is None:
@@ -250,6 +336,7 @@ def solve_image(
         boxes,
         embedder=embedder,
         embedder_weight=embedder_weight,
+        assignment_mode=assignment_mode,
     )
     result["detector_boxes"] = len(boxes)
     return result
@@ -304,6 +391,7 @@ def evaluate_pipeline(
     embedder=None,
     embedder_weight: float = EMBEDDER_WEIGHT,
     no_embedder: bool = False,
+    assignment_mode: str = "sum",
 ) -> dict:
     model = load_yolo(model_path or default_model_path())
     if not no_embedder and embedder is None:
@@ -385,6 +473,7 @@ def evaluate_pipeline(
                 boxes,
                 embedder=embedder,
                 embedder_weight=embedder_weight,
+                assignment_mode=assignment_mode,
             )
         except Exception:  # noqa: BLE001 - 字幕/匹配器失败
             failures += 1
@@ -486,6 +575,11 @@ def main(argv=None) -> int:
     )
     parser.add_argument("--no-embedder", action="store_true")
     parser.add_argument("--embedder-weight", type=float, default=EMBEDDER_WEIGHT)
+    parser.add_argument(
+        "--assignment-mode",
+        choices=("sum", "row_z", "row_norm"),
+        default="sum",
+    )
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     if not args.evaluate:
@@ -511,6 +605,7 @@ def main(argv=None) -> int:
         clean_threshold=args.clean_threshold,
         embedder_weight=args.embedder_weight,
         no_embedder=args.no_embedder,
+        assignment_mode=args.assignment_mode,
     )
     if args.json:
         print(json.dumps(result, indent=2))
