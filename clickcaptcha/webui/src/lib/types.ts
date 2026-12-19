@@ -10,7 +10,8 @@ export type BoxSource =
   | "detector"
   | "yolo"
   | "template"
-  | "match";
+  | "match"
+  | "residual";
 export type SuggestionOutcome = "accepted" | "edited";
 export type ProviderMode = "click" | "text";
 

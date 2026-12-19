@@ -24,6 +24,7 @@ from .geometry import (
     _assign_yolo_boxes,
     _clamp_box,
     _iou,
+    _is_duplicate_box,
     _nearest_yolo_box,  # noqa: F401
     _point_box_cost,  # noqa: F401
     _point_box_distance,  # noqa: F401
@@ -591,6 +592,135 @@ def clean_stored_boxes(
     return counts
 
 
+def repair_auto_boxes(
+    sample_root: Path,
+    provider: str = "atrust",
+    *,
+    backup_path: Path | None = None,
+    verbose: bool = True,
+) -> dict:
+    """用背景残差修复 auto 样本：去掉多余框、补齐缺失字形框到 6 个。"""
+    import cv2
+    import numpy as np
+
+    from .. import backgrounds
+
+    model = backgrounds.load_default_background_model()
+    directory = provider_dir(sample_root, provider)
+    index_path = directory / "index.jsonl"
+    try:
+        lines = index_path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return {"total": 0, "updated": 0, "boxes_before": 0, "boxes_after": 0}
+    if backup_path is not None:
+        backup_path.parent.mkdir(parents=True, exist_ok=True)
+        backup_path.write_text(
+            "\n".join(lines) + ("\n" if lines else ""), encoding="utf-8"
+        )
+    counts = {"total": 0, "updated": 0, "boxes_before": 0, "boxes_after": 0}
+    if model is None:
+        return counts
+    out_lines = []
+    for line in lines:
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError:
+            out_lines.append(line)
+            continue
+        if (
+            (entry.get("kind") or "click") != "click"
+            or entry.get("boxes_source") != "auto"
+            or not entry.get("boxes")
+        ):
+            out_lines.append(line)
+            continue
+        glyphs = [box for box in entry["boxes"] if box.get("role") == "glyph"]
+        if len(glyphs) == 6:
+            out_lines.append(line)
+            continue
+        image_path = resolve_sample_image(sample_root, provider, entry)
+        if image_path is None:
+            out_lines.append(line)
+            continue
+        image = cv2.imread(str(image_path), cv2.IMREAD_COLOR)
+        if image is None:
+            out_lines.append(line)
+            continue
+        template = backgrounds.match_background(image, model)
+        if template is None:
+            out_lines.append(line)
+            continue
+        counts["total"] += 1
+        counts["boxes_before"] += len(glyphs)
+        diff, mask = backgrounds.residual_mask(image, template, threshold=25)
+        targets = [box for box in glyphs if box.get("target_order") is not None]
+        distractors = [box for box in glyphs if box.get("target_order") is None]
+
+        def residual_score(box):
+            x1, y1, x2, y2 = box["box"]
+            crop = diff[max(0, y1) : y2 + 1, max(0, x1) : x2 + 1]
+            return float((crop >= 25).mean()) if crop.size else 0.0
+
+        if len(glyphs) > 6:
+            distractors.sort(key=residual_score, reverse=True)
+            distractors = distractors[: max(0, 6 - len(targets))]
+        new_glyphs = targets + distractors
+        if len(new_glyphs) < 6:
+            binary = mask.astype(np.uint8)
+            binary = cv2.morphologyEx(
+                binary,
+                cv2.MORPH_CLOSE,
+                cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3)),
+            )
+            component_count, labels, stats, _ = cv2.connectedComponentsWithStats(
+                binary, 8
+            )
+            components = []
+            for k in range(1, component_count):
+                x, y, w, h, area = stats[k]
+                if area < 25 or w < 5 or h < 5 or w > 80 or h > 80:
+                    continue
+                score = float(diff[labels == k].sum())
+                components.append((score, [int(x), int(y), int(x + w - 1), int(y + h - 1)]))
+            components.sort(key=lambda item: item[0], reverse=True)
+            existing = [box["box"] for box in new_glyphs]
+            for _score, box in components:
+                if len(new_glyphs) >= 6:
+                    break
+                if any(_is_duplicate_box(box, item) for item in existing):
+                    continue
+                new_glyphs.append(
+                    {
+                        "role": "glyph",
+                        "box": box,
+                        "source": "residual",
+                    }
+                )
+                existing.append(box)
+        if len(new_glyphs) != len(glyphs):
+            entry["boxes"] = [
+                box for box in entry["boxes"] if box.get("role") != "glyph"
+            ] + new_glyphs
+            counts["boxes_after"] += len(new_glyphs)
+            counts["updated"] += 1
+            if verbose:
+                print(
+                    f"repaired {entry.get('label')}: {len(glyphs)} -> {len(new_glyphs)} boxes",
+                    flush=True,
+                )
+        else:
+            counts["boxes_after"] += len(glyphs)
+        out_lines.append(json.dumps(entry, ensure_ascii=False))
+    if counts["updated"]:
+        tmp = index_path.with_name(".index.jsonl.tmp")
+        tmp.write_text(
+            "\n".join(out_lines) + ("\n" if out_lines else ""), encoding="utf-8"
+        )
+        os.chmod(tmp, 0o600)
+        tmp.replace(index_path)
+    return counts
+
+
 def _crop(image, box: list[int], padding: int):
     x1 = max(0, box[0] - padding)
     y1 = max(0, box[1] - padding)
@@ -622,6 +752,7 @@ def export_boxes(
     reviewed_only: bool = False,
     min_glyphs: int = 0,
     max_glyphs: int = 0,
+    clean_background: bool = False,
 ) -> dict:
     """导出 YOLO 场景框 + 提示/目标裁剪图 + pairs.jsonl。
 
@@ -630,6 +761,15 @@ def export_boxes(
     """
     from PIL import Image
 
+    bg_model = None
+    if clean_background:
+        from .. import backgrounds
+
+        bg_model = backgrounds.load_default_background_model()
+        if bg_model is None:
+            raise RuntimeError(
+                "no background model; run python -m clickcaptcha.backgrounds build"
+            )
     entries = [
         entry
         for entry in load_index(samples_root, provider)
@@ -664,6 +804,7 @@ def export_boxes(
         "reviewed_only": reviewed_only,
         "min_glyphs": min_glyphs,
         "max_glyphs": max_glyphs,
+        "clean_background": clean_background,
     }
     for entry in entries:
         sha = str(entry.get("image_sha256") or "")
@@ -706,7 +847,18 @@ def export_boxes(
             prompt_y = [b["box"][1] for b in boxes if b["role"] == "prompt"]
             photo_start = min(prompt_y) if prompt_y else height
         scene_height = max(1, min(height, photo_start))
-        scene = image.crop((0, 0, width, scene_height))
+        if bg_model is not None:
+            import cv2
+            import numpy as np
+
+            from .. import backgrounds
+
+            full_bgr = cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2BGR)
+            cleaned_bgr, _ = backgrounds.clean_image(full_bgr, bg_model)
+            cleaned_rgb = cv2.cvtColor(cleaned_bgr, cv2.COLOR_BGR2RGB)
+            scene = Image.fromarray(cleaned_rgb[:scene_height])
+        else:
+            scene = image.crop((0, 0, width, scene_height))
         val = (
             int(hashlib.sha1(sha.encode()).hexdigest()[:8], 16) / 0xFFFFFFFF
             < val_fraction

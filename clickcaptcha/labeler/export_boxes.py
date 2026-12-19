@@ -40,6 +40,11 @@ def main(argv=None) -> int:
         default=0,
         help="skip samples with more glyph boxes after deduplication",
     )
+    parser.add_argument(
+        "--clean-background",
+        action="store_true",
+        help="replace non-glyph photo pixels using the background template",
+    )
     args = parser.parse_args(argv)
     summary = export_boxes(
         args.samples,
@@ -49,6 +54,7 @@ def main(argv=None) -> int:
         reviewed_only=args.reviewed_only,
         min_glyphs=args.min_glyphs,
         max_glyphs=args.max_glyphs,
+        clean_background=args.clean_background,
     )
     print(json.dumps(summary, indent=2))
     return 0

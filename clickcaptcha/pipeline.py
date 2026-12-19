@@ -30,6 +30,29 @@ from clickcaptcha.solver import _match_template, caption_start, caption_template
 MODELS_DIR = Path(__file__).resolve().parent / "models"
 LOCAL_PATCH = 56
 LOCAL_PAD = 12
+EMBEDDER_WEIGHT = 0.25
+_EMBEDDER_CACHE: dict[str, object] = {}
+
+
+def default_embedder_path() -> Path:
+    return MODELS_DIR / "embedder_ft.pt"
+
+
+def load_matching_embedder(path: Path | str | None = None):
+    """加载用于候选字形打分的 fine-tuned embedder；缺失或依赖不全时返回 None。"""
+    model_path = Path(path) if path else default_embedder_path()
+    if not model_path.is_file():
+        return None
+    key = f"{model_path}:{model_path.stat().st_mtime_ns}"
+    if key not in _EMBEDDER_CACHE:
+        try:
+            from clickcaptcha.embed_solver import load_embedder
+
+            _EMBEDDER_CACHE.clear()
+            _EMBEDDER_CACHE[key] = load_embedder(model_path)
+        except Exception:  # noqa: BLE001 - 可选依赖
+            return None
+    return _EMBEDDER_CACHE.get(key)
 
 
 def default_model_path() -> Path:
@@ -123,6 +146,9 @@ def match_candidates(
     caption: np.ndarray,
     glyph_boxes: list[list[int]],
     candidate_boxes: list[tuple[float, float, float, float, float]],
+    *,
+    embedder=None,
+    embedder_weight: float = EMBEDDER_WEIGHT,
 ) -> dict:
     """将提示字形与 YOLO 候选框匹配，并返回预测的中心点。"""
     if len(glyph_boxes) != 3:
@@ -144,6 +170,22 @@ def match_candidates(
         for cand_index, box in enumerate(candidate_boxes):
             score, _mx, _my = _local_match_score(scene, template, box[:4])
             similarity[prompt_index, cand_index] = score
+    if embedder is not None and embedder_weight:
+        try:
+            from clickcaptcha.embed_solver import _embed
+            from clickcaptcha.trainer.real_data import _caption_crop, _scene_crop
+
+            anchors = [
+                _caption_crop(gray, start, glyph) for glyph in glyph_boxes
+            ]
+            anchor_emb = _embed(embedder, anchors)
+            candidate_emb = _embed(
+                embedder,
+                [_scene_crop(gray, [center[0], center[1]]) for center in centers],
+            )
+            similarity += embedder_weight * (anchor_emb @ candidate_emb.T)
+        except Exception:  # noqa: BLE001 - 嵌入模型为可选增强
+            pass
 
     best_choice = None
     best_score = -1e9
@@ -172,6 +214,9 @@ def solve_image(
     device: str = "cpu",
     background_model=None,
     no_background: bool = False,
+    embedder=None,
+    embedder_weight: float = EMBEDDER_WEIGHT,
+    no_embedder: bool = False,
 ) -> dict:
     image = cv2.imread(str(image_path), cv2.IMREAD_COLOR)
     if image is None:
@@ -186,12 +231,22 @@ def solve_image(
         )
         if bg_model is not None:
             image, _ = backgrounds.clean_image(image, bg_model)
+    if not no_embedder and embedder is None:
+        embedder = load_matching_embedder()
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     start = caption_start(gray)
     caption, glyph_boxes = caption_templates(gray, start)
     scene = image[:start]
     boxes = detect_boxes(model, scene, conf=conf, imgsz=imgsz, device=device)
-    result = match_candidates(gray, start, caption, glyph_boxes, boxes)
+    result = match_candidates(
+        gray,
+        start,
+        caption,
+        glyph_boxes,
+        boxes,
+        embedder=embedder,
+        embedder_weight=embedder_weight,
+    )
     result["detector_boxes"] = len(boxes)
     return result
 
@@ -241,8 +296,13 @@ def evaluate_pipeline(
     tolerance: float = 15.0,
     background_model=None,
     no_background: bool = False,
+    embedder=None,
+    embedder_weight: float = EMBEDDER_WEIGHT,
+    no_embedder: bool = False,
 ) -> dict:
     model = load_yolo(model_path or default_model_path())
+    if not no_embedder and embedder is None:
+        embedder = load_matching_embedder()
     bg_model = None
     if not no_background:
         from clickcaptcha import backgrounds
@@ -310,7 +370,15 @@ def evaluate_pipeline(
             ):
                 detector_hits += 1
         try:
-            result = match_candidates(gray, start, caption, glyph_boxes, boxes)
+            result = match_candidates(
+                gray,
+                start,
+                caption,
+                glyph_boxes,
+                boxes,
+                embedder=embedder,
+                embedder_weight=embedder_weight,
+            )
         except Exception:  # noqa: BLE001 - 字幕/匹配器失败
             failures += 1
             continue
@@ -406,6 +474,8 @@ def main(argv=None) -> int:
     parser.add_argument("--tolerance", type=float, default=15.0)
     parser.add_argument("--background-model", type=Path, default=None)
     parser.add_argument("--no-background", action="store_true")
+    parser.add_argument("--no-embedder", action="store_true")
+    parser.add_argument("--embedder-weight", type=float, default=EMBEDDER_WEIGHT)
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     if not args.evaluate:
@@ -428,6 +498,8 @@ def main(argv=None) -> int:
         tolerance=args.tolerance,
         background_model=bg_model,
         no_background=args.no_background,
+        embedder_weight=args.embedder_weight,
+        no_embedder=args.no_embedder,
     )
     if args.json:
         print(json.dumps(result, indent=2))

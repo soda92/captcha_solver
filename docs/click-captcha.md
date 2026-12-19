@@ -174,8 +174,9 @@ uv run --extra click python -m clickcaptcha.labeler.backfill_boxes \
   --provider atrust --samples datasets
 ```
 
-`datasets/atrust/index.jsonl` (220 samples, with reviewed boxes cleaned of
-duplicates) and the live store are backfilled with `boxes_source: "auto"`. Export YOLO labels + matching crops:
+`datasets/atrust/index.jsonl` (236 samples, with reviewed boxes cleaned of
+duplicates and incomplete auto boxes repaired from residual masks) and the live
+store are backfilled with `boxes_source: "auto"`. Export YOLO labels + matching crops:
 
 ```bash
 uv run --extra click python -m clickcaptcha.labeler.export_boxes \
@@ -375,7 +376,7 @@ Also: [janzd/awesome-scene-text](https://github.com/janzd/awesome-scene-text) (c
 
 1. Train a small **YOLOv8n** on the public Chinese click dataset (one `char`
    class, or `char` + `target` as in MgArcher).
-2. Export the 220 aTrust box annotations with `labeler.export_boxes`
+2. Export the 236 aTrust box annotations with `labeler.export_boxes`
    (scene crops above the caption strip, `glyph` class) and fine-tune the
    detector; review auto boxes in the labeler's Edit boxes / Review filters
    first.
