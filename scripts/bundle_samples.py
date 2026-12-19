@@ -15,6 +15,7 @@ import json
 import shutil
 from pathlib import Path
 
+from clickcaptcha.labeler.box_suggestions import evaluate_saved_click_suggestion
 from clickcaptcha.labeler.store import load_index
 
 DROP = {"_file", "gateway", "profile", "cgid"}
@@ -34,6 +35,12 @@ def bundle(source: Path, dest: Path, providers: list[str]) -> None:
             record["kind"] = record.get("kind") or (
                 "text" if provider == "vone" else "click"
             )
+            if record["kind"] == "click":
+                outcome, outcomes = evaluate_saved_click_suggestion(record)
+                if outcome is not None:
+                    record["suggestion_outcome"] = outcome
+                if outcomes is not None:
+                    record["suggestion_point_outcomes"] = outcomes
             image = Path(entry.get("_file") or "")
             if not image.is_file():
                 continue
