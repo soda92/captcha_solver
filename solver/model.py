@@ -19,7 +19,39 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 
-class CRNN(nn.Module):
+class _ConvBackbone(nn.Module):
+    """四个 Conv+BN 块组成的共享特征提取器。
+
+    输出 ``(B, 256, 1, T)``：高度被池化到 1，宽度保留为 CTC 的时间维。
+    保持 ``conv1..conv4`` 和 ``bn1..bn4`` 的属性名不变，以兼容
+    ``model_phis.pth`` 以及已有 VONE 检查点的 state_dict 键名。
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.conv1 = nn.Conv2d(1, 32, kernel_size=3, padding=1)
+        self.bn1 = nn.BatchNorm2d(32)
+        self.conv2 = nn.Conv2d(32, 64, kernel_size=3, padding=1)
+        self.bn2 = nn.BatchNorm2d(64)
+        self.conv3 = nn.Conv2d(64, 128, kernel_size=3, padding=1)
+        self.bn3 = nn.BatchNorm2d(128)
+        self.conv4 = nn.Conv2d(128, 256, kernel_size=3, padding=1)
+        self.bn4 = nn.BatchNorm2d(256)
+
+    def forward_map(self, x):
+        """返回 ``(B, 256, 1, T)`` 的特征图。"""
+        x = F.max_pool2d(F.relu(self.bn1(self.conv1(x))), 2)
+        x = F.max_pool2d(F.relu(self.bn2(self.conv2(x))), 2)
+        x = F.max_pool2d(F.relu(self.bn3(self.conv3(x))), (2, 1))
+        x = F.max_pool2d(F.relu(self.bn4(self.conv4(x))), (4, 1))
+        return x
+
+    def forward_sequence(self, x):
+        """返回时间优先的序列 ``(T, B, 256)``。"""
+        return self.forward_map(x).squeeze(2).permute(2, 0, 1)
+
+
+class CRNN(_ConvBackbone):
     """带线性序列头的 CRNN（用于 PHIS/EasyConnect 验证码）。
 
     期望输入形状：``(B, 1, 32, 100)`` = (批大小, 灰度通道, 高度, 宽度)。
@@ -29,52 +61,17 @@ class CRNN(nn.Module):
 
     def __init__(self, num_classes, dropout=0.0):
         super().__init__()
-        # 输入：1 x 32 x 100
-        #
-        # CNN 块 1：32x100 -> 16x50
-        self.conv1 = nn.Conv2d(1, 32, kernel_size=3, padding=1)
-        self.bn1 = nn.BatchNorm2d(32)
-        self.pool1 = nn.MaxPool2d(2, 2)
-
-        # CNN 块 2：16x50 -> 8x25
-        self.conv2 = nn.Conv2d(32, 64, kernel_size=3, padding=1)
-        self.bn2 = nn.BatchNorm2d(64)
-        self.pool2 = nn.MaxPool2d(2, 2)
-
-        # CNN 块 3：只对高度做池化（8x25 -> 4x25）。保留宽度可以为 CTC
-        # 提供更多放置字符的时间步。
-        self.conv3 = nn.Conv2d(64, 128, kernel_size=3, padding=1)
-        self.bn3 = nn.BatchNorm2d(128)
-        self.pool3 = nn.MaxPool2d((2, 1))
-
-        # CNN 块 4：池化剩余的高度（4x25 -> 1x25）。
-        self.conv4 = nn.Conv2d(128, 256, kernel_size=3, padding=1)
-        self.bn4 = nn.BatchNorm2d(256)
-        self.pool4 = nn.MaxPool2d((4, 1))
-
-        # 序列头。该模型刻意使用单个 Linear 层而不是 RNN：速度更快，
-        # 且足以处理固定字体的 4 字符验证码。循环版本见下方的 CRNNBiLSTM。
+        # 序列头刻意使用单个 Linear 层而不是 RNN：速度更快，
+        # 且足以处理固定字体的 4 字符验证码。循环版本见 CRNNBiLSTM。
         self.fc = nn.Linear(256, num_classes)
         self.dropout = nn.Dropout(dropout)
 
     def forward(self, x):
-        # 每个块依次执行：卷积 -> 批归一化 -> ReLU -> 最大池化。
-        x = self.pool1(F.relu(self.bn1(self.conv1(x))))
-        x = self.pool2(F.relu(self.bn2(self.conv2(x))))
-        x = self.pool3(F.relu(self.bn3(self.conv3(x))))
-        x = self.pool4(F.relu(self.bn4(self.conv4(x))))
-
-        # 经过 CNN 后形状为 (B, 256, 1, ~23)。压缩高度维度并交换批
-        # 与时间轴，得到供 CTC 使用的 (T, B, 256) 序列布局。
-        x = x.squeeze(2)  # (B, 256, T)
-        x = x.permute(2, 0, 1)  # (T, B, 256)
-
-        # 将图像特征转换为每个类别的对数概率。
-        x = self.fc(self.dropout(x))  # (T, B, num_classes)
-        return F.log_softmax(x, dim=2)
+        x = self.forward_sequence(x)
+        return F.log_softmax(self.fc(self.dropout(x)), dim=2)
 
 
-class CRNNBiLSTM(nn.Module):
+class CRNNBiLSTM(_ConvBackbone):
     """带双向 LSTM 头的 CRNN（用于原生 200x60 的 VONE 图像）。
 
     当序列头能够参考相邻时间步时，CTC 对齐会稳定得多。只用 Linear 层时，
@@ -83,17 +80,6 @@ class CRNNBiLSTM(nn.Module):
 
     def __init__(self, num_classes, hidden=128, dropout=0.0):
         super().__init__()
-        # 四个 CNN 块。池化倍数的选择使 200x60 的输入高度降为 1，
-        # 同时保留较长的水平序列。
-        self.conv1 = nn.Conv2d(1, 32, kernel_size=3, padding=1)
-        self.bn1 = nn.BatchNorm2d(32)
-        self.conv2 = nn.Conv2d(32, 64, kernel_size=3, padding=1)
-        self.bn2 = nn.BatchNorm2d(64)
-        self.conv3 = nn.Conv2d(64, 128, kernel_size=3, padding=1)
-        self.bn3 = nn.BatchNorm2d(128)
-        self.conv4 = nn.Conv2d(128, 256, kernel_size=3, padding=1)
-        self.bn4 = nn.BatchNorm2d(256)
-
         # 双向 LSTM 会结合左右上下文读取每个特征向量。``bidirectional=True``
         # 意味着输出维度为 2 * hidden，因此后面的 Linear 使用 ``hidden * 2``。
         self.rnn = nn.LSTM(256, hidden, num_layers=1, bidirectional=True)
@@ -101,19 +87,13 @@ class CRNNBiLSTM(nn.Module):
         self.dropout = nn.Dropout(dropout)
 
     def forward(self, x):
-        # 高度先做两次 2 倍池化，再做两次 (高度 2 / 宽度 1) 池化。
-        x = F.max_pool2d(F.relu(self.bn1(self.conv1(x))), 2)
-        x = F.max_pool2d(F.relu(self.bn2(self.conv2(x))), 2)
-        x = F.max_pool2d(F.relu(self.bn3(self.conv3(x))), (2, 1))
-        x = F.max_pool2d(F.relu(self.bn4(self.conv4(x))), (4, 1))
-
         # (B, 256, 1, W) -> (W, B, 256)：供 LSTM 和 CTC 使用的时间优先布局。
-        x = x.squeeze(2).permute(2, 0, 1)
+        x = self.forward_sequence(x)
         x, _ = self.rnn(x)
         return F.log_softmax(self.fc(self.dropout(x)), dim=2)
 
 
-class CRNNGru(nn.Module):
+class CRNNGru(_ConvBackbone):
     """带单向 GRU 序列头的 CRNN（BiLSTM 的轻量折中方案）。
 
     VONE 原生 200x60 输入；相比 BiLSTM，单向 GRU 参数量约一半，且纯 Go 只
@@ -123,24 +103,12 @@ class CRNNGru(nn.Module):
 
     def __init__(self, num_classes, hidden=128, dropout=0.0):
         super().__init__()
-        self.conv1 = nn.Conv2d(1, 32, kernel_size=3, padding=1)
-        self.bn1 = nn.BatchNorm2d(32)
-        self.conv2 = nn.Conv2d(32, 64, kernel_size=3, padding=1)
-        self.bn2 = nn.BatchNorm2d(64)
-        self.conv3 = nn.Conv2d(64, 128, kernel_size=3, padding=1)
-        self.bn3 = nn.BatchNorm2d(128)
-        self.conv4 = nn.Conv2d(128, 256, kernel_size=3, padding=1)
-        self.bn4 = nn.BatchNorm2d(256)
         self.rnn = nn.GRU(256, hidden, num_layers=1, bidirectional=False)
         self.fc = nn.Linear(hidden, num_classes)
         self.dropout = nn.Dropout(dropout)
 
     def forward(self, x):
-        x = F.max_pool2d(F.relu(self.bn1(self.conv1(x))), 2)
-        x = F.max_pool2d(F.relu(self.bn2(self.conv2(x))), 2)
-        x = F.max_pool2d(F.relu(self.bn3(self.conv3(x))), (2, 1))
-        x = F.max_pool2d(F.relu(self.bn4(self.conv4(x))), (4, 1))
-        x = x.squeeze(2).permute(2, 0, 1)
+        x = self.forward_sequence(x)
         x, _ = self.rnn(x)
         return F.log_softmax(self.fc(self.dropout(x)), dim=2)
 
@@ -167,7 +135,7 @@ class Conv1dResidualBlock(nn.Module):
         return F.relu(self.pointwise(self.depthwise(x))) + x
 
 
-class CRNNConv(nn.Module):
+class CRNNConv(_ConvBackbone):
     """线性 CNN + LayerNorm + 残差 Conv1d 时间头（Go 友好）。
 
     与 :class:`CRNN` 的差别仅在序列头：CNN 特征先按时间步做 LayerNorm，
@@ -177,24 +145,13 @@ class CRNNConv(nn.Module):
 
     def __init__(self, num_classes, dropout=0.0, kernel_size=3):
         super().__init__()
-        self.conv1 = nn.Conv2d(1, 32, kernel_size=3, padding=1)
-        self.bn1 = nn.BatchNorm2d(32)
-        self.conv2 = nn.Conv2d(32, 64, kernel_size=3, padding=1)
-        self.bn2 = nn.BatchNorm2d(64)
-        self.conv3 = nn.Conv2d(64, 128, kernel_size=3, padding=1)
-        self.bn3 = nn.BatchNorm2d(128)
-        self.conv4 = nn.Conv2d(128, 256, kernel_size=3, padding=1)
-        self.bn4 = nn.BatchNorm2d(256)
         self.norm = nn.LayerNorm(256)
         self.block = Conv1dResidualBlock(256, kernel_size)
         self.fc = nn.Linear(256, num_classes)
         self.dropout = nn.Dropout(dropout)
 
     def forward(self, x):
-        x = F.max_pool2d(F.relu(self.bn1(self.conv1(x))), 2)
-        x = F.max_pool2d(F.relu(self.bn2(self.conv2(x))), 2)
-        x = F.max_pool2d(F.relu(self.bn3(self.conv3(x))), (2, 1))
-        x = F.max_pool2d(F.relu(self.bn4(self.conv4(x))), (4, 1))
+        x = self.forward_map(x)  # (B, 256, 1, T)
         # (B, 256, 1, T) -> (B, T, 256) 做 LayerNorm，再转回 (B, 256, T)
         x = x.squeeze(2).transpose(1, 2)
         x = self.norm(x)
