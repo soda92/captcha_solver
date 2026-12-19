@@ -227,7 +227,7 @@ def main(argv=None) -> int:
     parser.add_argument("--warmup-epochs", type=int, default=0)
     parser.add_argument("--dropout", type=float, default=0.0)
     parser.add_argument("--collapse-patience", type=int, default=20)
-    parser.add_argument("--collapse-threshold", type=float, default=0.05)
+    parser.add_argument("--collapse-threshold", type=float, default=0.08)
     parser.add_argument("--val-fraction", type=float, default=0.2)
     parser.add_argument("--img-width", type=int, default=200)
     parser.add_argument("--img-height", type=int, default=60)

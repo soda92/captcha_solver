@@ -54,8 +54,9 @@ The Svelte UI lives in `../webui` and talks only to `web.py`'s JSON endpoints.
 | `POST /api/labeled/relabel` | move a sample back to the inbox |
 | `POST /api/labeled/delete` | delete a sample |
 | `POST /api/eval`, `POST /api/calibrate` | click evaluation / threshold calibration |
-| `POST /api/train` | start a background training job (synthetic/finetune/detector/vone) |
-| `GET /api/train/status` | job running flag, elapsed seconds, log |
+| `POST /api/train` | start a background training job (synthetic/finetune/detector/vone/compare_vone) |
+| `POST /api/train/stop` | terminate the running training job |
+| `GET /api/train/status` | job running flag, elapsed seconds, config, log |
 | `GET /api/train/metrics` | last VONE metrics JSON |
 
 ## UI
