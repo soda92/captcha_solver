@@ -61,6 +61,7 @@
   let copiedLink = false;
   let lastEditRequest = -1;
   let hoverPoint = null;
+  let loadedNatural = { w: 0, h: 0 };
   let bgFilter = storedBgFilter();
   let bgFiltered = "";
   let bgFilterSha = "";
@@ -73,11 +74,15 @@
 
   $: entry = entries[index];
   $: kind = entry ? entry.kind || mode : "click";
-  $: natural = { w: (entry && entry.width) || 272, h: (entry && entry.height) || 192 };
+  $: natural =
+    loadedNatural.w && loadedNatural.h
+      ? loadedNatural
+      : { w: (entry && entry.width) || 272, h: (entry && entry.height) || 192 };
   $: pointCount = points.length;
   $: entrySha = entry ? entry.image_sha256 || "" : "";
   $: if (entrySha !== loadedSha) {
     loadedSha = entrySha;
+    loadedNatural = { w: 0, h: 0 };
     editing = false;
     saving = false;
     quickSaving = false;
@@ -97,6 +102,13 @@
       return localStorage.getItem("captcha.bgfilter.v2") !== "0";
     } catch (_) {
       return true;
+    }
+  }
+
+  function onImageLoad(event) {
+    const image = event.currentTarget;
+    if (image?.naturalWidth && image?.naturalHeight) {
+      loadedNatural = { w: image.naturalWidth, h: image.naturalHeight };
     }
   }
 
@@ -946,6 +958,7 @@
     class:box-drawing={editing && drawBox}
   >
     <img bind:this={imgEl} src={shownImage} alt={tr("review.imageAlt")} draggable="false"
+         on:load={onImageLoad}
          style={`width:min(${Math.min(natural.w * 2, 860)}px, max(260px, calc((100vh - 265px) * ${(natural.w / Math.max(1, natural.h)).toFixed(4)})))`} />
     <svg
       bind:this={svgEl}

@@ -66,6 +66,25 @@ class LabelerAPITest(unittest.TestCase):
         self.assertEqual(deleted.status_code, 200)
         self.assertEqual(load_index(self.samples, "atrust"), [])
 
+    def test_list_backfills_missing_dimensions_from_image(self):
+        tall = self.root / "tall.jpg"
+        Image.new("RGB", (272, 216), "white").save(tall, format="JPEG")
+        save_sample(
+            sample_root=self.samples,
+            provider="atrust",
+            image_path=tall,
+            gateway="g",
+            kind="click",
+            points=[[10, 20], [30, 40]],
+        )
+        index = self.samples / "atrust" / "index.jsonl"
+        entry = json.loads(index.read_text(encoding="utf-8").strip())
+        entry.pop("width", None)
+        entry.pop("height", None)
+        index.write_text(json.dumps(entry) + "\n", encoding="utf-8")
+        entries = self.client.get("/api/labeled/list").get_json()["entries"]
+        self.assertEqual((entries[0]["width"], entries[0]["height"]), (272, 216))
+
     def test_relabel_moves_back_to_queue(self):
         save_sample(
             sample_root=self.samples,

@@ -39,9 +39,17 @@ def load_index(samples_root: Path, provider: str) -> list[dict]:
                     entry = json.loads(line)
                 except json.JSONDecodeError:
                     continue
-                entry["_file"] = str(
-                    resolve_sample_image(samples_root, provider, entry) or ""
-                )
+                image_file = resolve_sample_image(samples_root, provider, entry)
+                entry["_file"] = str(image_file or "")
+                # 旧样本/外部导入可能缺少宽高；从图像补齐，避免前端叠加层按错误比例缩放。
+                if image_file and (
+                    not entry.get("width") or not entry.get("height")
+                ):
+                    try:
+                        with Image.open(image_file) as image:
+                            entry["width"], entry["height"] = image.size
+                    except OSError:
+                        pass
                 entries.append(entry)
     except OSError:
         return []
