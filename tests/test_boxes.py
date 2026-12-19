@@ -431,6 +431,15 @@ class BoxAPITest(unittest.TestCase):
         self.assertEqual(payload["template"], 2)
         self.assertTrue(payload["image"].startswith("data:image/png;base64,"))
 
+    def test_atrust_models_endpoint_returns_sections(self):
+        response = self.client.get("/api/atrust/models")
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertIn("models", payload)
+        self.assertIn("background", payload)
+        self.assertIn("embedder", payload)
+        self.assertIn("dataset", payload)
+
     def test_detect_endpoint_returns_ordered_points_and_proposal(self):
         points = [[11, 22], [33, 44], [55, 66]]
         proposal = {

@@ -486,6 +486,20 @@ export const en = {
   "models.architecture": "architecture",
   "models.group": "group",
   "models.datasetContext": "VONE labeled: {labeled} · verified: {verified}",
+  "models.atrustTitle": "aTrust click solver models",
+  "models.atrustHint": "Selectable YOLO glyph detectors, fixed-background template model, and matching embedder for aTrust click CAPTCHAs.",
+  "models.atrustDataset": "aTrust snapshot: {labeled} labeled · {reviewed} reviewed · {usable} usable 6-box samples",
+  "models.atrustDetectors": "YOLO detectors",
+  "models.atrustDefault": "default: {name}",
+  "models.background": "Background templates",
+  "models.backgroundDetail": "counts {counts} · {size}",
+  "models.embedder": "Matching embedder",
+  "models.embedderDetail": "point {point} · exact {exact} · {size}",
+  "models.notFound": "not found",
+  "models.defaultModel": "default",
+  "models.experimentalModel": "experimental",
+  "models.selectInLabel": "Select this detector in the Label page dropdown before pressing Detect.",
+  "models.atrustEmpty": "No aTrust YOLO detector models found in clickcaptcha/models.",
 } as const;
 
 export type MessageKey = keyof typeof en;

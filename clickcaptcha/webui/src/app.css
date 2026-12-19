@@ -330,6 +330,12 @@ kbd {
   z-index: 3;
 }
 
+.atrust-models {
+  margin-top: 26px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.atrust-models h2 { font-size: 16px; margin: 0 0 6px; }
 .train-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));

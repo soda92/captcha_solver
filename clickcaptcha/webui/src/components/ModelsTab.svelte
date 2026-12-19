@@ -6,6 +6,7 @@
 
   let models = [];
   let dataset = null;
+  let atrust = null;
   let loading = false;
   let error = "";
   let archFilter = "all";
@@ -44,9 +45,13 @@
     loading = true;
     error = "";
     try {
-      const data = await api("/api/vone/models");
-      models = data.models || [];
-      dataset = data.dataset || null;
+      const [voneData, clickData] = await Promise.all([
+        api("/api/vone/models"),
+        api("/api/atrust/models"),
+      ]);
+      models = voneData.models || [];
+      dataset = voneData.dataset || null;
+      atrust = clickData;
     } catch (err) {
       error = tr("models.loadFailed", { error: String(err.message || err) });
     } finally {
@@ -172,3 +177,87 @@
     {/each}
   </div>
 {/if}
+
+<section class="atrust-models">
+  <h2>{tr("models.atrustTitle")}</h2>
+  <p class="hint">{tr("models.atrustHint")}</p>
+  {#if atrust?.dataset?.labeled}
+    <p class="hint">
+      {tr("models.atrustDataset", {
+        labeled: atrust.dataset.labeled,
+        reviewed: atrust.dataset.reviewed ?? 0,
+        usable: atrust.dataset.usable ?? 0,
+      })}
+    </p>
+  {/if}
+  {#if atrust}
+    <div class="vone-stats">
+      <div class="vone-stat">
+        <span>{tr("models.atrustDetectors")}</span>
+        <strong>{atrust.models?.length ?? 0}</strong>
+        <span>{tr("models.atrustDefault", {
+          name: atrust.models?.find((item) => item.is_default)?.name || "—",
+        })}</span>
+      </div>
+      <div class="vone-stat">
+        <span>{tr("models.background")}</span>
+        <strong>{atrust.background?.templates ?? 0}</strong>
+        <span>
+          {atrust.background?.present
+            ? tr("models.backgroundDetail", {
+                counts: (atrust.background.counts || []).join(" / ") || "—",
+                size: mb(atrust.background.checkpoint_bytes),
+              })
+            : tr("models.notFound")}
+        </span>
+      </div>
+      <div class="vone-stat">
+        <span>{tr("models.embedder")}</span>
+        <strong>{atrust.embedder?.name || "—"}</strong>
+        <span>
+          {atrust.embedder?.present
+            ? tr("models.embedderDetail", {
+                point: pct(atrust.embedder.metrics?.model_point_accuracy),
+                exact: pct(atrust.embedder.metrics?.model_exact),
+                size: mb(atrust.embedder.checkpoint_bytes),
+              })
+            : tr("models.notFound")}
+        </span>
+      </div>
+    </div>
+    {#if atrust.models?.length}
+      <div class="gallery-grid size-medium">
+        {#each atrust.models as model (model.id)}
+          <article class="gallery-card model-card" class:production={model.is_default}>
+            <div class="model-head">
+              <div>
+                <strong>{model.name}</strong>
+                {#if model.is_default}
+                  <span class="tag ok-tag">{tr("models.defaultModel")}</span>
+                {:else}
+                  <span class="tag">{tr("models.experimentalModel")}</span>
+                {/if}
+              </div>
+              <span class="tag">YOLO</span>
+            </div>
+            <div class="model-metrics">
+              <div>
+                <span>{tr("models.checkpoint")}</span>
+                <strong>{mb(model.checkpoint_bytes)}</strong>
+              </div>
+              <div>
+                <span>{tr("models.generated")}</span>
+                <strong>{model.generated_at || "—"}</strong>
+              </div>
+            </div>
+            <p class="hint model-meta">
+              {tr("models.selectInLabel")}
+            </p>
+          </article>
+        {/each}
+      </div>
+    {:else}
+      <p class="empty">{tr("models.atrustEmpty")}</p>
+    {/if}
+  {/if}
+</section>
