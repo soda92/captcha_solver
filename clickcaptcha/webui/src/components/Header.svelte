@@ -107,6 +107,12 @@
       on:click={(event) => handleTabClick(event, "gallery")}
     >{tr("nav.gallery")}</a>
     <a
+      href={tabHref("models")}
+      class:active={tab === "models"}
+      aria-current={tab === "models" ? "page" : undefined}
+      on:click={(event) => handleTabClick(event, "models")}
+    >{tr("nav.models")}</a>
+    <a
       href={tabHref("eval")}
       class:active={tab === "eval"}
       aria-current={tab === "eval" ? "page" : undefined}

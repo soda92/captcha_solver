@@ -766,6 +766,9 @@ class TrainAuxAPITest(unittest.TestCase):
             payload = response.get_json()
             self.assertIn("comparisons", payload)
             self.assertIn("dataset", payload)
+            models = app.test_client().get("/api/vone/models")
+            self.assertEqual(models.status_code, 200)
+            self.assertIn("models", models.get_json())
 
 
 class TextGalleryAPITest(unittest.TestCase):

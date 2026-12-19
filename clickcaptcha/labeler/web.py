@@ -53,6 +53,7 @@ from .store import (
 )
 
 
+from .routes.models import register_model_routes
 from .routes.train import register_train_routes
 
 @dataclass
@@ -170,6 +171,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
         return response
 
     register_train_routes(app, fail)
+    register_model_routes(app, fail)
 
     def current_context(payload: dict | None = None) -> LabelerContext:
         name = request.args.get("provider", "")

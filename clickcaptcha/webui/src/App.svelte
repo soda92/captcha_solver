@@ -6,6 +6,7 @@
   import Header from "./components/Header.svelte";
   import ToastHost from "./components/ToastHost.svelte";
   import LabelTab from "./components/LabelTab.svelte";
+  import ModelsTab from "./components/ModelsTab.svelte";
   import ReviewTab from "./components/ReviewTab.svelte";
 import TrainTab from "./components/TrainTab.svelte";
   import { api, setProvider } from "./lib/api.ts";
@@ -18,7 +19,7 @@ import TrainTab from "./components/TrainTab.svelte";
     removePointAt,
   } from "./lib/pointEditing.ts";
 
-  const TABS = ["label", "review", "gallery", "train", "eval"];
+  const TABS = ["label", "review", "gallery", "models", "train", "eval"];
 
   function storedTab() {
     try {
@@ -844,6 +845,8 @@ import TrainTab from "./components/TrainTab.svelte";
       }}
       onChanged={refreshStats}
     />
+  {:else if tab === "models"}
+    <ModelsTab />
   {:else if tab === "train"}
     <TrainTab />
   {:else if tab === "eval"}
