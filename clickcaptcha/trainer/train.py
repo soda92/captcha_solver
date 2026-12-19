@@ -89,6 +89,23 @@ def main(argv=None) -> int:
     parser.add_argument("--val-fraction", type=float, default=0.2)
     parser.add_argument("--eval-every", type=int, default=100)
     parser.add_argument("--background-negatives", action="store_true")
+    parser.add_argument(
+        "--curve-aug",
+        action="store_true",
+        help="apply mild nonlinear curve/shear augmentation to scene crops",
+    )
+    parser.add_argument(
+        "--hard-negatives",
+        action="store_true",
+        help="mine hardest same-image glyphs as negatives during fine-tuning",
+    )
+    parser.add_argument("--hard-negative-prob", type=float, default=0.7)
+    parser.add_argument(
+        "--edited-weight",
+        type=float,
+        default=1.0,
+        help="sampling weight for samples with edited suggestion outcome",
+    )
     parser.add_argument("--no-eval", action="store_true")
     args = parser.parse_args(argv)
 
@@ -177,12 +194,25 @@ def main(argv=None) -> int:
                 f"fine-tuning on {len(training)} images, validating on {len(validation)}",
                 flush=True,
             )
+            sample_weights = None
+            if args.edited_weight != 1.0:
+                sample_weights = [
+                    args.edited_weight if sample.get("edited") else 1.0
+                    for sample in training
+                ]
             pairs = RealPairs(
                 training,
                 seed=args.seed,
                 backgrounds=background_patches,
                 background_prob=0.35 if args.background_negatives else 0.0,
+                curve_aug=args.curve_aug,
+                hard_negative_prob=(
+                    args.hard_negative_prob if args.hard_negatives else 0.0
+                ),
+                sample_weights=sample_weights,
             )
+            if args.hard_negatives:
+                pairs.refresh_hard_negatives(model)
             fine_optimizer = optim.Adam(model.parameters(), lr=args.real_lr)
             best_state = None
             best_accuracy = -1.0
@@ -224,6 +254,9 @@ def main(argv=None) -> int:
                         f"(best {best_accuracy:.3f})",
                         flush=True,
                     )
+                    model.train()
+                    if args.hard_negatives:
+                        pairs.refresh_hard_negatives(model)
             if best_state is not None:
                 model.load_state_dict(best_state)
             real_metrics = {
@@ -245,6 +278,11 @@ def main(argv=None) -> int:
             "margin": args.margin,
             "seed": args.seed,
             "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+            "curve_aug": bool(args.curve_aug),
+            "hard_negatives": bool(args.hard_negatives),
+            "hard_negative_prob": args.hard_negative_prob,
+            "edited_weight": args.edited_weight,
+            "background_negatives": bool(args.background_negatives),
             "real": real_metrics,
         },
     }

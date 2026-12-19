@@ -14,6 +14,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageChops
 
+from clickcaptcha.labeler.box_suggestions import evaluate_saved_click_suggestion
 from clickcaptcha.labeler.config import default_samples
 from clickcaptcha.labeler.store import load_index
 from clickcaptcha.solver import caption_start, caption_templates
@@ -75,6 +76,8 @@ def load_real_samples(
         image = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
         if image is None:
             continue
+        outcome, _ = evaluate_saved_click_suggestion(entry)
+        edited = outcome == "edited"
         boxes = entry.get("boxes") or []
         prompts = {
             int(box["order"]): box["box"]
@@ -94,6 +97,7 @@ def load_real_samples(
                     "name": path.name,
                     "anchors": [_box_crop(image, prompts[i]) for i in (1, 2, 3)],
                     "scenes": [_box_crop(image, targets[i]) for i in (1, 2, 3)],
+                    "edited": edited,
                 }
             )
             continue
@@ -123,6 +127,7 @@ def load_real_samples(
                 "name": path.name,
                 "anchors": [_caption_crop(image, start, box) for box in glyphs],
                 "scenes": scenes,
+                "edited": edited,
             }
         )
     return samples
@@ -152,11 +157,41 @@ class RealPairs:
         seed: int = 0,
         backgrounds: list[np.ndarray] | None = None,
         background_prob: float = 0.0,
+        curve_aug: bool = False,
+        hard_negative_prob: float = 0.0,
+        sample_weights: list[float] | None = None,
     ):
         self.samples = samples
         self.backgrounds = backgrounds or []
         self.background_prob = background_prob
+        self.curve_aug = bool(curve_aug)
+        self.hard_negative_prob = float(hard_negative_prob)
+        self.sample_weights = sample_weights
+        self.hard_negatives: dict[tuple[int, int], int] = {}
         self.rng = random.Random(seed)
+
+    def _curve_warp(self, array: np.ndarray) -> np.ndarray:
+        """对场景字形施加轻微的非线性弯曲/错切，模拟验证码扭曲。"""
+        height, width = array.shape[:2]
+        yy, xx = np.mgrid[0:height, 0:width].astype(np.float32)
+        amplitude = self.rng.uniform(0.8, 2.5)
+        phase_x = self.rng.uniform(-np.pi, np.pi)
+        phase_y = self.rng.uniform(-np.pi, np.pi)
+        dx = amplitude * np.sin(
+            np.pi * yy / max(1, height - 1) + phase_x
+        )
+        dy = 0.4 * amplitude * np.sin(
+            np.pi * xx / max(1, width - 1) + phase_y
+        )
+        shear = self.rng.uniform(-0.12, 0.12)
+        dx = dx + shear * (yy - (height - 1) / 2.0)
+        return cv2.remap(
+            array,
+            xx + dx,
+            yy + dy,
+            cv2.INTER_LINEAR,
+            borderMode=cv2.BORDER_REPLICATE,
+        )
 
     def _augment(self, patch: np.ndarray, scene: bool) -> np.ndarray:
         image = Image.fromarray((patch * 255).astype(np.uint8))
@@ -173,14 +208,60 @@ class RealPairs:
             )
             array = np.asarray(image, dtype=np.float32)
             array = array * self.rng.uniform(0.85, 1.15) + self.rng.uniform(-15, 15)
+            if self.curve_aug and self.rng.random() < 0.5:
+                array = self._curve_warp(array)
         else:
             angle = self.rng.uniform(-4, 4)
             image = image.rotate(angle, resample=Image.BICUBIC, fillcolor=255)
             array = np.asarray(image, dtype=np.float32)
         return np.clip(array, 0, 255) / 255.0
 
+    def refresh_hard_negatives(self, model) -> None:
+        """用当前 embedder 为每个样本挑选同一图中最相似的目标字形作为困难负样本。"""
+        if not hasattr(model, "__call__"):
+            return
+        import torch
+
+        was_training = bool(getattr(model, "training", False))
+        model.eval()
+        with torch.no_grad():
+            for sample_index, sample in enumerate(self.samples):
+                anchors = torch.from_numpy(
+                    np.stack([item[None, :, :] for item in sample["anchors"]])
+                ).float()
+                scenes = torch.from_numpy(
+                    np.stack([item[None, :, :] for item in sample["scenes"]])
+                ).float()
+                anchor_emb = model(anchors)
+                scene_emb = model(scenes)
+                similarity = (anchor_emb @ scene_emb.T).cpu().numpy()
+                for index in range(len(sample["scenes"])):
+                    others = [
+                        other
+                        for other in range(len(sample["scenes"]))
+                        if other != index
+                    ]
+                    if not others:
+                        continue
+                    hardest = max(others, key=lambda other: similarity[index, other])
+                    self.hard_negatives[(sample_index, index)] = hardest
+        if was_training:
+            model.train()
+
+    def _sample_index(self) -> int:
+        if (
+            self.sample_weights
+            and len(self.sample_weights) == len(self.samples)
+            and any(weight != 1.0 for weight in self.sample_weights)
+        ):
+            return self.rng.choices(
+                range(len(self.samples)), weights=self.sample_weights, k=1
+            )[0]
+        return self.rng.randrange(len(self.samples))
+
     def triplet(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        sample = self.rng.choice(self.samples)
+        sample_index = self._sample_index()
+        sample = self.samples[sample_index]
         index = self.rng.randrange(3)
         anchor = self._augment(sample["anchors"][index], scene=False)
         positive = self._augment(sample["scenes"][index], scene=True)
@@ -191,6 +272,14 @@ class RealPairs:
         if self.backgrounds and self.rng.random() < self.background_prob:
             # 让嵌入模型学会普通照片纹理不是字形。
             negative_patch = self.rng.choice(self.backgrounds)
+        elif (
+            self.hard_negative_prob > 0
+            and self.rng.random() < self.hard_negative_prob
+            and (sample_index, index) in self.hard_negatives
+        ):
+            negative_patch = sample["scenes"][
+                self.hard_negatives[(sample_index, index)]
+            ]
         else:
             negative_patch = self.rng.choice(candidates)
         negative = self._augment(negative_patch, scene=True)

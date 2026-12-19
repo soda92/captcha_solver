@@ -100,6 +100,34 @@ class EmbedderTest(unittest.TestCase):
         self.assertAlmostEqual(cosine[-1], 0.05)
         self.assertTrue(all(a >= b for a, b in zip(cosine, cosine[1:])))
 
+    def test_real_pairs_curve_aug_and_hard_negative(self):
+        from clickcaptcha.trainer.real_data import RealPairs
+
+        samples = [
+            {
+                "anchors": [np.full((32, 32), 0.2, dtype=np.float32) for _ in range(3)],
+                "scenes": [
+                    np.full((32, 32), 0.3 + 0.1 * i, dtype=np.float32)
+                    for i in range(3)
+                ],
+                "edited": True,
+            }
+        ]
+        pairs = RealPairs(
+            samples,
+            seed=1,
+            curve_aug=True,
+            hard_negative_prob=1.0,
+            sample_weights=[2.0],
+        )
+        pairs.hard_negatives[(0, 0)] = 2
+        anchor, positive, negative = pairs.triplet()
+        for patch in (anchor, positive, negative):
+            self.assertEqual(patch.shape, (32, 32))
+            self.assertGreaterEqual(float(patch.min()), 0.0)
+            self.assertLessEqual(float(patch.max()), 1.0)
+        self.assertFalse(np.allclose(positive, negative))
+
     def test_triplet_loss(self):
         import torch
 

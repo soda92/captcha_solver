@@ -26,12 +26,22 @@ SEED="${SEED:-0}"
 mkdir -p "$RUN_DIR"
 OUT="$RUN_DIR/embedder_ft.pt"
 
+EXTRA_ARGS=()
+if [ "${CURVE_AUG:-0}" = "1" ]; then EXTRA_ARGS+=(--curve-aug); fi
+if [ "${HARD_NEGATIVES:-0}" = "1" ]; then EXTRA_ARGS+=(--hard-negatives); fi
+if [ "${BACKGROUND_NEGATIVES:-0}" = "1" ]; then EXTRA_ARGS+=(--background-negatives); fi
+if [ -n "${EDITED_WEIGHT:-}" ]; then EXTRA_ARGS+=(--edited-weight "$EDITED_WEIGHT"); fi
+if [ -n "${HARD_NEGATIVE_PROB:-}" ]; then
+  EXTRA_ARGS+=(--hard-negative-prob "$HARD_NEGATIVE_PROB")
+fi
+
 "$PYTHON" -m clickcaptcha.trainer.train \
   --steps 0 --init "$BASE_EMBEDDER" \
   --real-steps "$EMBEDDER_STEPS" --batch "$BATCH" \
   --eval-every 100 --val-fraction "$VAL_FRACTION" --seed "$SEED" \
   --samples "$SAMPLES" --provider "$PROVIDER" \
-  --out "$OUT"
+  --out "$OUT" \
+  "${EXTRA_ARGS[@]}"
 
 echo "run dir: $RUN_DIR"
 echo "saved candidate: $OUT"
