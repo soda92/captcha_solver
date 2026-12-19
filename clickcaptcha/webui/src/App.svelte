@@ -647,7 +647,13 @@ import TrainTab from "./components/TrainTab.svelte";
       });
       await loadReview();
       await refreshStats();
-      reviewMessage = tr("msg.boxesSavedReviewed");
+      const allReviewed =
+        Array.isArray(boxes) &&
+        boxes.length > 0 &&
+        boxes.every((box) => Boolean(box.reviewed));
+      reviewMessage = tr(
+        allReviewed ? "msg.boxesSavedReviewed" : "msg.boxesSaved",
+      );
       pushToast(reviewMessage, "ok");
       return data.entry || true;
     } catch (error) {

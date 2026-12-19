@@ -53,6 +53,7 @@ export const en = {
   "msg.fetchPaused": "Automatic fetching is paused.",
   "msg.fetchResumed": "Fetching resumed.",
   "msg.noUnreviewed": "No unreviewed samples in this filter.",
+  "msg.boxesSaved": "Boxes saved.",
   "msg.boxesSavedReviewed": "Boxes saved and marked reviewed.",
   "msg.labelUpdated": "Label updated to {label}.",
   "msg.deleteConfirm": "Delete this labeled sample?",

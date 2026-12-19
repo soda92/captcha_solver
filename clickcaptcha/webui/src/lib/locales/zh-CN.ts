@@ -55,6 +55,7 @@ export const zhCN: Record<MessageKey, string> = {
   "msg.fetchPaused": "已停止自动获取。",
   "msg.fetchResumed": "已继续获取。",
   "msg.noUnreviewed": "当前筛选条件下没有未复核样本。",
+  "msg.boxesSaved": "框已保存。",
   "msg.boxesSavedReviewed": "框已保存并标记为已复核。",
   "msg.labelUpdated": "标签已更新为 {label}。",
   "msg.deleteConfirm": "确定删除这个已标注样本吗？",
