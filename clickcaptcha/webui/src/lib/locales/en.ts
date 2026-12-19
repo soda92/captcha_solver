@@ -424,6 +424,7 @@ export const en = {
   "voneGallery.emptyFilter": "No samples match this filter.",
   "voneGallery.loadFailed": "Could not load VONE gallery: {error}",
   "voneGallery.noModel": "Model scoring is unavailable; showing labels only.",
+  "voneGallery.scored": "scored {scored}/{total}",
 } as const;
 
 export type MessageKey = keyof typeof en;

@@ -426,4 +426,5 @@ export const zhCN: Record<MessageKey, string> = {
   "voneGallery.emptyFilter": "没有符合筛选条件的样本。",
   "voneGallery.loadFailed": "无法加载 VONE 图库：{error}",
   "voneGallery.noModel": "模型评分不可用，仅显示标签。",
+  "voneGallery.scored": "已评分 {scored}/{total}",
 };

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import json
 import math
 import shutil
 import threading
@@ -143,6 +144,9 @@ def create_site(contexts: list[LabelerContext], webui: Path):
     history_cache: dict[tuple[str, str, str], dict] = {}
     history_model_key: list[object] = [None]
     history_lock = threading.Lock()
+    gallery_jobs_lock = threading.Lock()
+    gallery_refreshing: set[str] = set()
+    gallery_errors: dict[str, str] = {}
     webui_root = webui.resolve()
 
     def text_model_key():
@@ -484,7 +488,93 @@ def create_site(contexts: list[LabelerContext], webui: Path):
         context.paused = paused
         return jsonify({"paused": context.paused, "provider": context.provider})
 
-    def collect_text_history(context: LabelerContext, limit: int | None) -> dict:
+    def prediction_cache_path(context: LabelerContext) -> Path:
+        return context.inbox / ".text-prediction-cache.json"
+
+    def maybe_load_prediction_cache(context: LabelerContext, tag: str) -> None:
+        if not tag:
+            return
+        path = prediction_cache_path(context)
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if payload.get("model_tag") != tag or payload.get("provider") != context.provider:
+            return
+        with history_lock:
+            for item in payload.get("entries") or []:
+                sha = str(item.get("sha256") or "")
+                label = str(item.get("label") or "")
+                prediction = item.get("prediction")
+                if sha and label and isinstance(prediction, dict):
+                    history_cache[(context.provider, sha, label)] = prediction
+
+    def save_prediction_cache_locked(context: LabelerContext, tag: str) -> None:
+        if not tag:
+            return
+        entries = [
+            {"sha256": sha, "label": label, "prediction": prediction}
+            for (provider, sha, label), prediction in history_cache.items()
+            if provider == context.provider
+        ]
+        path = prediction_cache_path(context)
+        try:
+            context.inbox.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_name(".text-prediction-cache.tmp")
+            tmp.write_text(
+                json.dumps(
+                    {
+                        "model_tag": tag,
+                        "provider": context.provider,
+                        "entries": entries,
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            tmp.replace(path)
+        except OSError:
+            pass
+
+    def start_gallery_refresh(
+        context: LabelerContext,
+        tag: str,
+        missing: list[tuple[str, str, str]],
+    ) -> None:
+        provider = context.provider
+        with gallery_jobs_lock:
+            if provider in gallery_refreshing or not missing:
+                return
+            gallery_refreshing.add(provider)
+            gallery_errors.pop(provider, None)
+
+        def worker():
+            try:
+                for start in range(0, len(missing), 64):
+                    chunk = missing[start : start + 64]
+                    batch = predict_text_batch(
+                        [(Path(image), label) for _sha, label, image in chunk]
+                    )
+                    with history_lock:
+                        for (sha, label, _image), prediction in zip(chunk, batch):
+                            if prediction is not None:
+                                history_cache[(provider, sha, label)] = prediction
+                        save_prediction_cache_locked(context, tag)
+            except Exception as exc:  # noqa: BLE001 - 模型可选
+                with gallery_jobs_lock:
+                    gallery_errors[provider] = str(exc)
+            finally:
+                with gallery_jobs_lock:
+                    gallery_refreshing.discard(provider)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def collect_text_history(
+        context: LabelerContext,
+        limit: int | None,
+        *,
+        background_missing: bool = False,
+    ) -> dict:
         entries = load_index(context.sample_root, context.provider)
         default_kind = "text" if context.provider == "vone" else "click"
         text = [
@@ -501,9 +591,11 @@ def create_site(contexts: list[LabelerContext], webui: Path):
             if history_model_key[0] != model_key:
                 history_cache.clear()
                 history_model_key[0] = model_key
-            candidates = text[:limit] if limit is not None else text
-            predictions_by_sha: dict[str, dict | None] = {}
-            missing: list[tuple[str, str, str, str]] = []
+        maybe_load_prediction_cache(context, tag)
+        candidates = text[:limit] if limit is not None else text
+        predictions_by_sha: dict[str, dict] = {}
+        missing: list[tuple[str, str, str]] = []
+        with history_lock:
             for entry in candidates:
                 label = str(entry.get("label"))
                 sha = str(entry.get("image_sha256"))
@@ -518,60 +610,68 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                         "confidence": entry.get("suggestion_confidence"),
                         "margin": entry.get("suggestion_margin"),
                     }
+                    continue
+                key = (context.provider, sha, label)
+                prediction = history_cache.get(key)
+                if prediction is not None:
+                    predictions_by_sha[sha] = prediction
                 else:
-                    key = (context.provider, sha, label)
-                    prediction = history_cache.get(key)
-                    if prediction is not None:
-                        predictions_by_sha[sha] = prediction
-                    else:
-                        missing.append(
-                            (sha, label, str(entry.get("_file")), context.provider)
-                        )
-            if missing:
+                    missing.append((sha, label, str(entry.get("_file"))))
+        if missing:
+            if background_missing:
+                start_gallery_refresh(context, tag, list(missing))
+            else:
                 try:
                     batch = predict_text_batch(
-                        [(Path(image), label) for _sha, label, image, _p in missing]
+                        [(Path(image), label) for _sha, label, image in missing]
                     )
                 except Exception:  # noqa: BLE001 - 模型可选
                     batch = [None] * len(missing)
-                for (sha, label, _image, _provider), prediction in zip(missing, batch):
-                    if prediction is None:
-                        continue
-                    history_cache[(context.provider, sha, label)] = prediction
-                    predictions_by_sha[sha] = prediction
-            rows = []
-            for entry in candidates:
-                label = str(entry.get("label"))
-                sha = str(entry.get("image_sha256"))
-                prediction = predictions_by_sha.get(sha)
-                if prediction is None:
-                    continue
-                rows.append(
-                    {
-                        "sha256": sha,
-                        "label": label,
-                        "suggestion": prediction.get("text"),
-                        "exact": bool(prediction.get("exact")),
-                        "distance": int(prediction.get("distance") or 0),
-                        "confidence": prediction.get("confidence"),
-                        "margin": prediction.get("margin"),
-                        "captured_at": entry.get("captured_at"),
-                        "verified": bool(entry.get("verified")),
-                        "assisted": bool(entry.get("assisted")),
-                        "source": entry.get("source", ""),
-                    }
-                )
-        total = len(rows)
-        exact_count = sum(1 for row in rows if row["exact"])
-        char_total = sum(len(row["label"]) for row in rows)
-        char_ok = sum(max(0, len(row["label"]) - row["distance"]) for row in rows)
-        unassisted = [row for row in rows if not row["assisted"]]
+                with history_lock:
+                    for (sha, label, _image), prediction in zip(missing, batch):
+                        if prediction is not None:
+                            history_cache[(context.provider, sha, label)] = prediction
+                            predictions_by_sha[sha] = prediction
+                    if any(prediction is not None for prediction in batch):
+                        save_prediction_cache_locked(context, tag)
+        rows = []
+        scored_rows = []
+        for entry in candidates:
+            label = str(entry.get("label"))
+            sha = str(entry.get("image_sha256"))
+            prediction = predictions_by_sha.get(sha)
+            if prediction is None and not background_missing:
+                continue
+            row = {
+                "sha256": sha,
+                "label": label,
+                "suggestion": prediction.get("text") if prediction else None,
+                "exact": bool(prediction.get("exact")) if prediction else None,
+                "distance": int(prediction.get("distance") or 0) if prediction else None,
+                "confidence": prediction.get("confidence") if prediction else None,
+                "margin": prediction.get("margin") if prediction else None,
+                "captured_at": entry.get("captured_at"),
+                "verified": bool(entry.get("verified")),
+                "assisted": bool(entry.get("assisted")),
+                "source": entry.get("source", ""),
+            }
+            rows.append(row)
+            if prediction is not None:
+                scored_rows.append(row)
+        total = len(scored_rows)
+        exact_count = sum(1 for row in scored_rows if row["exact"])
+        char_total = sum(len(row["label"]) for row in scored_rows)
+        char_ok = sum(
+            max(0, len(row["label"]) - int(row["distance"] or 0))
+            for row in scored_rows
+        )
+        unassisted = [row for row in scored_rows if not row["assisted"]]
         buckets = {
             "high": {"rows": 0, "exact": 0},
             "medium": {"rows": 0, "exact": 0},
             "low": {"rows": 0, "exact": 0},
         }
-        for row in rows:
+        for row in scored_rows:
             confidence = row["confidence"]
             bucket = (
                 "high"
@@ -581,7 +681,7 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                 else "low"
             )
             buckets[bucket]["rows"] += 1
-            buckets[bucket]["exact"] += int(row["exact"])
+            buckets[bucket]["exact"] += int(bool(row["exact"]))
         for bucket in buckets.values():
             bucket["rate"] = (
                 round(bucket["exact"] / bucket["rows"], 4) if bucket["rows"] else None
@@ -592,7 +692,9 @@ def create_site(contexts: list[LabelerContext], webui: Path):
             "char_accuracy": (round(char_ok / char_total, 4) if char_total else None),
             "mismatches": total - exact_count,
             "mean_distance": (
-                round(sum(row["distance"] for row in rows) / total, 3)
+                round(
+                    sum(int(row["distance"] or 0) for row in scored_rows) / total, 3
+                )
                 if total
                 else None
             ),
@@ -652,8 +754,16 @@ def create_site(contexts: list[LabelerContext], webui: Path):
     @app.get("/api/gallery/text")
     def api_gallery_text():
         context = current_context()
-        data = collect_text_history(context, None)
-        stats = {**data["metrics"], **data["all_stats"], "scored": data["scored"]}
+        data = collect_text_history(context, None, background_missing=True)
+        with gallery_jobs_lock:
+            error = gallery_errors.get(context.provider)
+        stats = {
+            **data["metrics"],
+            **data["all_stats"],
+            "scored": data["scored"],
+            "pending": data["total_text"] - data["scored"],
+            **({"error": error} if error else {}),
+        }
         return jsonify(
             {
                 "provider": data["provider"],

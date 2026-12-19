@@ -1,5 +1,5 @@
 <script>
-  import { onMount } from "svelte";
+  import { onDestroy, onMount } from "svelte";
 
   import { api } from "../lib/api.ts";
   import { t as i18nT } from "../lib/i18n.ts";
@@ -20,11 +20,40 @@
   let editLabel = "";
   let savingSha = "";
   let lastProvider = null;
+  let refreshTimer = null;
   $: tr = $i18nT;
 
   $: if (provider !== lastProvider) {
     lastProvider = provider;
+    if (refreshTimer) {
+      clearTimeout(refreshTimer);
+      refreshTimer = null;
+    }
     if (provider) void load();
+  }
+
+  function scheduleRefresh() {
+    if (refreshTimer) {
+      clearTimeout(refreshTimer);
+      refreshTimer = null;
+    }
+    if (!stats || !(stats.pending > 0) || stats.error) return;
+    refreshTimer = setTimeout(() => {
+      refreshTimer = null;
+      void refreshGallery();
+    }, 1500);
+  }
+
+  async function refreshGallery() {
+    try {
+      const gallery = await api("/api/gallery/text");
+      entries = gallery.entries || [];
+      stats = gallery.stats || null;
+    } catch (err) {
+      error = tr("voneGallery.loadFailed", { error: String(err.message || err) });
+      return;
+    }
+    scheduleRefresh();
   }
 
   $: labeledCount = entries.length;
@@ -87,6 +116,7 @@
       entries = gallery.entries || [];
       stats = gallery.stats || null;
       inboxItems = queue.items || [];
+      scheduleRefresh();
     } catch (err) {
       error = tr("voneGallery.loadFailed", { error: String(err.message || err) });
       if (!silent) pushToast(error, "error", 5000);
@@ -142,6 +172,9 @@
       void load();
     }
   });
+  onDestroy(() => {
+    if (refreshTimer) clearTimeout(refreshTimer);
+  });
 </script>
 
 <p class="hint">{tr("voneGallery.hint")}</p>
@@ -193,10 +226,17 @@
       medium: pct(stats.buckets?.medium?.rate),
       low: pct(stats.buckets?.low?.rate),
     })}
-    {#if !stats.scored}
+    · {tr("voneGallery.scored", { scored: stats.scored ?? 0, total: stats.total ?? 0 })}
+    {#if stats.pending > 0}
+      · {tr("history.updating")}
+    {/if}
+    {#if !stats.scored && !stats.pending}
       · {tr("voneGallery.noModel")}
     {/if}
   </p>
+  {#if stats.error}
+    <p class="hint warn">{tr("voneGallery.loadFailed", { error: stats.error })}</p>
+  {/if}
 {/if}
 
 <div class="toolbar">
