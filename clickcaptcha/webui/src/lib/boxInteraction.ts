@@ -270,3 +270,44 @@ export function planTargetAssignments(
     serverTarget: serverByOrder.get(index + 1) || null,
   }));
 }
+
+/**
+ * 根据当前点击点重新把目标顺序分配给包含它们的字形框。
+ * 某个点移动到另一个框后，新框获得对应 target_order，旧框降级为普通字形框。
+ */
+export function applyTargetAssignments<
+  T extends {
+    id: number;
+    role?: string;
+    box: BoxRect;
+    target_order?: number | null;
+    angle?: number | null;
+    reviewed?: boolean;
+  },
+>(boxes: T[], points: Point[]): T[] {
+  const glyphBoxes = boxes
+    .filter((item) => item.role === "glyph")
+    .map((item) => ({ id: item.id, box: item.box }));
+  const plan = planTargetAssignments(points, glyphBoxes, []);
+  const orderByBox = new Map<number, number>();
+  for (const assignment of plan) {
+    if (assignment.localId != null) {
+      orderByBox.set(assignment.localId, assignment.order);
+    }
+  }
+  return boxes.map((item) => {
+    if (item.role !== "glyph") return item;
+    const order = orderByBox.get(item.id);
+    if (order != null) {
+      if (item.target_order === order) return item;
+      return { ...item, target_order: order, reviewed: true };
+    }
+    if (item.target_order != null) {
+      const next = { ...item };
+      delete next.target_order;
+      delete next.angle;
+      return next;
+    }
+    return item;
+  });
+}

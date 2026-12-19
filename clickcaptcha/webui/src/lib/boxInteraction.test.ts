@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import type { BoxRect } from "./models.ts";
 
 import {
+  applyTargetAssignments,
   boxContainsPoint,
   boxLabel,
   boxesAtPoint,
@@ -98,6 +99,25 @@ test("planTargetAssignments uses unique local boxes and falls back to server", (
   const fallback = planTargetAssignments([[25, 30]], [], server);
   assert.equal(fallback[0].localId, null);
   assert.equal(fallback[0].serverTarget?.order, 1);
+});
+
+test("applyTargetAssignments moves target order to the box under the point", () => {
+  const boxes = [
+    { id: 1, role: "glyph", box: [0, 0, 30, 30] as BoxRect, target_order: 1 },
+    { id: 2, role: "glyph", box: [40, 0, 70, 30] as BoxRect, target_order: 2 },
+    { id: 3, role: "glyph", box: [80, 0, 110, 30] as BoxRect, target_order: 3 },
+    { id: 4, role: "glyph", box: [115, 0, 140, 30] as BoxRect },
+  ];
+  const result = applyTargetAssignments(boxes, [
+    [15, 15],
+    [55, 15],
+    [130, 15],
+  ]);
+  const byId = new Map(result.map((item) => [item.id, item]));
+  assert.equal(byId.get(1)?.target_order, 1);
+  assert.equal(byId.get(2)?.target_order, 2);
+  assert.equal(byId.get(3)?.target_order, undefined);
+  assert.equal(byId.get(4)?.target_order, 3);
 });
 
 test("detectPointConflicts finds occupied, overlapping and close points", () => {

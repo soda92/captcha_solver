@@ -2,6 +2,7 @@
   import OverlapStack from "./OverlapStack.svelte";
   import PairPreviews from "./PairPreviews.svelte";
   import {
+    applyTargetAssignments,
     boxLabel,
     boxesAtPoint,
     clampBox,
@@ -589,10 +590,24 @@
     points = points.map((item, index) =>
       index === pointDrag.index ? [x, y] : item,
     );
+    boxes = applyTargetAssignments(boxes, points);
   }
 
   function onWindowUp() {
-    if (pointDrag) pointDrag = null;
+    if (pointDrag) {
+      const index = pointDrag.index;
+      pointDrag = null;
+      // 松开时再按最终坐标重算一次，确保悬停边界也正确切换目标框。
+      if (editing && points.length) {
+        boxes = applyTargetAssignments(boxes, points);
+        const order = index + 1;
+        const matched = boxes.find(
+          (item) =>
+            item.role === "glyph" && Number(item.target_order) === order,
+        );
+        if (matched) selectedBox = matched.id;
+      }
+    }
   }
 
   function startEdit() {
