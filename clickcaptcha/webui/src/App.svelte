@@ -137,8 +137,29 @@ import TrainTab from "./components/TrainTab.svelte";
   let message = "";
   let cooldownTimer = null;
 
+  const REVIEW_FILTERS = [
+    "all",
+    "verified",
+    "unverified",
+    "missing-boxes",
+    "auto-boxes",
+    "reviewed-boxes",
+    "unreviewed-boxes",
+  ];
+
+  function storedReviewFilter() {
+    try {
+      const value = localStorage.getItem("captcha.review.filter");
+      if (value && REVIEW_FILTERS.includes(value)) return value;
+    } catch (_) {
+      /* 存储不可用 */
+    }
+    return "all";
+  }
+
   let reviewEntries = [];
-  let reviewFilter = "all";
+  let reviewFilter = storedReviewFilter();
+  let reviewFilterCounts = {};
   let visibleReview = [];
   let reviewIndex = 0;
   let reviewMessage = "";
@@ -227,6 +248,11 @@ import TrainTab from "./components/TrainTab.svelte";
       /* 存储不可用 */
     }
     reviewFilter = "all";
+    try {
+      localStorage.setItem("captcha.review.filter", "all");
+    } catch (_) {
+      /* 存储不可用 */
+    }
     reviewMessage = "";
     await loadReview();
     const list = filteredReview();
@@ -433,6 +459,10 @@ import TrainTab from "./components/TrainTab.svelte";
   }
 
   $: visibleReview = filteredReview(reviewEntries, reviewFilter);
+  $: reviewFilterCounts = REVIEW_FILTERS.reduce((counts, value) => {
+    counts[value] = filteredReview(reviewEntries, value).length;
+    return counts;
+  }, {});
   $: currentReviewSha =
     tab === "review" && visibleReview[reviewIndex]
       ? visibleReview[reviewIndex].image_sha256 || ""
@@ -504,6 +534,11 @@ import TrainTab from "./components/TrainTab.svelte";
 
   function setReviewFilter(value) {
     reviewFilter = value;
+    try {
+      localStorage.setItem("captcha.review.filter", value);
+    } catch (_) {
+      /* 存储不可用 */
+    }
     reviewIndex = 0;
     prediction = null;
     predictionLoading = false;
@@ -853,6 +888,7 @@ import TrainTab from "./components/TrainTab.svelte";
       entries={visibleReview}
       {provider}
       filter={reviewFilter}
+      filterCounts={reviewFilterCounts}
       onFilter={setReviewFilter}
       index={reviewIndex}
       {mode}

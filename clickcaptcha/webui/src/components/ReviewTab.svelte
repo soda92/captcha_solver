@@ -20,6 +20,7 @@
   export let mode = "click";
   export let provider = "";
   export let filter = "all";
+  export let filterCounts = {};
   export let onFilter = () => {};
   export let prediction = null;
   export let predictionLoading = false;
@@ -882,14 +883,14 @@
     disabled={editing}
     on:change={(event) => onFilter(event.target.value)}
   >
-    <option value="all">{tr("review.filter.all")}</option>
-    <option value="verified">{tr("review.filter.verified")}</option>
-    <option value="unverified">{tr("review.filter.unverified")}</option>
+    <option value="all">{tr("review.filter.all")} ({filterCounts.all ?? 0})</option>
+    <option value="verified">{tr("review.filter.verified")} ({filterCounts.verified ?? 0})</option>
+    <option value="unverified">{tr("review.filter.unverified")} ({filterCounts.unverified ?? 0})</option>
     {#if mode === "click"}
-      <option value="missing-boxes">{tr("review.filter.missingBoxes")}</option>
-      <option value="auto-boxes">{tr("review.filter.autoBoxes")}</option>
-      <option value="reviewed-boxes">{tr("review.filter.reviewedBoxes")}</option>
-      <option value="unreviewed-boxes">{tr("review.filter.unreviewedGlyphs")}</option>
+      <option value="missing-boxes">{tr("review.filter.missingBoxes")} ({filterCounts["missing-boxes"] ?? 0})</option>
+      <option value="auto-boxes">{tr("review.filter.autoBoxes")} ({filterCounts["auto-boxes"] ?? 0})</option>
+      <option value="reviewed-boxes">{tr("review.filter.reviewedBoxes")} ({filterCounts["reviewed-boxes"] ?? 0})</option>
+      <option value="unreviewed-boxes">{tr("review.filter.unreviewedGlyphs")} ({filterCounts["unreviewed-boxes"] ?? 0})</option>
     {/if}
   </select>
   <span class="status">{tr("review.shown", { count: entries.length })}</span>
