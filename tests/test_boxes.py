@@ -329,16 +329,16 @@ class BoxAPITest(unittest.TestCase):
         self.assertEqual(invalid.status_code, 400)
         self.assertEqual(invalid.get_json()["code"], "invalid_model")
 
-    def test_bg_clean_endpoint_returns_grid_png(self):
-        cleaned = np.full((90, 120, 3), 150, dtype=np.uint8)
-        cleaned[10:20, 10:20] = [255, 255, 255]
+    def test_bg_clean_endpoint_returns_transparent_png(self):
+        rgba = np.zeros((90, 120, 4), dtype=np.uint8)
+        rgba[10:20, 10:20] = [255, 255, 255, 255]
         template = SimpleNamespace(index=2)
         with patch(
             "clickcaptcha.labeler.web.backgrounds.load_default_background_model",
             return_value=object(),
         ), patch(
-            "clickcaptcha.labeler.web.backgrounds.grid_cleaned_image",
-            return_value=(cleaned, template),
+            "clickcaptcha.labeler.web.backgrounds.transparent_image",
+            return_value=(rgba, template),
         ):
             response = self.client.post(
                 "/api/bg-clean", json={"name": "one.jpg"}

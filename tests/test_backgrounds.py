@@ -8,10 +8,10 @@ import numpy as np
 from clickcaptcha.backgrounds import (
     build_background_model,
     clean_image,
-    grid_cleaned_image,
     load_background_model,
     match_background,
     save_background_model,
+    transparent_image,
 )
 from clickcaptcha.labeler import save_sample
 
@@ -91,13 +91,12 @@ class BackgroundModelTest(unittest.TestCase):
         self.assertTrue(mask[glyph_y + 5, glyph_x + 5])
         self.assertEqual(int(cleaned[glyph_y + 5, glyph_x + 5, 0]), 255)
 
-        grid, grid_template = grid_cleaned_image(probe, model, threshold=25)
-        self.assertIsNotNone(grid_template)
-        self.assertEqual(grid.shape, probe.shape)
-        self.assertTrue(
-            int(grid[self.start - 20, 20, 0]) in (170, 128)
-        )
-        self.assertEqual(int(grid[glyph_y + 5, glyph_x + 5, 0]), 255)
+        rgba, rgba_template = transparent_image(probe, model, threshold=25)
+        self.assertIsNotNone(rgba_template)
+        self.assertEqual(rgba.shape, (self.height, self.width, 4))
+        self.assertEqual(int(rgba[self.start - 20, 20, 3]), 0)
+        self.assertEqual(int(rgba[glyph_y + 5, glyph_x + 5, 3]), 255)
+        self.assertEqual(int(rgba[self.height - 1, 0, 3]), 255)
 
         model_path = self.root / "backgrounds.npz"
         save_background_model(model, model_path)

@@ -303,7 +303,7 @@ export const zhCN: Record<MessageKey, string> = {
   "label.skipTitle": "跳过图片（S）",
   "label.magnifier": "放大镜",
   "label.bgFilter": "去背景",
-  "label.bgFilterTitle": "用固定背景模板过滤照片背景，只保留字形并铺棋盘格底",
+  "label.bgFilterTitle": "用固定背景模板过滤照片背景，只保留透明底字形",
   "label.bgFilterNoMatch": "没有匹配到此图片的背景模板。",
   "label.pointsCount": "{count} 个点",
   "label.selectedPoint": "已选中 #{n}",

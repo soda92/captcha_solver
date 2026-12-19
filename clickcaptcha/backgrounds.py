@@ -313,15 +313,14 @@ def clean_image(
     return cleaned, mask
 
 
-def grid_cleaned_image(
+def transparent_image(
     image_bgr: np.ndarray,
     model: BackgroundModel | None,
     *,
     threshold: int = DEFAULT_CLEAN_THRESHOLD,
     dilate: int = 1,
-    tile: int = 12,
 ) -> tuple[np.ndarray | None, BackgroundTemplate | None]:
-    """生成铺棋盘格底的清理图：照片区只保留残差字形，字幕条保持不变。"""
+    """生成真透明 RGBA 图：照片区只保留残差字形像素，字幕条保持不透明。"""
     template = match_background(image_bgr, model)
     if template is None:
         return None, None
@@ -343,17 +342,12 @@ def grid_cleaned_image(
         size = 2 * dilate + 1
         kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
         mask = cv2.dilate(mask, kernel)
-    height, width = photo.shape[:2]
-    yy, xx = np.indices((height, width))
-    checker = ((xx // tile) + (yy // tile)) % 2 == 0
-    background = np.empty_like(photo)
-    background[checker] = (170, 170, 170)
-    background[~checker] = (128, 128, 128)
-    cleaned = image_bgr.copy()
-    cleaned_photo = background
-    cleaned_photo[mask.astype(bool)] = photo[mask.astype(bool)]
-    cleaned[:start] = cleaned_photo
-    return cleaned, template
+    rgba = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2BGRA)
+    alpha = np.zeros(rgba.shape[:2], dtype=np.uint8)
+    alpha[:start] = mask * 255
+    alpha[start:] = 255
+    rgba[:, :, 3] = alpha
+    return rgba, template
 
 
 def residual_mask(
