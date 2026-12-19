@@ -329,6 +329,7 @@ export const zhCN: Record<MessageKey, string> = {
   "label.pointTitle": "点 {n}：点击选中 · 拖动移动 · Delete 删除",
   "label.captchaAlt": "验证码",
   "review.hint": "已确认样本。绿色 = 人工点击，橙色 = 求解器预测。",
+  "review.noBoxesHint": "该样本尚未保存框。按“编辑点与框 (E)”会根据已保存的点自动检测框。",
   "review.verifiedHint": "✓ 此样本已通过网关校验。",
   "review.filter.all": "全部",
   "review.filter.verified": "已校验",

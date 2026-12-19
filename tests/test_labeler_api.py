@@ -8,6 +8,7 @@ from unittest.mock import patch
 from PIL import Image
 
 from clickcaptcha.labeler import compare_points, create_app, load_index, save_sample
+from clickcaptcha.labeler.store import update_boxes
 
 
 class LabelerAPITest(unittest.TestCase):
@@ -84,6 +85,15 @@ class LabelerAPITest(unittest.TestCase):
         index.write_text(json.dumps(entry) + "\n", encoding="utf-8")
         entries = self.client.get("/api/labeled/list").get_json()["entries"]
         self.assertEqual((entries[0]["width"], entries[0]["height"]), (272, 216))
+
+        updated = update_boxes(
+            self.samples,
+            "atrust",
+            entries[0]["image_sha256"],
+            boxes=[{"role": "glyph", "box": [10, 10, 30, 30]}],
+            points=[[10, 20], [30, 40]],
+        )
+        self.assertEqual((updated["width"], updated["height"]), (272, 216))
 
     def test_relabel_moves_back_to_queue(self):
         save_sample(

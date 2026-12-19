@@ -25,6 +25,30 @@ def sanitize_code(code: str) -> str:
     return "".join(ch for ch in code.strip() if ch.isalnum())[:12]
 
 
+_IMAGE_SIZE_CACHE: dict[tuple[str, int, int], tuple[int, int]] = {}
+
+
+def image_dimensions(path: Path) -> tuple[int, int] | None:
+    """读取图像宽高（按路径+mtime+大小缓存），读取失败时返回 None。"""
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    key = (str(path), stat.st_mtime_ns, stat.st_size)
+    cached = _IMAGE_SIZE_CACHE.get(key)
+    if cached is not None:
+        return cached
+    try:
+        with Image.open(path) as image:
+            size = (int(image.width), int(image.height))
+    except (OSError, ValueError):
+        return None
+    if len(_IMAGE_SIZE_CACHE) >= 512:
+        _IMAGE_SIZE_CACHE.clear()
+    _IMAGE_SIZE_CACHE[key] = size
+    return size
+
+
 def provider_dir(samples_root: Path, provider: str) -> Path:
     return samples_root / provider
 
@@ -45,11 +69,9 @@ def load_index(samples_root: Path, provider: str) -> list[dict]:
                 if image_file and (
                     not entry.get("width") or not entry.get("height")
                 ):
-                    try:
-                        with Image.open(image_file) as image:
-                            entry["width"], entry["height"] = image.size
-                    except OSError:
-                        pass
+                    size = image_dimensions(image_file)
+                    if size is not None:
+                        entry["width"], entry["height"] = size
                 entries.append(entry)
     except OSError:
         return []
@@ -231,6 +253,11 @@ def update_boxes(
                 entry["label"] = label
             entry["boxes"] = boxes
             entry["boxes_source"] = "review"
+            if not entry.get("width") or not entry.get("height"):
+                if old_file is not None:
+                    size = image_dimensions(old_file)
+                    if size is not None:
+                        entry["width"], entry["height"] = size
             if prompt_chars:
                 entry["prompt_chars"] = prompt_chars
             else:

@@ -183,6 +183,9 @@
       .map((item) => Number(item.target_order) || 0),
   );
   $: canDeleteSelected = Boolean(selectedItem);
+  $: hasPairBoxes = boxes.some(
+    (item) => item.role === "prompt" || item.target_order != null,
+  );
   $: allBoxesReviewed = boxes.length > 0 && reviewedBoxCount === boxes.length;
   $: canQuickReview =
     kind === "click" &&
@@ -630,7 +633,13 @@
     const firstUnreviewed = boxes.find((item) => !item.reviewed);
     selectedBox = (firstUnreviewed || boxes[0])?.id ?? null;
     // 首轮保存可能没有框提议；进入编辑时按当前点自动补一轮，避免空编辑页和缺失配对预览。
-    if (kind === "click" && !boxes.length && points.length) {
+    if (
+      kind === "click" &&
+      points.length &&
+      !boxes.some(
+        (item) => item.role === "prompt" || item.target_order != null,
+      )
+    ) {
       void redetectBoxes();
     }
   }
@@ -948,6 +957,8 @@
         {drawBox ? tr("box.banner.drawHint") : tr("box.banner.editReviewHint")}
       </span>
     </div>
+  {:else if kind === "click" && points.length && !hasPairBoxes}
+    <p class="hint warn">{tr("review.noBoxesHint")}</p>
   {/if}
   <div class="editor-layout">
     <div class="editor-main">
@@ -1039,7 +1050,7 @@
   {#if kind === "click" && boxes.length}
     <PairPreviews
       {boxes}
-      image={imageUrl(entry)}
+      image={shownImage}
       {natural}
       chars={promptChars}
     />

@@ -327,6 +327,7 @@ export const en = {
   "label.pointTitle": "Point {n}: click to select · drag to move · Delete removes",
   "label.captchaAlt": "captcha",
   "review.hint": "Confirmed samples. Green = your clicks, orange = the solver's prediction.",
+  "review.noBoxesHint": "No boxes stored for this sample. Press Edit points & boxes (E) to auto-detect them from the saved points.",
   "review.verifiedHint": "✓ This sample was verified against the gateway.",
   "review.filter.all": "all",
   "review.filter.verified": "verified",
