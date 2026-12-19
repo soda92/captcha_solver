@@ -31,6 +31,7 @@ from .evaluation import (
     calibrate,
     load_calibration,
     predict_sample,
+    predict_text_batch,
     predict_text_sample,
     run_evaluation,
     run_pipeline_evaluation,
@@ -500,17 +501,17 @@ def create_site(contexts: list[LabelerContext], webui: Path):
             if history_model_key[0] != model_key:
                 history_cache.clear()
                 history_model_key[0] = model_key
-            rows = []
-            for entry in text:
-                if limit is not None and len(rows) >= limit:
-                    break
+            candidates = text[:limit] if limit is not None else text
+            predictions_by_sha: dict[str, dict | None] = {}
+            missing: list[tuple[str, str, str, str]] = []
+            for entry in candidates:
                 label = str(entry.get("label"))
                 sha = str(entry.get("image_sha256"))
                 if (
                     entry.get("suggestion") is not None
                     and entry.get("suggestion_model") == tag
                 ):
-                    prediction = {
+                    predictions_by_sha[sha] = {
                         "text": entry.get("suggestion"),
                         "exact": bool(entry.get("suggestion_exact")),
                         "distance": int(entry.get("suggestion_distance") or 0),
@@ -520,15 +521,29 @@ def create_site(contexts: list[LabelerContext], webui: Path):
                 else:
                     key = (context.provider, sha, label)
                     prediction = history_cache.get(key)
+                    if prediction is not None:
+                        predictions_by_sha[sha] = prediction
+                    else:
+                        missing.append(
+                            (sha, label, str(entry.get("_file")), context.provider)
+                        )
+            if missing:
+                try:
+                    batch = predict_text_batch(
+                        [(Path(image), label) for _sha, label, image, _p in missing]
+                    )
+                except Exception:  # noqa: BLE001 - 模型可选
+                    batch = [None] * len(missing)
+                for (sha, label, _image, _provider), prediction in zip(missing, batch):
                     if prediction is None:
-                        try:
-                            prediction = predict_text_sample(
-                                Path(entry["_file"]), label
-                            )
-                        except Exception:  # noqa: BLE001 - 模型可选
-                            prediction = None
-                        else:
-                            history_cache[key] = prediction
+                        continue
+                    history_cache[(context.provider, sha, label)] = prediction
+                    predictions_by_sha[sha] = prediction
+            rows = []
+            for entry in candidates:
+                label = str(entry.get("label"))
+                sha = str(entry.get("image_sha256"))
+                prediction = predictions_by_sha.get(sha)
                 if prediction is None:
                     continue
                 rows.append(

@@ -149,6 +149,58 @@ def predict_text_sample(image_path: Path, label: str = "") -> dict:
     }
 
 
+def predict_text_batch(
+    items: list[tuple[Path, str]], batch_size: int = 32
+) -> list[dict | None]:
+    """批量评分多个文本样本，返回与输入一一对应的预测字典。"""
+    if not items:
+        return []
+    try:
+        import numpy as np
+        import torch
+    except ImportError as exc:  # pragma: no cover - 训练可选依赖
+        raise ImportError("torch not installed (uv sync --extra click)") from exc
+
+    from solver.ml_solver import ctc_prefix_beam_decode
+
+    model, util, checkpoint = _load_text_model()
+    classes = checkpoint["classes"]
+    results: list[dict | None] = [None] * len(items)
+    pending: list[tuple[int, torch.Tensor]] = []
+    for index, (image_path, label) in enumerate(items):
+        try:
+            image = util.preprocess(image_path)
+            array = np.asarray(image, dtype=np.float32) / 255.0
+            pending.append((index, torch.from_numpy(array)[None, :, :]))
+        except Exception:  # noqa: BLE001 - 跳过损坏样本
+            continue
+    with torch.no_grad():
+        for start in range(0, len(pending), batch_size):
+            chunk = pending[start : start + batch_size]
+            images = torch.stack([tensor for _, tensor in chunk])
+            logits = model(images).cpu().numpy()  # (T, B, C)
+            for offset, (index, _tensor) in enumerate(chunk):
+                label = items[index][1].strip()
+                candidates = ctc_prefix_beam_decode(
+                    logits[:, offset, :], max_len=4, beam=24, top_k=2
+                )
+                prefix, score = candidates[0]
+                text = "".join(classes[i] for i in prefix)
+                margin = (
+                    float(score - candidates[1][1]) if len(candidates) > 1 else 0.0
+                )
+                results[index] = {
+                    "text": text,
+                    "label": label,
+                    "exact": bool(label) and text.upper() == label.upper(),
+                    "distance": _edit_distance(text.upper(), label.upper()),
+                    "characters": len(label),
+                    "confidence": round(float(score) / 4.0, 3),
+                    "margin": round(margin, 3),
+                }
+    return results
+
+
 def export_click_dataset(samples_root: Path, provider: str, dest: Path) -> int:
     """写出评估器数据集（images/ + labels.jsonl）；返回样本数量。"""
     entries = [

@@ -358,8 +358,8 @@ class LabelerAPITest(unittest.TestCase):
             "margin": 0.5,
         }
         with patch(
-            "clickcaptcha.labeler.web.predict_text_sample",
-            return_value=prediction,
+            "clickcaptcha.labeler.web.predict_text_batch",
+            return_value=[prediction, prediction],
         ):
             data = client.get("/api/history").get_json()
         self.assertEqual(data["total_text"], 2)
