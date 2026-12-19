@@ -39,3 +39,40 @@ class MeasureVoneSolverCommandTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MeasureVoneSaveRejectedTest(unittest.TestCase):
+    def test_save_rejected_to_inbox_copies_image_and_metadata(self):
+        import json
+        from clickcaptcha.measure_vone import save_rejected_to_inbox
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            image = root / "miss.png"
+            image.write_bytes(b"png-bytes")
+            inbox = root / "inbox"
+            saved = save_rejected_to_inbox(
+                image,
+                inbox,
+                {"sha256": "abc", "gateway": "https://gw:1443", "fetched_at": "now"},
+                "https://gw:1443",
+                {"text": "WRONG", "confidence": -1.2},
+            )
+            self.assertTrue(saved)
+            self.assertEqual((inbox / "miss.png").read_bytes(), b"png-bytes")
+            records = [
+                json.loads(line)
+                for line in (inbox / "index.jsonl").read_text().splitlines()
+            ]
+            self.assertEqual(records[0]["source"], "live-measure-miss")
+            self.assertEqual(records[0]["predicted_code"], "WRONG")
+            self.assertEqual(records[0]["sha256"], "abc")
+            self.assertFalse(
+                save_rejected_to_inbox(
+                    image,
+                    inbox,
+                    {},
+                    "https://gw:1443",
+                    {"text": "WRONG"},
+                )
+            )

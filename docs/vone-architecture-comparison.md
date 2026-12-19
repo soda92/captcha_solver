@@ -4,6 +4,20 @@ Status snapshot: 2026-12-19. Production `clickcaptcha/models/vone.pth` remains
 the stable BiLSTM model; the Go runtime prototype uses the stable
 `crnn_conv` model exported as VONE2.
 
+## Head-to-head summary
+
+| Model | Beam-4 exact | Beam-4 char | Params | ONNX | Init-seed stable? |
+| :--- | ---: | ---: | ---: | ---: | :--- |
+| **BiLSTM** (production, 2 seeds avg) | **91.0%** | **97.6%** | 793,573 | 3.03 MB | Yes |
+| **VONE1 linear CRNN** (best seed 0) | **91.0%** | **97.8%** | 398,309 | 1.52 MB | No — seed 1 collapses (`WL`) |
+| **VONE2 crnn_conv** (2 inits avg, dropout 0) | **83.1%** | **94.0%** | 465,637 | 1.78 MB | Yes |
+
+Latest VONE2 gap vs BiLSTM: **~7.9 points lower beam-4 exact**, **~3.6 points
+lower beam-4 char**. VONE2's earlier dropout-0.1 run on the 67-image snapshot
+was 83.6% / 95.2%, so the gap is consistent. BiLSTM's numbers are from the
+336-based 67-image validation split; VONE2's latest numbers are from the
+396-based 71-image split.
+
 ## Method
 
 All runs use the same preprocessing and evaluation rules:
@@ -129,7 +143,25 @@ Run politely (each verification is a real login attempt; 12 s + jitter spacing):
 
 ./.venv/bin/python -m clickcaptcha.measure_vone \
   --count 30 --interval 12 --jitter 3 \
-  --solver-cmd /tmp/vonesolve --save-samples
+  --solver-cmd /tmp/vonesolve --save-samples --save-rejected
 ```
 
-Results are recorded in the next update once the live run completes.
+- `--save-samples` stores gateway-accepted answers as verified samples.
+- `--save-rejected` copies rejected captcha images into the labeler VONE inbox
+  (`captcha-inbox/vone/`) with `source: "live-measure-miss"` and the model's
+  predicted code, so they can be manually relabeled in the WebUI. They appear
+  as `no verify` images because their original `cgid` is gone; saving them
+  produces unverified training labels.
+
+### Relabeling rejected captchas in the WebUI
+
+- **In-place live verification rejection** (Label/Queue tab with "Verify with
+  gateway" checked): the backend rejects the code with HTTP 400 and does not
+  save the sample; the image remains current in the UI with the error shown.
+  Correct the code in the input and submit again before the 120 s `cgid` TTL
+  expires. If the TTL has expired, save an unverified label or fetch a fresh
+  image.
+- **Live measurement misses**: use `--save-rejected` to place them in the VONE
+  inbox, then label them normally in the WebUI (Queue/Label); no extra WebUI
+  change is required. Optionally they can be tagged/displayed with their
+  `live-measure-miss` source in a future UI improvement.

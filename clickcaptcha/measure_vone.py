@@ -16,8 +16,10 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import random
 import shlex
+import shutil
 import subprocess
 import tempfile
 import time
@@ -25,6 +27,7 @@ from pathlib import Path
 
 from clickcaptcha.labeler.config import (
     app_config_dir,
+    default_inbox,
     default_samples,
     fetch_records,
     load_profile,
@@ -85,6 +88,37 @@ def predict_with_command(command: str, image_path: Path, timeout: float = 20.0) 
     }
 
 
+def save_rejected_to_inbox(
+    image_path: Path,
+    inbox: Path,
+    fetch_record: dict,
+    gateway: str,
+    prediction: dict,
+) -> bool:
+    """把网关拒绝的实时样本复制到标注器收件箱，供人工重新标注。"""
+    inbox.mkdir(parents=True, exist_ok=True)
+    destination = inbox / image_path.name
+    if destination.exists():
+        return False
+    shutil.copyfile(image_path, destination)
+    os.chmod(destination, 0o600)
+    record = {
+        "file": destination.name,
+        "sha256": fetch_record.get("sha256", ""),
+        "gateway": fetch_record.get("gateway") or gateway,
+        "bytes": destination.stat().st_size,
+        "fetched_at": fetch_record.get("fetched_at")
+        or time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "source": "live-measure-miss",
+        "predicted_code": prediction.get("text", ""),
+        "predicted_confidence": prediction.get("confidence"),
+    }
+    with (inbox / "index.jsonl").open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+    os.chmod(inbox / "index.jsonl", 0o600)
+    return True
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--profile", default="大红门Vone-AI6")
@@ -103,6 +137,17 @@ def main(argv=None) -> int:
         help="external solver command reading PNG on stdin (e.g. pure-Go vonesolve)",
     )
     parser.add_argument("--solver-timeout", type=float, default=20.0)
+    parser.add_argument(
+        "--save-rejected",
+        action="store_true",
+        help="copy gateway-rejected captchas into the labeler inbox for manual relabeling",
+    )
+    parser.add_argument(
+        "--rejected-inbox",
+        type=Path,
+        default=None,
+        help="target inbox for --save-rejected (default: labeler VONE inbox)",
+    )
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     args = parser.parse_args(argv)
     if not 1 <= args.count <= 200:
@@ -212,6 +257,16 @@ def main(argv=None) -> int:
             results.append(record)
             with args.out.open("a", encoding="utf-8") as handle:
                 handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+            if not accepted and args.save_rejected:
+                target_inbox = args.rejected_inbox or default_inbox("vone")
+                if save_rejected_to_inbox(
+                    path,
+                    target_inbox,
+                    fetch_records(inbox).get(path.name, {}),
+                    gateway,
+                    prediction,
+                ):
+                    print(f"queued rejected captcha for relabeling: {path.name}", flush=True)
             if accepted and args.save_samples:
                 extra = {
                     "source": "measure",
