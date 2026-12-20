@@ -43,6 +43,7 @@ import shutil
 import struct
 import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
@@ -437,6 +438,53 @@ def load_conv_weights(model: CRNN, checkpoint_path: Path) -> int:
     return loaded
 
 
+def dataset_fingerprint(samples: list[tuple[Path, str]]) -> str:
+    """对有序的 (标注, 图像内容哈希) 列表计算稳定指纹，用于模型溯源。"""
+    digest = hashlib.sha256()
+    for path, label in sorted(samples, key=lambda item: item[0].name):
+        digest.update(label.encode("ascii"))
+        digest.update(b"\0")
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def write_metrics(
+    args: argparse.Namespace,
+    profile: Profile,
+    samples,
+    parts,
+    test,
+    all_metrics,
+    best_score,
+    epochs_run,
+    started,
+) -> None:
+    """把训练指标写到调用方指定的路径；不包含任何站点或数据集名称。"""
+    if args.metrics is None:
+        return
+    metrics = {
+        "label_count": len(samples),
+        "splits": {name: len(items) for name, items in parts.items()},
+        "dataset_sha256": dataset_fingerprint(samples),
+        "classes": profile.classes,
+        "image_width": profile.image_width,
+        "image_height": profile.image_height,
+        "seed": args.seed,
+        "epochs_requested": args.epochs,
+        "epochs_run": epochs_run,
+        "best_val_exact": best_score[0],
+        "best_val_loss": -best_score[1],
+        "test": test,
+        "all_labeled": all_metrics,
+        "trained_at": datetime.now(timezone.utc).isoformat(),
+        "duration_seconds": round(time.time() - started, 3),
+        "export_sha256": hashlib.sha256(args.export.read_bytes()).hexdigest(),
+    }
+    args.metrics.parent.mkdir(parents=True, exist_ok=True)
+    args.metrics.write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
+    print(f"wrote metrics to {args.metrics}")
+
+
 def train(args: argparse.Namespace) -> int:
     profile = Profile.load(args.profile)
     set_seed(args.seed)
@@ -482,7 +530,9 @@ def train(args: argparse.Namespace) -> int:
     stale = 0
     started = time.time()
 
+    epochs_run = 0
     for epoch in range(1, args.epochs + 1):
+        epochs_run = epoch
         model.train()
         running_loss = 0.0
         seen = 0
@@ -553,6 +603,17 @@ def train(args: argparse.Namespace) -> int:
     export_binary(model, profile, args.export)
     if args.parity_dir is not None:
         export_parity(model, profile, parts["test"], args.parity_dir)
+    write_metrics(
+        args,
+        profile,
+        samples,
+        parts,
+        test,
+        all_metrics,
+        best_score,
+        epochs_run,
+        started,
+    )
     return 0
 
 
@@ -592,6 +653,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument(
+        "--metrics",
+        type=Path,
+        default=None,
+        help="optional JSON path for training metrics and dataset fingerprint",
+    )
     parser.add_argument("--threads", type=int, default=0)
     parser.add_argument(
         "--pretrained-conv",

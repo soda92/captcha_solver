@@ -1,3 +1,4 @@
+import hashlib
 import importlib.util
 import json
 import struct
@@ -74,6 +75,7 @@ class GenericCRNNTrainerTest(unittest.TestCase):
             )
             out_path = root / "model.bin"
             parity_dir = root / "parity"
+            metrics_path = root / "metrics.json"
             rc = run(
                 [
                     "--profile",
@@ -86,6 +88,8 @@ class GenericCRNNTrainerTest(unittest.TestCase):
                     str(parity_dir),
                     "--checkpoint",
                     str(root / "best.pt"),
+                    "--metrics",
+                    str(metrics_path),
                     "--epochs",
                     "1",
                     "--patience",
@@ -122,6 +126,13 @@ class GenericCRNNTrainerTest(unittest.TestCase):
             self.assertTrue((parity_dir / first["image"]).is_file())
             self.assertEqual(len(first["logits"]), 25)
             self.assertEqual(len(first["logits"][0]), 3)
+
+            metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
+            self.assertEqual(metrics["label_count"], 6)
+            self.assertEqual(metrics["splits"], {"train": 4, "val": 1, "test": 1})
+            self.assertEqual(len(metrics["dataset_sha256"]), 64)
+            self.assertEqual(metrics["export_sha256"], hashlib.sha256(blob).hexdigest())
+            self.assertEqual(metrics["test"]["n"], 1)
 
 
 if __name__ == "__main__":
