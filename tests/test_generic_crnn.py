@@ -76,6 +76,8 @@ class GenericCRNNTrainerTest(unittest.TestCase):
             out_path = root / "model.bin"
             parity_dir = root / "parity"
             metrics_path = root / "metrics.json"
+            exclude_path = root / "exclude.txt"
+            exclude_path.write_text("00\n", encoding="utf-8")
             rc = run(
                 [
                     "--profile",
@@ -90,6 +92,8 @@ class GenericCRNNTrainerTest(unittest.TestCase):
                     str(root / "best.pt"),
                     "--metrics",
                     str(metrics_path),
+                    "--exclude-hashes",
+                    str(exclude_path),
                     "--epochs",
                     "1",
                     "--patience",
@@ -128,8 +132,9 @@ class GenericCRNNTrainerTest(unittest.TestCase):
             self.assertEqual(len(first["logits"][0]), 3)
 
             metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
-            self.assertEqual(metrics["label_count"], 6)
-            self.assertEqual(metrics["splits"], {"train": 4, "val": 1, "test": 1})
+            self.assertEqual(metrics["label_count"], 5)
+            self.assertEqual(sum(metrics["splits"].values()), 5)
+            self.assertLess(metrics["test"]["n"], 2)
             self.assertEqual(len(metrics["dataset_sha256"]), 64)
             self.assertEqual(metrics["export_sha256"], hashlib.sha256(blob).hexdigest())
             self.assertEqual(metrics["test"]["n"], 1)

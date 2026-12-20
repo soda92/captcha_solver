@@ -228,13 +228,19 @@ def normalize_label(text: str, profile: Profile) -> str:
     return text.lower() if profile.lowercase_labels else text
 
 
-def load_samples(data_dir: Path, profile: Profile) -> list[tuple[Path, str]]:
+def load_samples(
+    data_dir: Path, profile: Profile, excluded_hashes: set[str] | None = None
+) -> list[tuple[Path, str]]:
     if not data_dir.is_dir():
         raise ValueError(f"labeled data directory not found: {data_dir}")
     allowed = profile.char_to_idx
+    excluded_hashes = excluded_hashes or set()
     samples: list[tuple[Path, str]] = []
     for path in sorted(data_dir.glob("*.png")):
         if "_" not in path.stem:
+            continue
+        suffix = path.stem.split("_", 1)[1]
+        if suffix in excluded_hashes:
             continue
         label = normalize_label(path.stem.split("_", 1)[0], profile)
         if len(label) != profile.label_length or any(ch not in allowed for ch in label):
@@ -491,7 +497,14 @@ def train(args: argparse.Namespace) -> int:
     if args.threads > 0:
         torch.set_num_threads(args.threads)
 
-    samples = load_samples(args.data, profile)
+    excluded: set[str] = set()
+    if args.exclude_hashes is not None:
+        excluded = {
+            line.strip()
+            for line in args.exclude_hashes.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        }
+    samples = load_samples(args.data, profile, excluded)
     parts = split_samples(samples)
     print(
         f"samples={len(samples)} train={len(parts['train'])} val={len(parts['val'])} test={len(parts['test'])}"
@@ -658,6 +671,12 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         default=None,
         help="optional JSON path for training metrics and dataset fingerprint",
+    )
+    parser.add_argument(
+        "--exclude-hashes",
+        type=Path,
+        default=None,
+        help="optional text file of sample suffix hashes to hold out from training",
     )
     parser.add_argument("--threads", type=int, default=0)
     parser.add_argument(
