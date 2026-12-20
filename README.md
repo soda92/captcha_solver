@@ -151,6 +151,29 @@ uv run python -m trainer --eval alphanumeric
 uv run python -m trainer.evaluate                      # defaults
 ```
 
+### Generic profile-driven trainer (for other sites)
+
+`trainer.generic_crnn` is a site-neutral CLI for fixed-length text CAPTCHAs.
+Everything site-specific — charset, label length, image size, preprocessing
+parameters and exported bundle magic — is passed in a JSON profile from the
+caller, so this repository does not need to know the target site:
+
+```bash
+uv run python -m trainer.generic_crnn \
+  --profile profile.json \
+  --data labeled/ \
+  --export model.bin \
+  --parity-dir parity/
+```
+
+Labels are files named `<label>_<suffix>.png`; train/validation/test splits are
+derived deterministically from the suffix hash. The command trains the linear
+CRNN/CTC model from `solver/model.py`, optionally warm-starts `conv`/`bn` layers
+from an existing checkpoint (`--pretrained-conv`), and exports a fused weight
+bundle plus optional parity vectors for another-language inference. See the
+module docstring for profile fields. This module is intentionally not tied to
+the VONE/PHIS/math models above.
+
 ## Click (graph) CAPTCHAs
 
 aTrust gateways (for example 玉桥VPN-1) ask the user to click characters in the
