@@ -27,8 +27,13 @@ class _ConvBackbone(nn.Module):
     ``model_phis.pth`` 以及已有 VONE 检查点的 state_dict 键名。
     """
 
-    def __init__(self):
+    def __init__(self, image_height=32):
         super().__init__()
+        if image_height < 8 or image_height % 8 != 0:
+            raise ValueError("image_height must be a positive multiple of 8")
+        # 前三个池化把高度缩小 8 倍，最后一个池化收束到 1。对 32 高的旧
+        # 输入该核为 4，对 48 高的高分辨率输入该核为 6。
+        self.last_pool_h = image_height // 8
         self.conv1 = nn.Conv2d(1, 32, kernel_size=3, padding=1)
         self.bn1 = nn.BatchNorm2d(32)
         self.conv2 = nn.Conv2d(32, 64, kernel_size=3, padding=1)
@@ -43,7 +48,7 @@ class _ConvBackbone(nn.Module):
         x = F.max_pool2d(F.relu(self.bn1(self.conv1(x))), 2)
         x = F.max_pool2d(F.relu(self.bn2(self.conv2(x))), 2)
         x = F.max_pool2d(F.relu(self.bn3(self.conv3(x))), (2, 1))
-        x = F.max_pool2d(F.relu(self.bn4(self.conv4(x))), (4, 1))
+        x = F.max_pool2d(F.relu(self.bn4(self.conv4(x))), (self.last_pool_h, 1))
         return x
 
     def forward_sequence(self, x):
@@ -59,8 +64,8 @@ class CRNN(_ConvBackbone):
     25 个时间步），``C`` 是输出类别数（包含 CTC 空白类）。
     """
 
-    def __init__(self, num_classes, dropout=0.0):
-        super().__init__()
+    def __init__(self, num_classes, dropout=0.0, image_height=32):
+        super().__init__(image_height=image_height)
         # 序列头刻意使用单个 Linear 层而不是 RNN：速度更快，
         # 且足以处理固定字体的 4 字符验证码。循环版本见 CRNNBiLSTM。
         self.fc = nn.Linear(256, num_classes)
@@ -78,8 +83,8 @@ class CRNNBiLSTM(_ConvBackbone):
     VONE 的试验模型有时会退化成只输出空白类；加入 BiLSTM 后解决了该问题。
     """
 
-    def __init__(self, num_classes, hidden=128, dropout=0.0):
-        super().__init__()
+    def __init__(self, num_classes, hidden=128, dropout=0.0, image_height=32):
+        super().__init__(image_height=image_height)
         # 双向 LSTM 会结合左右上下文读取每个特征向量。``bidirectional=True``
         # 意味着输出维度为 2 * hidden，因此后面的 Linear 使用 ``hidden * 2``。
         self.rnn = nn.LSTM(256, hidden, num_layers=1, bidirectional=True)
@@ -101,8 +106,8 @@ class CRNNGru(_ConvBackbone):
     随机种子下会塌缩，若出现该问题可用此架构作为稳定替代。
     """
 
-    def __init__(self, num_classes, hidden=128, dropout=0.0):
-        super().__init__()
+    def __init__(self, num_classes, hidden=128, dropout=0.0, image_height=32):
+        super().__init__(image_height=image_height)
         self.rnn = nn.GRU(256, hidden, num_layers=1, bidirectional=False)
         self.fc = nn.Linear(hidden, num_classes)
         self.dropout = nn.Dropout(dropout)
@@ -143,8 +148,8 @@ class CRNNConv(_ConvBackbone):
     不含循环算子；Dropout 只在训练时生效，推理时无额外开销。
     """
 
-    def __init__(self, num_classes, dropout=0.0, kernel_size=3):
-        super().__init__()
+    def __init__(self, num_classes, dropout=0.0, kernel_size=3, image_height=32):
+        super().__init__(image_height=image_height)
         self.norm = nn.LayerNorm(256)
         self.block = Conv1dResidualBlock(256, kernel_size)
         self.fc = nn.Linear(256, num_classes)
@@ -163,7 +168,7 @@ class CRNNConv(_ConvBackbone):
         return F.log_softmax(x, dim=2)
 
 
-def build_crnn(arch: str, num_classes: int, dropout: float = 0.0):
+def build_crnn(arch: str, num_classes: int, dropout: float = 0.0, image_height: int = 32):
     """根据检查点中的架构名称创建模型。
 
     ``"bilstm"`` 选择 :class:`CRNNBiLSTM`，``"gru"`` 选择单向
@@ -172,9 +177,9 @@ def build_crnn(arch: str, num_classes: int, dropout: float = 0.0):
     检查点仍可使用。
     """
     if arch == "bilstm":
-        return CRNNBiLSTM(num_classes, dropout=dropout)
+        return CRNNBiLSTM(num_classes, dropout=dropout, image_height=image_height)
     if arch == "gru":
-        return CRNNGru(num_classes, dropout=dropout)
+        return CRNNGru(num_classes, dropout=dropout, image_height=image_height)
     if arch in ("crnn_conv", "conv"):
-        return CRNNConv(num_classes, dropout=dropout)
-    return CRNN(num_classes, dropout=dropout)
+        return CRNNConv(num_classes, dropout=dropout, image_height=image_height)
+    return CRNN(num_classes, dropout=dropout, image_height=image_height)

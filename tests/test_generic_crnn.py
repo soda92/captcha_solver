@@ -31,6 +31,21 @@ class GenericCRNNTrainerTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 Profile.load(path)
 
+            path.write_text(
+                json.dumps(
+                    {
+                        "charset": "ab",
+                        "label_length": 2,
+                        "arch": "crnn_conv",
+                        "image_height": 48,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            tall = Profile.load(path)
+            self.assertEqual(tall.arch, "crnn_conv")
+            self.assertEqual(tall.image_height, 48)
+
             import numpy as np
 
             rgb = np.full((50, 100, 3), 255, dtype=np.uint8)
@@ -41,6 +56,9 @@ class GenericCRNNTrainerTest(unittest.TestCase):
             self.assertEqual(
                 canvas[0, 18], 0
             )  # 缩小到 64x32 后居中，左上角黑点落在 x=18
+            tall_canvas = preprocess_rgb(rgb, tall)
+            self.assertEqual(tall_canvas.shape, (48, 100))
+            self.assertEqual(tall_canvas[0, 2], 0)  # 96x48 居中，x=2
 
     def test_cli_exports_bundle_and_parity(self):
         from PIL import Image, ImageDraw
@@ -138,6 +156,92 @@ class GenericCRNNTrainerTest(unittest.TestCase):
             self.assertEqual(len(metrics["dataset_sha256"]), 64)
             self.assertEqual(metrics["export_sha256"], hashlib.sha256(blob).hexdigest())
             self.assertEqual(metrics["test"]["n"], 1)
+
+    def test_cli_exports_conv_head_at_48px(self):
+        from PIL import Image, ImageDraw
+
+        from trainer.generic_crnn import run
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            data = root / "labeled"
+            data.mkdir()
+            labels = ["ab", "ba", "aa", "bb", "ab", "ba"]
+            for index, label in enumerate(labels):
+                image = Image.new("RGB", (100, 50), "white")
+                draw = ImageDraw.Draw(image)
+                draw.rectangle(
+                    (12 + index * 3, 10, 46 + index * 3, 40), fill=(25, 35, 160)
+                )
+                image.save(data / f"{label}_{index:02x}.png")
+
+            profile_path = root / "profile.json"
+            profile_path.write_text(
+                json.dumps(
+                    {
+                        "charset": "ab",
+                        "label_length": 2,
+                        "arch": "crnn_conv",
+                        "dropout": 0.1,
+                        "image_width": 100,
+                        "image_height": 48,
+                        "export_magic": "TEST2\u0000\u0000\u0000",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            out_path = root / "model.bin"
+            parity_dir = root / "parity"
+            metrics_path = root / "metrics.json"
+            rc = run(
+                [
+                    "--profile",
+                    str(profile_path),
+                    "--data",
+                    str(data),
+                    "--export",
+                    str(out_path),
+                    "--parity-dir",
+                    str(parity_dir),
+                    "--checkpoint",
+                    str(root / "best.pt"),
+                    "--metrics",
+                    str(metrics_path),
+                    "--epochs",
+                    "1",
+                    "--patience",
+                    "2",
+                    "--batch-size",
+                    "2",
+                    "--threads",
+                    "1",
+                ]
+            )
+            self.assertEqual(rc, 0)
+
+            blob = out_path.read_bytes()
+            self.assertEqual(blob[:8], b"TEST2\x00\x00\x00")
+            classes_len, width, height, num_floats = struct.unpack("<IIII", blob[8:24])
+            self.assertEqual((classes_len, width, height), (3, 100, 48))
+            expected_floats = sum(
+                out_c * in_c * 9 + out_c
+                for in_c, out_c in ((1, 32), (32, 64), (64, 128), (128, 256))
+            )
+            expected_floats += 256 * 2 + 256 * 3 + 256 + 256 * 256 + 256
+            expected_floats += 3 * 256 + 3
+            self.assertEqual(num_floats, expected_floats)
+            self.assertEqual(len(blob), 24 + classes_len + num_floats * 4)
+
+            parity = json.loads(
+                (parity_dir / "parity.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(parity["arch"], "crnn_conv")
+            self.assertEqual(parity["image_height"], 48)
+            self.assertEqual(len(parity["cases"][0]["logits"]), 25)
+            metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
+            self.assertEqual(metrics["arch"], "crnn_conv")
+            self.assertEqual(metrics["image_height"], 48)
+            self.assertEqual(metrics["dropout"], 0.1)
 
 
 if __name__ == "__main__":

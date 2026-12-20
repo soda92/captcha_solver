@@ -19,14 +19,16 @@ JSON 配置文件和标注目录提供，便于其他项目仅通过命令行复
       "blank": "-",
       "label_length": 4,
       "lowercase_labels": true,
+      "arch": "crnn_conv",
+      "dropout": 0.0,
       "image_width": 100,
-      "image_height": 32,
+      "image_height": 48,
       "preprocess": {
         "grayscale_weights": [299, 587, 114],
         "threshold_margin": 10,
         "min_threshold": 50
       },
-      "export_magic": "CRNN1\\u0000\\u0000\\u0000"
+      "export_magic": "CRNN2\\u0000\\u0000\\u0000"
     }
 
 标注文件命名为 ``<label>_<任意后缀>.png``，训练/验证/测试集由后缀的 SHA-256
@@ -52,10 +54,10 @@ import torch.nn as nn
 from PIL import Image
 from torch.utils.data import DataLoader, Dataset
 
-from solver.model import CRNN
+from solver.model import CRNN, CRNNConv
 
-# 目前使用的四层卷积 + 池化结构要求输入高度恰好为 32。
-SUPPORTED_IMAGE_HEIGHT = 32
+DEFAULT_IMAGE_HEIGHT = 32
+SUPPORTED_ARCHS = ("linear", "crnn_conv")
 
 
 @dataclass(frozen=True)
@@ -68,6 +70,8 @@ class Profile:
     lowercase_labels: bool
     image_width: int
     image_height: int
+    arch: str
+    dropout: float
     grayscale_weights: tuple[int, int, int]
     threshold_margin: int
     min_threshold: int
@@ -96,11 +100,19 @@ class Profile:
         if label_length < 1:
             raise ValueError("profile: label_length must be >= 1")
         image_width = int(raw.get("image_width", 100))
-        image_height = int(raw.get("image_height", SUPPORTED_IMAGE_HEIGHT))
-        if image_height != SUPPORTED_IMAGE_HEIGHT:
-            raise ValueError(f"profile: image_height must be {SUPPORTED_IMAGE_HEIGHT}")
+        image_height = int(raw.get("image_height", DEFAULT_IMAGE_HEIGHT))
+        if image_height < 8 or image_height % 8 != 0:
+            raise ValueError("profile: image_height must be a positive multiple of 8")
         if image_width < 4 or image_width % 4 != 0:
             raise ValueError("profile: image_width must be a positive multiple of 4")
+        arch = str(raw.get("arch", "linear"))
+        if arch not in SUPPORTED_ARCHS:
+            raise ValueError(
+                f"profile: arch must be one of {', '.join(SUPPORTED_ARCHS)}"
+            )
+        dropout = float(raw.get("dropout", 0.0))
+        if not 0.0 <= dropout < 1.0:
+            raise ValueError("profile: dropout must be in [0, 1)")
         timesteps = image_width // 4
         if timesteps < 2 * label_length + 1:
             raise ValueError(
@@ -135,6 +147,8 @@ class Profile:
             lowercase_labels=bool(raw.get("lowercase_labels", True)),
             image_width=image_width,
             image_height=image_height,
+            arch=arch,
+            dropout=dropout,
             grayscale_weights=tuple(int(w) for w in weights),  # type: ignore[arg-type]
             threshold_margin=margin,
             min_threshold=min_threshold,
@@ -346,8 +360,12 @@ def fuse_conv_bn(conv: nn.Conv2d, bn: nn.BatchNorm2d) -> tuple[np.ndarray, np.nd
     return w.cpu().numpy().astype("<f4"), b.cpu().numpy().astype("<f4")
 
 
-def export_binary(model: CRNN, profile: Profile, out_path: Path) -> None:
-    """导出固定布局的权重包：魔数 + 头部 + 类别表 + 四个融合卷积 + 线性分类头。"""
+def export_binary(model: nn.Module, profile: Profile, out_path: Path) -> None:
+    """导出固定布局的权重包：魔数 + 头部 + 类别表 + 卷积层 + 序列头 + 分类头。
+
+    ``linear`` 架构在四个融合卷积之后直接跟线性分类头；``crnn_conv`` 架构还会
+    导出 LayerNorm 与深度可分离残差 Conv1d 的参数，顺序与 Go 端严格一致。
+    """
     model.eval()
     chunks: list[np.ndarray] = []
     for conv, bn in (
@@ -358,6 +376,17 @@ def export_binary(model: CRNN, profile: Profile, out_path: Path) -> None:
     ):
         w, b = fuse_conv_bn(conv, bn)
         chunks.extend([w.ravel(), b.ravel()])
+    if isinstance(model, CRNNConv):
+        chunks.extend(
+            [
+                model.norm.weight.detach().cpu().numpy().astype("<f4").ravel(),
+                model.norm.bias.detach().cpu().numpy().astype("<f4").ravel(),
+                model.block.depthwise.weight.detach().cpu().numpy().astype("<f4").ravel(),
+                model.block.depthwise.bias.detach().cpu().numpy().astype("<f4").ravel(),
+                model.block.pointwise.weight.detach().cpu().numpy().astype("<f4").ravel(),
+                model.block.pointwise.bias.detach().cpu().numpy().astype("<f4").ravel(),
+            ]
+        )
     chunks.append(model.fc.weight.detach().cpu().numpy().astype("<f4").ravel())
     chunks.append(model.fc.bias.detach().cpu().numpy().astype("<f4").ravel())
     payload = b"".join(chunk.tobytes() for chunk in chunks)
@@ -381,7 +410,7 @@ def export_binary(model: CRNN, profile: Profile, out_path: Path) -> None:
 
 
 def export_parity(
-    model: CRNN,
+    model: nn.Module,
     profile: Profile,
     test_samples: list[tuple[Path, str]],
     parity_dir: Path,
@@ -405,6 +434,7 @@ def export_parity(
             {"image": image_name, "answer": label, "logits": logits.tolist()}
         )
     payload = {
+        "arch": "crnn_conv" if isinstance(model, CRNNConv) else "linear",
         "image_width": profile.image_width,
         "image_height": profile.image_height,
         "classes": profile.classes,
@@ -422,7 +452,7 @@ def set_seed(seed: int) -> None:
     torch.manual_seed(seed)
 
 
-def load_conv_weights(model: CRNN, checkpoint_path: Path) -> int:
+def load_conv_weights(model: nn.Module, checkpoint_path: Path) -> int:
     """从已有 CRNN 检查点加载 conv/bn 权重做热启动，不加载分类头。"""
     checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
     source = (
@@ -464,6 +494,8 @@ def write_metrics(
     best_score,
     epochs_run,
     started,
+    arch,
+    dropout,
 ) -> None:
     """把训练指标写到调用方指定的路径；不包含任何站点或数据集名称。"""
     if args.metrics is None:
@@ -475,6 +507,8 @@ def write_metrics(
         "classes": profile.classes,
         "image_width": profile.image_width,
         "image_height": profile.image_height,
+        "arch": arch,
+        "dropout": dropout,
         "seed": args.seed,
         "epochs_requested": args.epochs,
         "epochs_run": epochs_run,
@@ -509,8 +543,15 @@ def train(args: argparse.Namespace) -> int:
     print(
         f"samples={len(samples)} train={len(parts['train'])} val={len(parts['val'])} test={len(parts['test'])}"
     )
+    arch = args.arch or profile.arch
+    if arch not in SUPPORTED_ARCHS:
+        raise ValueError(f"unsupported arch: {arch}")
+    dropout = profile.dropout if args.dropout is None else args.dropout
+    if not 0.0 <= dropout < 1.0:
+        raise ValueError("--dropout must be in [0, 1)")
     print(
-        f"profile classes={len(profile.classes)} input={profile.image_height}x{profile.image_width} label_length={profile.label_length}"
+        f"profile classes={len(profile.classes)} input={profile.image_height}x{profile.image_width} "
+        f"label_length={profile.label_length} arch={arch} dropout={dropout}"
     )
 
     train_ds = LabeledCaptchaDataset(parts["train"], profile, augment=True)
@@ -523,7 +564,14 @@ def train(args: argparse.Namespace) -> int:
     val_loader = DataLoader(val_ds, batch_size=args.batch_size, shuffle=False)
     test_loader = DataLoader(test_ds, batch_size=args.batch_size, shuffle=False)
 
-    model = CRNN(len(profile.classes))
+    if arch == "crnn_conv":
+        model = CRNNConv(
+            len(profile.classes), dropout=dropout, image_height=profile.image_height
+        )
+    else:
+        model = CRNN(
+            len(profile.classes), dropout=dropout, image_height=profile.image_height
+        )
     if args.pretrained_conv is not None:
         loaded = load_conv_weights(model, args.pretrained_conv)
         print(f"warm-started {loaded} conv/bn tensors from {args.pretrained_conv}")
@@ -575,6 +623,8 @@ def train(args: argparse.Namespace) -> int:
                 {
                     "state_dict": model.state_dict(),
                     "classes": profile.classes,
+                    "arch": arch,
+                    "dropout": dropout,
                     "img_w": profile.image_width,
                     "img_h": profile.image_height,
                 },
@@ -626,6 +676,8 @@ def train(args: argparse.Namespace) -> int:
         best_score,
         epochs_run,
         started,
+        arch,
+        dropout,
     )
     return 0
 
@@ -666,6 +718,18 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument(
+        "--arch",
+        choices=SUPPORTED_ARCHS,
+        default=None,
+        help="override the profile architecture",
+    )
+    parser.add_argument(
+        "--dropout",
+        type=float,
+        default=None,
+        help="override the profile dropout",
+    )
     parser.add_argument(
         "--metrics",
         type=Path,
