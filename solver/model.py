@@ -125,13 +125,14 @@ class Conv1dResidualBlock(nn.Module):
     GRU/LSTM；输入输出形状均为 ``(B, C, T)``。
     """
 
-    def __init__(self, channels, kernel_size=3):
+    def __init__(self, channels, kernel_size=3, dilation=1):
         super().__init__()
         self.depthwise = nn.Conv1d(
             channels,
             channels,
             kernel_size,
-            padding=kernel_size // 2,
+            padding=(kernel_size // 2) * dilation,
+            dilation=dilation,
             groups=channels,
         )
         self.pointwise = nn.Conv1d(channels, channels, kernel_size=1)
@@ -168,18 +169,48 @@ class CRNNConv(_ConvBackbone):
         return F.log_softmax(x, dim=2)
 
 
+class CRNNConv2(_ConvBackbone):
+    """Two residual Conv1d blocks with a dilated second block (Go-friendly).
+
+    The first block uses kernel 3 / dilation 1 and the second uses kernel 3 /
+    dilation 2. Together the receptive field spans seven timesteps (~28 input
+    pixels), enough to use neighbouring letter context without recurrent ops.
+    """
+
+    def __init__(self, num_classes, dropout=0.0, image_height=32):
+        super().__init__(image_height=image_height)
+        self.norm = nn.LayerNorm(256)
+        self.block1 = Conv1dResidualBlock(256, kernel_size=3, dilation=1)
+        self.block2 = Conv1dResidualBlock(256, kernel_size=3, dilation=2)
+        self.fc = nn.Linear(256, num_classes)
+        self.dropout = nn.Dropout(dropout)
+
+    def forward(self, x):
+        x = self.forward_map(x)
+        x = x.squeeze(2).transpose(1, 2)
+        x = self.norm(x)
+        x = self.block1(x.transpose(1, 2))
+        x = self.block2(x)
+        x = x.transpose(1, 2)
+        x = self.dropout(x)
+        x = self.fc(x).transpose(0, 1)
+        return F.log_softmax(x, dim=2)
+
+
 def build_crnn(arch: str, num_classes: int, dropout: float = 0.0, image_height: int = 32):
     """根据检查点中的架构名称创建模型。
 
     ``"bilstm"`` 选择 :class:`CRNNBiLSTM`，``"gru"`` 选择单向
-    :class:`CRNNGru`，``"crnn_conv"`` 选择带 LayerNorm + Conv1d 残差头的
-    :class:`CRNNConv`；其他值都回退到更简单的 :class:`CRNN`，以保持旧
-    检查点仍可使用。
+    :class:`CRNNGru`，``"crnn_conv2"`` 选择两层空洞残差卷积头
+    :class:`CRNNConv2`，``"crnn_conv"`` 选择单层版本 :class:`CRNNConv`；
+    其他值都回退到更简单的 :class:`CRNN`，以保持旧检查点仍可使用。
     """
     if arch == "bilstm":
         return CRNNBiLSTM(num_classes, dropout=dropout, image_height=image_height)
     if arch == "gru":
         return CRNNGru(num_classes, dropout=dropout, image_height=image_height)
+    if arch == "crnn_conv2":
+        return CRNNConv2(num_classes, dropout=dropout, image_height=image_height)
     if arch in ("crnn_conv", "conv"):
         return CRNNConv(num_classes, dropout=dropout, image_height=image_height)
     return CRNN(num_classes, dropout=dropout, image_height=image_height)

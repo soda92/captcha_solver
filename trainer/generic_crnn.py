@@ -55,10 +55,10 @@ import torch.nn as nn
 from PIL import Image
 from torch.utils.data import DataLoader, Dataset
 
-from solver.model import CRNN, CRNNConv
+from solver.model import CRNN, CRNNConv, CRNNConv2
 
 DEFAULT_IMAGE_HEIGHT = 32
-SUPPORTED_ARCHS = ("linear", "crnn_conv")
+SUPPORTED_ARCHS = ("linear", "crnn_conv", "crnn_conv2")
 
 
 @dataclass(frozen=True)
@@ -451,17 +451,27 @@ def export_binary(model: nn.Module, profile: Profile, out_path: Path) -> None:
     ):
         w, b = fuse_conv_bn(conv, bn)
         chunks.extend([w.ravel(), b.ravel()])
+    blocks = []
     if isinstance(model, CRNNConv):
+        blocks = [model.block]
+    elif isinstance(model, CRNNConv2):
+        blocks = [model.block1, model.block2]
+    if blocks:
         chunks.extend(
             [
                 model.norm.weight.detach().cpu().numpy().astype("<f4").ravel(),
                 model.norm.bias.detach().cpu().numpy().astype("<f4").ravel(),
-                model.block.depthwise.weight.detach().cpu().numpy().astype("<f4").ravel(),
-                model.block.depthwise.bias.detach().cpu().numpy().astype("<f4").ravel(),
-                model.block.pointwise.weight.detach().cpu().numpy().astype("<f4").ravel(),
-                model.block.pointwise.bias.detach().cpu().numpy().astype("<f4").ravel(),
             ]
         )
+        for block in blocks:
+            chunks.extend(
+                [
+                    block.depthwise.weight.detach().cpu().numpy().astype("<f4").ravel(),
+                    block.depthwise.bias.detach().cpu().numpy().astype("<f4").ravel(),
+                    block.pointwise.weight.detach().cpu().numpy().astype("<f4").ravel(),
+                    block.pointwise.bias.detach().cpu().numpy().astype("<f4").ravel(),
+                ]
+            )
     chunks.append(model.fc.weight.detach().cpu().numpy().astype("<f4").ravel())
     chunks.append(model.fc.bias.detach().cpu().numpy().astype("<f4").ravel())
     payload = b"".join(chunk.tobytes() for chunk in chunks)
@@ -508,8 +518,13 @@ def export_parity(
         entries.append(
             {"image": image_name, "answer": label, "logits": logits.tolist()}
         )
+    arch = "linear"
+    if isinstance(model, CRNNConv2):
+        arch = "crnn_conv2"
+    elif isinstance(model, CRNNConv):
+        arch = "crnn_conv"
     payload = {
-        "arch": "crnn_conv" if isinstance(model, CRNNConv) else "linear",
+        "arch": arch,
         "image_width": profile.image_width,
         "image_height": profile.image_height,
         "classes": profile.classes,
@@ -639,7 +654,11 @@ def train(args: argparse.Namespace) -> int:
     val_loader = DataLoader(val_ds, batch_size=args.batch_size, shuffle=False)
     test_loader = DataLoader(test_ds, batch_size=args.batch_size, shuffle=False)
 
-    if arch == "crnn_conv":
+    if arch == "crnn_conv2":
+        model = CRNNConv2(
+            len(profile.classes), dropout=dropout, image_height=profile.image_height
+        )
+    elif arch == "crnn_conv":
         model = CRNNConv(
             len(profile.classes), dropout=dropout, image_height=profile.image_height
         )

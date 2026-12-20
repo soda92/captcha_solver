@@ -261,6 +261,73 @@ class GenericCRNNTrainerTest(unittest.TestCase):
         self.assertEqual(len(fixed), 4)
         self.assertGreater(confidence, 0.0)
 
+    def test_cli_exports_two_block_conv_head(self):
+        from PIL import Image, ImageDraw
+
+        from trainer.generic_crnn import run
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            data = root / "labeled"
+            data.mkdir()
+            labels = ["ab", "ba", "aa", "bb", "ab", "ba"]
+            for index, label in enumerate(labels):
+                image = Image.new("RGB", (100, 50), "white")
+                draw = ImageDraw.Draw(image)
+                draw.rectangle(
+                    (12 + index * 3, 10, 46 + index * 3, 40), fill=(25, 35, 160)
+                )
+                image.save(data / f"{label}_{index:02x}.png")
+            profile_path = root / "profile.json"
+            profile_path.write_text(
+                json.dumps(
+                    {
+                        "charset": "ab",
+                        "label_length": 2,
+                        "arch": "crnn_conv2",
+                        "dropout": 0.1,
+                        "image_width": 100,
+                        "image_height": 48,
+                        "export_magic": "TEST3\u0000\u0000\u0000",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            out_path = root / "model.bin"
+            parity_dir = root / "parity"
+            metrics_path = root / "metrics.json"
+            rc = run(
+                [
+                    "--profile", str(profile_path),
+                    "--data", str(data),
+                    "--export", str(out_path),
+                    "--parity-dir", str(parity_dir),
+                    "--checkpoint", str(root / "best.pt"),
+                    "--metrics", str(metrics_path),
+                    "--epochs", "1",
+                    "--patience", "2",
+                    "--batch-size", "2",
+                    "--threads", "1",
+                ]
+            )
+            self.assertEqual(rc, 0)
+            blob = out_path.read_bytes()
+            self.assertEqual(blob[:8], b"TEST3\x00\x00\x00")
+            classes_len, width, height, num_floats = struct.unpack("<IIII", blob[8:24])
+            self.assertEqual((classes_len, width, height), (3, 100, 48))
+            expected = sum(
+                out_c * in_c * 9 + out_c
+                for in_c, out_c in ((1, 32), (32, 64), (64, 128), (128, 256))
+            )
+            expected += 256 * 2
+            for _ in range(2):
+                expected += 256 * 3 + 256 + 256 * 256 + 256
+            expected += 3 * 256 + 3
+            self.assertEqual(num_floats, expected)
+            parity = json.loads((parity_dir / "parity.json").read_text(encoding="utf-8"))
+            self.assertEqual(parity["arch"], "crnn_conv2")
+            self.assertEqual(len(parity["cases"][0]["logits"]), 25)
+
 
 if __name__ == "__main__":
     unittest.main()
