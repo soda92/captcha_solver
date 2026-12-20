@@ -523,7 +523,7 @@ def train(args: argparse.Namespace) -> int:
         if epoch == 1 or epoch % 5 == 0 or epoch == args.epochs:
             lr = optimizer.param_groups[0]["lr"]
             print(
-                f"epoch {epoch:3d} train_loss={train_loss:.4f} val_loss={val['loss']:.4f} "
+                f"epoch {epoch:3d}/{args.epochs} train_loss={train_loss:.4f} val_loss={val['loss']:.4f} "
                 f"val_exact={val['exact']:.3f} val_char={val['char_acc']:.3f} lr={lr:.5f} "
                 f"elapsed={time.time() - started:.1f}s"
             )
