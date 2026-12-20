@@ -40,6 +40,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import random
 import shutil
 import struct
@@ -311,6 +312,78 @@ def greedy_decode(log_probs: torch.Tensor, classes: str) -> list[tuple[str, floa
     return results
 
 
+def _log_add(a: float, b: float) -> float:
+    if a == float("-inf"):
+        return b
+    if b == float("-inf"):
+        return a
+    if a < b:
+        a, b = b, a
+    return a + math.log1p(math.exp(b - a))
+
+
+@torch.no_grad()
+def decode_fixed_length(
+    log_probs: torch.Tensor,
+    classes: str,
+    target_length: int,
+    beam_width: int = 64,
+) -> list[tuple[str, float]]:
+    """CTC 前缀束搜索，长度约束为 label_length。
+
+    返回每个样本的 (文本, 该前缀的 CTC 概率质量)。固定验证码长度时，束搜索
+    不会像贪心解码那样因多出一个字符或漏掉一个字符而直接输出错长度答案。
+    """
+    neg_inf = float("-inf")
+    results: list[tuple[str, float]] = []
+    for b in range(log_probs.shape[1]):
+        beams: dict[tuple[int, ...], tuple[float, float]] = {(): (0.0, neg_inf)}
+        for t in range(log_probs.shape[0]):
+            row = log_probs[t, b].detach().cpu().tolist()
+            nxt: dict[tuple[int, ...], tuple[float, float]] = {}
+            for prefix, (p_blank, p_nonblank) in beams.items():
+                total = _log_add(p_blank, p_nonblank)
+                ob, on = nxt.get(prefix, (neg_inf, neg_inf))
+                nxt[prefix] = (_log_add(ob, total + float(row[0])), on)
+                last = prefix[-1] if prefix else None
+                for k in range(1, len(classes)):
+                    p = float(row[k])
+                    if p == neg_inf:
+                        continue
+                    if last is not None and k == last:
+                        ob, on = nxt.get(prefix, (neg_inf, neg_inf))
+                        nxt[prefix] = (ob, _log_add(on, p_nonblank + p))
+                        if len(prefix) < target_length:
+                            ext = prefix + (k,)
+                            ob2, on2 = nxt.get(ext, (neg_inf, neg_inf))
+                            nxt[ext] = (ob2, _log_add(on2, p_blank + p))
+                    elif len(prefix) < target_length:
+                        ext = prefix + (k,)
+                        ob2, on2 = nxt.get(ext, (neg_inf, neg_inf))
+                        nxt[ext] = (ob2, _log_add(on2, total + p))
+            if len(nxt) > beam_width:
+                ranked = sorted(
+                    ((_log_add(pb, pnb), pref) for pref, (pb, pnb) in nxt.items()),
+                    reverse=True,
+                )[:beam_width]
+                beams = {pref: nxt[pref] for _, pref in ranked}
+            else:
+                beams = nxt
+        best_text = ""
+        best_score = neg_inf
+        for prefix, (p_blank, p_nonblank) in beams.items():
+            if len(prefix) != target_length:
+                continue
+            score = _log_add(p_blank, p_nonblank)
+            text = "".join(classes[k] for k in prefix)
+            if score > best_score or (score == best_score and text < best_text):
+                best_score = score
+                best_text = text
+        confidence = math.exp(best_score) if best_text else 0.0
+        results.append((best_text, min(1.0, max(0.0, confidence))))
+    return results
+
+
 def edit_distance(a: str, b: str) -> int:
     prev = list(range(len(b) + 1))
     for i, ca in enumerate(a, 1):
@@ -338,7 +411,9 @@ def evaluate(
         total_loss += float(criterion(out, y, input_lengths, target_lengths)) * x.size(
             0
         )
-        for (pred, _), truth in zip(greedy_decode(out, profile.classes), labels):
+        for (pred, _), truth in zip(
+            decode_fixed_length(out, profile.classes, profile.label_length), labels
+        ):
             exact += int(pred == truth)
             distance += edit_distance(pred, truth)
             total_chars += len(truth)

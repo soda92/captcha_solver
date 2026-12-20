@@ -243,6 +243,24 @@ class GenericCRNNTrainerTest(unittest.TestCase):
             self.assertEqual(metrics["image_height"], 48)
             self.assertEqual(metrics["dropout"], 0.1)
 
+    def test_fixed_length_beam_recovers_extra_character(self):
+        import torch
+        from trainer.generic_crnn import decode_fixed_length
+
+        classes = "-abcde"
+        logits = torch.full((8, 1, len(classes)), -20.0)
+        # Unconstrained path emits 5 letters ("abcde"); constrained path must
+        # return exactly four letters with positive CTC probability mass.
+        frames = [0, 1, 2, 3, 4, 5, 0, 0]
+        for t, k in enumerate(frames):
+            logits[t, 0, k] = 0.0
+        log_probs = torch.log_softmax(logits, dim=2)
+        greedy = decode_fixed_length(log_probs, classes, 5)[0][0]
+        self.assertEqual(greedy, "abcde")
+        fixed, confidence = decode_fixed_length(log_probs, classes, 4)[0]
+        self.assertEqual(len(fixed), 4)
+        self.assertGreater(confidence, 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()
