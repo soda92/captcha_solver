@@ -1,9 +1,9 @@
 # PHIS 教程独立运行环境（Python 3.9+）
-# 在项目根目录执行：
+# 在本教程所在目录执行：
 #   python -m venv .venv-tutorial
-#   pip install -r tutorials/phis/requirements.txt
-# 如果已有 raw_captchas/ 目录，可跳过解压：
-#   7z x tutorials/phis/raw_captchas.7z -o.
+#   pip install -r requirements.txt
+# 如果还没有 raw_captchas/ 目录，先解压数据：
+#   7z x raw_captchas.7z
 torch==2.2.2
 torchvision==0.17.2
 numpy==1.24.4

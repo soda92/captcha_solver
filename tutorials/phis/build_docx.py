@@ -1,7 +1,7 @@
 """把 PHIS 教程 Notebook 转成适合阅读和打印的 Word 文档。
 
-用法（在项目根目录执行）：
-    uv run python tutorials/phis/build_docx.py
+用法（在本教程目录执行）：
+    uv run python build_docx.py
 
 脚本以同目录下的 ``.ipynb`` 为唯一内容来源，生成同名 ``.docx``。
 这样修改 Notebook 后重新运行脚本即可同步更新教程文档。
@@ -182,7 +182,7 @@ def build():
     run._r.addnext(field)
 
     document.save(DOCX_PATH)
-    print(f"已生成：{DOCX_PATH.relative_to(HERE.parent.parent)}")
+    print(f"已生成：{DOCX_PATH}")
 
 
 if __name__ == "__main__":
