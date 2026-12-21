@@ -232,3 +232,4 @@ clickcaptcha/models/
 # 教程数据集打包产物（体积较大，不入库）
 /raw_captchas.7z
 /raw_captchas.zip
+/tutorials/phis/raw_captchas.7z
