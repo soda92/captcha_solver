@@ -260,11 +260,22 @@ dialog is preferable.
   weight 0.5. `soft_mask` (RGB background residual normalized to a continuous
   anti-aliased glyph mask) gives the best overall recall/accuracy trade-off:
   it raises target OCR match from 34.9% to 47.6% while distractor false matches
-  stay at 0.59%. Weight and preprocessing were still evaluated on the combined
-  dataset, so this is **not promoted** to the default matcher yet; use a proper
-  train/held-out calibration (excluding the fixed pipeline val split) before
-  considering integration. Results are saved under git-ignored
-  `runs/atrust-ocr-variants-*.json`.
+  stay at 0.59%. Train/held-out calibration with `soft_mask`:
+
+  | split | baseline exact | weight 0.3-0.5 | weight 0.6-0.75 |
+  | :--- | ---: | ---: | ---: |
+  | train (250) | 153/250 (61.2%) | 177/250 (70.8%) | 178/250 (71.2%) |
+  | val (78) | 52/78 (66.7%) | **55/78 (70.5%)** | 54/78 (69.2%) |
+
+  Weight `0.5` was selected from the train plateau and keeps the val gain; the
+  higher train weights overfit val slightly. The optional OCR reranker is now
+  implemented in `clickcaptcha/atrust/ocr.py` and wired into
+  `match_candidates` / `solve_decoded_image` / `pipeline` / `atrust_server` as
+  an opt-in flag (`--ocr-weight 0.5`; default `0.0`, no `ddddocr` dependency).
+  Use `uv run --extra click --with ddddocr python -m clickcaptcha.pipeline
+  --evaluate --provider atrust --split val --ocr-weight 0.5` (or install
+  `ddddocr` in the environment) to enable it. Results are saved under
+  git-ignored `runs/atrust-ocr-*`.
 - **Next experiment:** instead of further triplet embedding tweaks, analyze
   candidate-level ranking on the remaining distractor failures (is the correct
   box present and ranked 2nd/3rd?) and try a lightweight supervised reranker or

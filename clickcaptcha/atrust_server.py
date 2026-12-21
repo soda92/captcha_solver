@@ -203,7 +203,7 @@ def _parse_args(argv=None):
         "--ocr-weight",
         type=float,
         default=0.0,
-        help="OCR 辅助匹配权重（0 为关闭；需要额外安装 ddddocr）",
+        help="OCR 辅助匹配权重（0 为关闭；推荐 0.5，需要额外安装 ddddocr）",
     )
     return parser.parse_args(argv)
 
