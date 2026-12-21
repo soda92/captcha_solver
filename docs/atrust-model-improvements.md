@@ -240,6 +240,20 @@ dialog is preferable.
   (51/78) is close to the previous random-split baseline (51/78), so split
   leakage was not the main reason. Keep current default; artifacts are in
   `runs/atrust-exp-328-v3/`.
+- **ddddocr OCR feasibility (done, 2026-12-21):** tested the existing
+  `ddddocr` OCR library as an additional glyph-matching signal with
+  `scripts/eval_atrust_ocr.py` (run via
+  `uv run --extra click --with ddddocr python scripts/eval_atrust_ocr.py`).
+  Prompt glyph OCR is usable, but candidate glyph OCR recall is limited
+  (78-image val: target OCR match rate 27.9%, distractor false-match rate
+  0.43%). Baseline was 52/78 exact (66.7%); adding an OCR match bonus at
+  weight 0.5 gave an exploratory 55/78 exact (70.5%) and 207/234 point
+  accuracy. On the 250-image train split the same weight improved 153/250 to
+  167/250 exact. Because candidate OCR recall is low and the weight was only
+  explored on the small val split, this is **not promoted** yet; do proper
+  calibration on train/held-out data and investigate better Chinese OCR
+  preprocessing/engines before considering integration. Results are saved
+  under git-ignored `runs/atrust-ocr-feasibility-*.json`.
 - **Next experiment:** instead of further triplet embedding tweaks, analyze
   candidate-level ranking on the remaining distractor failures (is the correct
   box present and ranked 2nd/3rd?) and try a lightweight supervised reranker or
