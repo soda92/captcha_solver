@@ -4,8 +4,8 @@
 - 底部提示区的 3 个提示字形
 - 场景区域的 YOLO 候选字形框
 
-然后用 ddddocr 对提示字形和候选字形做 OCR，统计 OCR 提示/候选匹配率，并评估把 OCR
-匹配信号叠加到现有模板+嵌入相似度后的端到端效果。
+然后用 ddddocr 对提示字形和候选字形做 OCR，比较不同候选字形预处理策略，统计
+OCR 提示/候选匹配率，并评估把 OCR 匹配信号叠加到现有模板+嵌入相似度后的端到端效果。
 
 这是隔离实验脚本，不会修改默认模型或生产代码。安装临时 OCR 依赖后运行：
 
@@ -41,6 +41,14 @@ from clickcaptcha.pipeline import (
 )
 from clickcaptcha.solver import caption_start, caption_templates
 
+DEFAULT_VARIANTS = (
+    "binary_current",
+    "soft_mask",
+    "soft_mask_denoise",
+    "gray_contrast",
+)
+CLEAN_FILL = 128
+
 
 def primary_char(text: str) -> str:
     """取 OCR 输出的第一个有效字符；空输出返回空串。"""
@@ -74,21 +82,67 @@ def prepare_prompt_crop(gray: np.ndarray, start: int, box: list[int]) -> np.ndar
     return cv2.resize(crop, None, fx=4, fy=4, interpolation=cv2.INTER_CUBIC)
 
 
-def prepare_candidate_crop(
-    clean_gray: np.ndarray, box: tuple[float, float, float, float, float]
+def _crop_box(
+    image_bgr: np.ndarray, box: tuple[float, float, float, float, float]
 ) -> np.ndarray:
-    """从背景清理后的图中裁出候选字形，转成黑字白底并加白边。"""
-    height, width = clean_gray.shape
+    height, width = image_bgr.shape[:2]
     x1, y1, x2, y2 = (int(round(value)) for value in box[:4])
     x1 = max(0, min(width - 1, x1))
     y1 = max(0, min(height - 1, y1))
     x2 = max(x1, min(width - 1, x2))
     y2 = max(y1, min(height - 1, y2))
-    crop = clean_gray[y1 : y2 + 1, x1 : x2 + 1]
-    # 背景清理把背景像素替换为固定灰度 128，偏离 128 的区域视为字形像素。
-    mask = (np.abs(crop.astype(np.int16) - 128) > 12).astype(np.uint8) * 255
-    inverted = 255 - mask
-    return cv2.copyMakeBorder(inverted, 8, 8, 8, 8, cv2.BORDER_CONSTANT, value=255)
+    return image_bgr[y1 : y2 + 1, x1 : x2 + 1]
+
+
+def _with_white_border(image: np.ndarray, pad: int = 8) -> np.ndarray:
+    return cv2.copyMakeBorder(image, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=255)
+
+
+def prepare_candidate_crop(
+    image_bgr: np.ndarray,
+    box: tuple[float, float, float, float, float],
+    variant: str,
+) -> np.ndarray:
+    """按指定预处理策略裁剪候选字形，输出黑字白底的灰度图。"""
+    crop_bgr = _crop_box(image_bgr, box)
+    if variant == "binary_current":
+        crop_gray = cv2.cvtColor(crop_bgr, cv2.COLOR_BGR2GRAY)
+        # 背景清理把背景像素替换为固定灰度 128，偏离 128 的区域视为字形像素。
+        mask = (np.abs(crop_gray.astype(np.int16) - CLEAN_FILL) > 12).astype(
+            np.uint8
+        ) * 255
+        return _with_white_border(255 - mask)
+
+    if variant in ("soft_mask", "soft_mask_denoise"):
+        # 使用 RGB 最大通道差，避免彩色字形转灰度后对比度下降。
+        diff = np.abs(
+            crop_bgr.astype(np.int16) - np.array([CLEAN_FILL] * 3, dtype=np.int16)
+        )
+        residual = diff.max(axis=2).astype(np.float32)
+        if variant == "soft_mask_denoise":
+            # 只移除面积很小的噪点连通域，避免损伤中文复杂笔画。
+            binary = (residual > 8).astype(np.uint8)
+            count, labels, stats, _ = cv2.connectedComponentsWithStats(binary, 8)
+            cleaned = residual.copy()
+            for label in range(1, count):
+                if stats[label, cv2.CC_STAT_AREA] < 4:
+                    cleaned[labels == label] = 0
+            residual = cleaned
+        high = max(float(np.percentile(residual, 95)), 1.0)
+        alpha = np.clip(residual / high, 0.0, 1.0)
+        glyph = (255.0 * (1.0 - alpha)).astype(np.uint8)
+        return _with_white_border(glyph)
+
+    if variant == "gray_contrast":
+        crop_gray = cv2.cvtColor(crop_bgr, cv2.COLOR_BGR2GRAY)
+        clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(2, 2))
+        enhanced = clahe.apply(crop_gray)
+        # 背景清理后的背景是 128 左右，反转后得到白底深色字形，再拉伸对比度。
+        inverted = 255 - enhanced
+        stretched = cv2.normalize(inverted, None, 0, 255, cv2.NORM_MINMAX)
+        return _with_white_border(stretched)
+
+    raise ValueError(f"unknown candidate preprocess variant: {variant}")
 
 
 def rotate_image(image: np.ndarray, angle: float) -> np.ndarray:
@@ -128,6 +182,10 @@ def evaluate_ocr(args) -> dict:
     ocr_weights = [
         float(weight) for weight in args.ocr_weights.split(",") if weight.strip()
     ]
+    variants = [name.strip() for name in args.variants.split(",") if name.strip()]
+    unknown = [name for name in variants if name not in DEFAULT_VARIANTS]
+    if unknown:
+        raise SystemExit(f"未知预处理策略：{unknown}")
 
     entries = select_entries(
         args.samples,
@@ -147,20 +205,27 @@ def evaluate_ocr(args) -> dict:
     baseline_point_correct = 0
     point_total = 0
     errors: list[float] = []
-    hybrid = {
-        weight: {"exact": 0, "point_correct": 0, "errors": []} for weight in ocr_weights
-    }
     prompt_total = 0
     prompt_nonempty = 0
     prompt_samples: list[dict] = []
     target_total = 0
     target_detected = 0
-    target_ocr_match = 0
-    target_ocr_angles = 0
-    distractor_total = 0
-    distractor_ocr_match = 0
     evaluated = 0
     failures = 0
+
+    variant_metrics = {
+        variant: {
+            "target_ocr_match": 0,
+            "target_ocr_angles": 0,
+            "distractor_total": 0,
+            "distractor_ocr_match": 0,
+            "hybrid": {
+                weight: {"exact": 0, "point_correct": 0, "errors": []}
+                for weight in ocr_weights
+            },
+        }
+        for variant in variants
+    }
 
     for entry in entries:
         path = Path(entry["_file"])
@@ -215,24 +280,10 @@ def evaluate_ocr(args) -> dict:
             prompt_texts.append(text)
             prompt_chars.append(char)
 
-        candidate_outputs = []
-        for box in boxes:
-            crop = prepare_candidate_crop(gray, box)
-            outputs = [classify(ocr, rotate_image(crop, angle)) for angle in rotations]
-            candidate_outputs.append(outputs)
-
-        # OCR 匹配矩阵：每个角度只要命中提示字符就计 1 分，归一化到 0..1。
-        ocr_scores = np.zeros((3, len(boxes)), dtype=np.float32)
-        for i, prompt_char in enumerate(prompt_chars):
-            if not prompt_char:
-                continue
-            for j, outputs in enumerate(candidate_outputs):
-                hits = sum(primary_char(output) == prompt_char for output in outputs)
-                ocr_scores[i, j] = hits / max(1, len(outputs))
-
         base_scores = np.asarray(base["scores"], dtype=np.float32)
         predicted = base["coordinates"]
-        if len(expected) == 3 and len(predicted) == 3:
+        valid_entry = len(expected) == 3 and len(predicted) == 3
+        if valid_entry:
             evaluated += 1
             distances = [
                 float(math.hypot(p[0] - q[0], p[1] - q[1]))
@@ -240,10 +291,56 @@ def evaluate_ocr(args) -> dict:
             ]
             errors.extend(distances)
             point_total += len(expected)
-            points_ok = sum(distance <= tolerance for distance in distances)
-            baseline_point_correct += points_ok
+            baseline_point_correct += sum(
+                distance <= tolerance for distance in distances
+            )
             if all(distance <= tolerance for distance in distances):
                 baseline_exact += 1
+            target_total += len(expected)
+
+        box_centers = [
+            ((box[0] + box[2]) / 2.0, (box[1] + box[3]) / 2.0) for box in boxes
+        ]
+        target_indices = []
+        for point in expected:
+            target_indices.append(
+                next(
+                    (
+                        index
+                        for index, box in enumerate(boxes)
+                        if box_contains(box, point)
+                    ),
+                    None,
+                )
+            )
+        if valid_entry:
+            target_detected += sum(index is not None for index in target_indices)
+
+        sample_scores: dict[str, list] = {}
+        for variant in variants:
+            metrics = variant_metrics[variant]
+            candidate_outputs = []
+            for box in boxes:
+                crop = prepare_candidate_crop(image, box, variant)
+                outputs = [
+                    classify(ocr, rotate_image(crop, angle)) for angle in rotations
+                ]
+                candidate_outputs.append(outputs)
+
+            # OCR 匹配矩阵：每个角度只要命中提示字符就计 1 分，归一化到 0..1。
+            ocr_scores = np.zeros((3, len(boxes)), dtype=np.float32)
+            for i, prompt_char in enumerate(prompt_chars):
+                if not prompt_char:
+                    continue
+                for j, outputs in enumerate(candidate_outputs):
+                    hits = sum(
+                        primary_char(output) == prompt_char for output in outputs
+                    )
+                    ocr_scores[i, j] = hits / max(1, len(outputs))
+            sample_scores[variant] = ocr_scores.round(3).tolist()
+
+            if not valid_entry:
+                continue
 
             for weight in ocr_weights:
                 hybrid_scores = base_scores + weight * ocr_scores
@@ -252,28 +349,17 @@ def evaluate_ocr(args) -> dict:
                     float(math.hypot(p[0] - q[0], p[1] - q[1]))
                     for p, q in zip(hybrid_points, expected)
                 ]
-                hybrid[weight]["errors"].extend(hybrid_distances)
-                hybrid[weight]["point_correct"] += sum(
+                metrics["hybrid"][weight]["errors"].extend(hybrid_distances)
+                metrics["hybrid"][weight]["point_correct"] += sum(
                     distance <= tolerance for distance in hybrid_distances
                 )
                 if all(distance <= tolerance for distance in hybrid_distances):
-                    hybrid[weight]["exact"] += 1
+                    metrics["hybrid"][weight]["exact"] += 1
 
-            # 统计每个期望点对应的候选框，以及该框与提示字形的 OCR 匹配情况。
-            for i, point in enumerate(expected):
-                target_total += 1
-                target_index = next(
-                    (
-                        index
-                        for index, box in enumerate(boxes)
-                        if box_contains(box, point)
-                    ),
-                    None,
-                )
+            for i, target_index in enumerate(target_indices):
                 if target_index is None:
                     continue
-                target_detected += 1
-                target_ocr_angles += sum(
+                metrics["target_ocr_angles"] += sum(
                     primary_char(output) == prompt_chars[i]
                     for output in candidate_outputs[target_index]
                 )
@@ -281,40 +367,71 @@ def evaluate_ocr(args) -> dict:
                     primary_char(output) == prompt_chars[i]
                     for output in candidate_outputs[target_index]
                 ):
-                    target_ocr_match += 1
+                    metrics["target_ocr_match"] += 1
                 for index in range(len(boxes)):
                     if index == target_index:
                         continue
-                    distractor_total += 1
+                    metrics["distractor_total"] += 1
                     if any(
                         primary_char(output) == prompt_chars[i]
                         for output in candidate_outputs[index]
                     ):
-                        distractor_ocr_match += 1
+                        metrics["distractor_ocr_match"] += 1
 
-            if len(prompt_samples) < args.num_samples:
-                prompt_samples.append(
-                    {
-                        "file": path.name,
-                        "prompts": prompt_texts,
-                        "prompt_chars": prompt_chars,
-                        "baseline": predicted,
-                        "expected": expected,
-                        "ocr_scores": ocr_scores.round(3).tolist(),
-                    }
-                )
+        if valid_entry and len(prompt_samples) < args.num_samples:
+            prompt_samples.append(
+                {
+                    "file": path.name,
+                    "prompts": prompt_texts,
+                    "prompt_chars": prompt_chars,
+                    "baseline": predicted,
+                    "expected": expected,
+                    "target_indices": target_indices,
+                    "box_centers": box_centers,
+                    "ocr_scores": sample_scores,
+                }
+            )
 
-    def summarize_hybrid(weight: int) -> dict:
-        metrics = hybrid[weight]
+    def summarize_variant(variant: str) -> dict:
+        metrics = variant_metrics[variant]
+        hybrid = []
+        for weight in ocr_weights:
+            item = metrics["hybrid"][weight]
+            hybrid.append(
+                {
+                    "weight": weight,
+                    "exact": item["exact"],
+                    "exact_rate": round(item["exact"] / max(1, evaluated), 4),
+                    "point_correct": item["point_correct"],
+                    "point_accuracy": round(
+                        item["point_correct"] / max(1, point_total), 4
+                    ),
+                    "median_error_px": round(
+                        float(np.median(item["errors"])) if item["errors"] else 0.0, 1
+                    ),
+                }
+            )
         return {
-            "weight": weight,
-            "exact": metrics["exact"],
-            "exact_rate": round(metrics["exact"] / max(1, evaluated), 4),
-            "point_correct": metrics["point_correct"],
-            "point_accuracy": round(metrics["point_correct"] / max(1, point_total), 4),
-            "median_error_px": round(
-                float(np.median(metrics["errors"])) if metrics["errors"] else 0.0, 1
-            ),
+            "ocr": {
+                "target_detected": target_detected,
+                "target_ocr_match": metrics["target_ocr_match"],
+                "target_ocr_match_rate": round(
+                    metrics["target_ocr_match"] / max(1, target_detected), 4
+                ),
+                "target_ocr_angle_hit_rate": round(
+                    metrics["target_ocr_angles"]
+                    / max(1, target_detected * len(rotations)),
+                    4,
+                ),
+                "distractor_total": metrics["distractor_total"],
+                "distractor_ocr_match": metrics["distractor_ocr_match"],
+                "distractor_ocr_match_rate": round(
+                    metrics["distractor_ocr_match"]
+                    / max(1, metrics["distractor_total"]),
+                    4,
+                ),
+            },
+            "hybrid": hybrid,
         }
 
     return {
@@ -328,26 +445,12 @@ def evaluate_ocr(args) -> dict:
             "point_accuracy": round(baseline_point_correct / max(1, point_total), 4),
             "median_error_px": round(float(np.median(errors)) if errors else 0.0, 1),
         },
-        "ocr": {
+        "prompt_ocr": {
             "prompt_total": prompt_total,
             "prompt_nonempty": prompt_nonempty,
             "prompt_nonempty_rate": round(prompt_nonempty / max(1, prompt_total), 4),
-            "target_total": target_total,
-            "target_detected": target_detected,
-            "target_ocr_match": target_ocr_match,
-            "target_ocr_match_rate": round(
-                target_ocr_match / max(1, target_detected), 4
-            ),
-            "target_ocr_angle_hit_rate": round(
-                target_ocr_angles / max(1, target_detected * len(rotations)), 4
-            ),
-            "distractor_total": distractor_total,
-            "distractor_ocr_match": distractor_ocr_match,
-            "distractor_ocr_match_rate": round(
-                distractor_ocr_match / max(1, distractor_total), 4
-            ),
         },
-        "hybrid": [summarize_hybrid(weight) for weight in ocr_weights],
+        "variants": {variant: summarize_variant(variant) for variant in variants},
         "samples": prompt_samples,
     }
 
@@ -370,8 +473,13 @@ def main(argv=None) -> int:
     )
     parser.add_argument(
         "--ocr-weights",
-        default="0.1,0.2,0.5",
+        default="0.1,0.2,0.5,1.0",
         help="OCR 匹配分数叠加权重（逗号分隔）",
+    )
+    parser.add_argument(
+        "--variants",
+        default=",".join(DEFAULT_VARIANTS),
+        help="候选字形预处理策略（逗号分隔）",
     )
     parser.add_argument("--num-samples", type=int, default=3)
     parser.add_argument("--json", action="store_true")
@@ -393,9 +501,12 @@ def main(argv=None) -> int:
             f"failures={report['failures']}"
         )
         print("baseline:", report["baseline"])
-        print("ocr:", report["ocr"])
-        for row in report["hybrid"]:
-            print("hybrid:", row)
+        print("prompt_ocr:", report["prompt_ocr"])
+        for variant, data in report["variants"].items():
+            print(f"variant {variant}:")
+            print("  ocr:", data["ocr"])
+            for row in data["hybrid"]:
+                print("  hybrid:", row)
         print("samples:")
         for sample in report["samples"]:
             print(" ", sample["file"], sample["prompts"], sample["prompt_chars"])

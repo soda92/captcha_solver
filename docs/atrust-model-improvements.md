@@ -240,20 +240,31 @@ dialog is preferable.
   (51/78) is close to the previous random-split baseline (51/78), so split
   leakage was not the main reason. Keep current default; artifacts are in
   `runs/atrust-exp-328-v3/`.
-- **ddddocr OCR feasibility (done, 2026-12-21):** tested the existing
-  `ddddocr` OCR library as an additional glyph-matching signal with
+- **ddddocr OCR + preprocessing feasibility (done, 2026-12-21):** tested
+  `ddddocr` as an additional glyph-matching signal with
   `scripts/eval_atrust_ocr.py` (run via
   `uv run --extra click --with ddddocr python scripts/eval_atrust_ocr.py`).
-  Prompt glyph OCR is usable, but candidate glyph OCR recall is limited
-  (78-image val: target OCR match rate 27.9%, distractor false-match rate
-  0.43%). Baseline was 52/78 exact (66.7%); adding an OCR match bonus at
-  weight 0.5 gave an exploratory 55/78 exact (70.5%) and 207/234 point
-  accuracy. On the 250-image train split the same weight improved 153/250 to
-  167/250 exact. Because candidate OCR recall is low and the weight was only
-  explored on the small val split, this is **not promoted** yet; do proper
-  calibration on train/held-out data and investigate better Chinese OCR
-  preprocessing/engines before considering integration. Results are saved
-  under git-ignored `runs/atrust-ocr-feasibility-*.json`.
+  Prompt glyph OCR is usable, and the candidate preprocessing strategy matters
+  a lot. Full 328-image dataset results (baseline `205/328 = 62.5%` exact,
+  `824/981` points, point accuracy `83.7%`):
+
+  | candidate preprocessing | target OCR match | distractor false match | best OCR weight | all-data exact | all-data point accuracy |
+  | :--- | ---: | ---: | ---: | ---: | ---: |
+  | `binary_current` | 34.9% | 0.47% | 0.5 | 222/328 (67.7%) | 87.0% |
+  | `soft_mask` | **47.6%** | 0.59% | 0.5 | **232/328 (70.7%)** | **88.2%** |
+  | `soft_mask_denoise` | 46.1% | 0.63% | 0.5 | 231/328 (70.4%) | 87.9% |
+  | `gray_contrast` | 38.3% | 0.86% | 0.5-1.0 | 225/328 (68.6%) | 86.3% |
+
+  On the 78-image val split alone, baseline `52/78 (66.7%)` improved to
+  `55/78 (70.5%)` with `soft_mask` and `56/78 (71.8%)` with `gray_contrast` at
+  weight 0.5. `soft_mask` (RGB background residual normalized to a continuous
+  anti-aliased glyph mask) gives the best overall recall/accuracy trade-off:
+  it raises target OCR match from 34.9% to 47.6% while distractor false matches
+  stay at 0.59%. Weight and preprocessing were still evaluated on the combined
+  dataset, so this is **not promoted** to the default matcher yet; use a proper
+  train/held-out calibration (excluding the fixed pipeline val split) before
+  considering integration. Results are saved under git-ignored
+  `runs/atrust-ocr-variants-*.json`.
 - **Next experiment:** instead of further triplet embedding tweaks, analyze
   candidate-level ranking on the remaining distractor failures (is the correct
   box present and ranked 2nd/3rd?) and try a lightweight supervised reranker or
