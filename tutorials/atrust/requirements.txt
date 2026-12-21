@@ -1,0 +1,16 @@
+# aTrust 点击验证码教程运行环境（Python 3.9+）
+# 在本教程所在目录执行：
+#   python -m venv .venv-atrust
+#   source .venv-atrust/bin/activate
+#   pip install -r requirements.txt
+# 如果还没有数据集和模型文件，先解压资源包：
+#   7z x atrust_assets.7z
+numpy==1.24.4
+pillow==11.3.0
+opencv-python-headless==4.11.0.86
+torch==2.2.2
+torchvision==0.17.2
+ultralytics==8.4.249
+matplotlib==3.9.4
+python-docx==1.2.0
+lxml==6.2.1
