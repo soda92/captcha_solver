@@ -68,6 +68,7 @@ class AtrustSolver:
         device: str = "cpu",
         min_confidence: float = 0.0,
         min_assignment_margin: float = 0.0,
+        ocr_weight: float = 0.0,
     ) -> None:
         self.detector_path = Path(detector_path or default_model_path())
         self.embedder_path = Path(embedder_path or default_embedder_path())
@@ -84,18 +85,20 @@ class AtrustSolver:
 
         self.model = load_yolo(self.detector_path)
         self.embedder = load_embedder(self.embedder_path)
-        self.background_model = backgrounds.load_background_model(
-            self.background_path
-        )
+        self.background_model = backgrounds.load_background_model(self.background_path)
+        self.ocr_weight = max(0.0, float(ocr_weight))
+        self.ocr = None
+        if self.ocr_weight:
+            from clickcaptcha.atrust.ocr import load_ocr_matcher
+
+            self.ocr = load_ocr_matcher()
         self.clean_threshold = int(clean_threshold)
         self.conf = float(conf)
         self.imgsz = int(imgsz)
         self.device = device
         self.min_confidence = max(0.0, float(min_confidence))
         self.min_assignment_margin = max(0.0, float(min_assignment_margin))
-        self.version = (
-            f"{self.detector_path.stem}+{self.embedder_path.stem}"
-        )
+        self.version = f"{self.detector_path.stem}+{self.embedder_path.stem}"
         self._lock = threading.Lock()
 
     def info(self) -> dict:
@@ -109,6 +112,7 @@ class AtrustSolver:
             "clean_threshold": self.clean_threshold,
             "min_confidence": self.min_confidence,
             "min_assignment_margin": self.min_assignment_margin,
+            "ocr_weight": self.ocr_weight,
         }
 
     def solve(self, payload: bytes) -> dict:
@@ -123,6 +127,8 @@ class AtrustSolver:
                 background_model=self.background_model,
                 clean_threshold=self.clean_threshold,
                 embedder=self.embedder,
+                ocr=self.ocr,
+                ocr_weight=self.ocr_weight,
             )
         check_confidence(
             result,
@@ -134,10 +140,7 @@ class AtrustSolver:
             "confidence": result["confidence"],
             "point_confidences": result.get("point_confidences") or [],
             "point_row_margins": result.get("point_row_margins") or [],
-            "point_assignment_margins": result.get(
-                "point_assignment_margins"
-            )
-            or [],
+            "point_assignment_margins": result.get("point_assignment_margins") or [],
             "model": self.version,
         }
 
@@ -196,6 +199,12 @@ def _parse_args(argv=None):
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--min-confidence", type=float, default=0.0)
     parser.add_argument("--min-assignment-margin", type=float, default=0.0)
+    parser.add_argument(
+        "--ocr-weight",
+        type=float,
+        default=0.0,
+        help="OCR 辅助匹配权重（0 为关闭；需要额外安装 ddddocr）",
+    )
     return parser.parse_args(argv)
 
 
@@ -221,6 +230,7 @@ def main(argv=None) -> int:
         device=args.device,
         min_confidence=args.min_confidence,
         min_assignment_margin=args.min_assignment_margin,
+        ocr_weight=args.ocr_weight,
     )
     app = create_app(solver.solve, solver.info())
     server = make_server(args.host, args.port, app, threaded=True)

@@ -67,10 +67,17 @@ def evaluate_pipeline(
     embedder_weight: float = EMBEDDER_WEIGHT,
     no_embedder: bool = False,
     assignment_mode: str = "sum",
+    ocr=None,
+    ocr_weight: float = 0.0,
+    no_ocr: bool = False,
 ) -> dict:
     model = load_yolo(model_path or default_model_path())
     if not no_embedder and embedder is None:
         embedder = load_matching_embedder()
+    if not no_ocr and ocr_weight and ocr is None:
+        from clickcaptcha.atrust.ocr import load_ocr_matcher
+
+        ocr = load_ocr_matcher()
     bg_model = None
     if not no_background:
         from clickcaptcha import backgrounds
@@ -149,6 +156,9 @@ def evaluate_pipeline(
                 embedder=embedder,
                 embedder_weight=embedder_weight,
                 assignment_mode=assignment_mode,
+                image_bgr=image,
+                ocr=ocr,
+                ocr_weight=ocr_weight,
             )
         except Exception:  # noqa: BLE001 - 字幕/匹配器失败
             failures += 1
@@ -186,7 +196,9 @@ def evaluate_pipeline(
         "candidates_exact_six": exact_six_counts,
         "candidates_exact_six_rate": round(
             exact_six_counts / max(1, len(candidate_counts)), 4
-        ) if candidate_counts else 0.0,
+        )
+        if candidate_counts
+        else 0.0,
         "point_correct": point_correct,
         "point_total": point_total,
         "point_accuracy": round(point_correct / max(1, point_total), 4),

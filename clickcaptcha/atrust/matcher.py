@@ -96,6 +96,9 @@ def match_candidates(
     embedder=None,
     embedder_weight: float = EMBEDDER_WEIGHT,
     assignment_mode: str = "sum",
+    image_bgr: np.ndarray | None = None,
+    ocr=None,
+    ocr_weight: float = 0.0,
 ) -> dict:
     """将提示字形与 YOLO 候选框匹配，并返回预测的中心点。"""
     if len(glyph_boxes) != 3:
@@ -122,9 +125,7 @@ def match_candidates(
             from clickcaptcha.embed_solver import _embed
             from clickcaptcha.trainer.real_data import _caption_crop, _scene_crop
 
-            anchors = [
-                _caption_crop(gray, start, glyph) for glyph in glyph_boxes
-            ]
+            anchors = [_caption_crop(gray, start, glyph) for glyph in glyph_boxes]
             anchor_emb = _embed(embedder, anchors)
             candidate_emb = _embed(
                 embedder,
@@ -132,6 +133,17 @@ def match_candidates(
             )
             similarity += embedder_weight * (anchor_emb @ candidate_emb.T)
         except Exception:  # noqa: BLE001 - 嵌入模型为可选增强
+            pass
+
+    if ocr is not None and ocr_weight and image_bgr is not None:
+        try:
+            ocr_similarity = ocr.score_matrix(
+                image_bgr, gray, start, glyph_boxes, candidate_boxes
+            )
+            similarity += float(ocr_weight) * np.asarray(
+                ocr_similarity, dtype=np.float32
+            )
+        except Exception:  # noqa: BLE001 - OCR 为可选增强，失败时回退现有匹配
             pass
 
     objective = _assignment_objective(similarity, assignment_mode)
@@ -144,26 +156,20 @@ def match_candidates(
     ]
     best_choice, best_score = max(ranked, key=lambda item: item[1])
     coordinates = [[centers[j][0], centers[j][1]] for j in best_choice]
-    point_confidences = [
-        float(similarity[i, best_choice[i]]) for i in range(3)
-    ]
+    point_confidences = [float(similarity[i, best_choice[i]]) for i in range(3)]
     confidence = min(point_confidences)
     point_row_margins = []
     for i in range(3):
         chosen = best_choice[i]
         others = [
-            float(similarity[i, j])
-            for j in range(len(candidate_boxes))
-            if j != chosen
+            float(similarity[i, j]) for j in range(len(candidate_boxes)) if j != chosen
         ]
         runner_up = max(others) if others else float(similarity[i, chosen])
         point_row_margins.append(float(similarity[i, chosen]) - runner_up)
     point_assignment_margins = []
     for i in range(3):
         alternatives = [
-            score
-            for choice, score in ranked
-            if choice[i] != best_choice[i]
+            score for choice, score in ranked if choice[i] != best_choice[i]
         ]
         best_alternative = max(alternatives) if alternatives else best_score
         point_assignment_margins.append(best_score - best_alternative)
@@ -193,9 +199,7 @@ def match_candidates(
             key=lambda j: -float(similarity[i, j]),
         )
         chosen_index = best_choice[i]
-        order = [chosen_index] + [
-            j for j in full_order if j != chosen_index
-        ][:2]
+        order = [chosen_index] + [j for j in full_order if j != chosen_index][:2]
         top_candidates.append(
             [
                 {
@@ -215,9 +219,7 @@ def match_candidates(
         "assignments": list(best_choice),
         "point_confidences": [round(v, 3) for v in point_confidences],
         "point_row_margins": [round(v, 3) for v in point_row_margins],
-        "point_assignment_margins": [
-            round(v, 3) for v in point_assignment_margins
-        ],
+        "point_assignment_margins": [round(v, 3) for v in point_assignment_margins],
         "conflicts": conflicts,
         "top_candidates": top_candidates,
     }
@@ -237,6 +239,9 @@ def solve_decoded_image(
     embedder_weight: float = EMBEDDER_WEIGHT,
     no_embedder: bool = False,
     assignment_mode: str = "sum",
+    ocr=None,
+    ocr_weight: float = 0.0,
+    no_ocr: bool = False,
 ) -> dict:
     """在已解码的 BGR 图像上运行完整的检测与匹配流水线。"""
     if not no_background:
@@ -253,6 +258,10 @@ def solve_decoded_image(
             )
     if not no_embedder and embedder is None:
         embedder = load_matching_embedder()
+    if not no_ocr and ocr_weight and ocr is None:
+        from clickcaptcha.atrust.ocr import load_ocr_matcher
+
+        ocr = load_ocr_matcher()
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     start = caption_start(gray)
     caption, glyph_boxes = caption_templates(gray, start)
@@ -267,6 +276,9 @@ def solve_decoded_image(
         embedder=embedder,
         embedder_weight=embedder_weight,
         assignment_mode=assignment_mode,
+        image_bgr=image,
+        ocr=ocr,
+        ocr_weight=ocr_weight,
     )
     result["detector_boxes"] = len(boxes)
     return result
@@ -301,6 +313,9 @@ def solve_image(
     embedder_weight: float = EMBEDDER_WEIGHT,
     no_embedder: bool = False,
     assignment_mode: str = "sum",
+    ocr=None,
+    ocr_weight: float = 0.0,
+    no_ocr: bool = False,
 ) -> dict:
     image = cv2.imread(str(image_path), cv2.IMREAD_COLOR)
     if image is None:
@@ -318,4 +333,7 @@ def solve_image(
         embedder_weight=embedder_weight,
         no_embedder=no_embedder,
         assignment_mode=assignment_mode,
+        ocr=ocr,
+        ocr_weight=ocr_weight,
+        no_ocr=no_ocr,
     )

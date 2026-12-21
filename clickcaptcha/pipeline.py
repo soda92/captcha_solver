@@ -83,11 +83,15 @@ def main(argv=None) -> int:
     parser.add_argument("--tolerance", type=float, default=15.0)
     parser.add_argument("--background-model", type=Path, default=None)
     parser.add_argument("--no-background", action="store_true")
-    parser.add_argument(
-        "--clean-threshold", type=int, default=DEFAULT_CLEAN_THRESHOLD
-    )
+    parser.add_argument("--clean-threshold", type=int, default=DEFAULT_CLEAN_THRESHOLD)
     parser.add_argument("--no-embedder", action="store_true")
     parser.add_argument("--embedder-weight", type=float, default=EMBEDDER_WEIGHT)
+    parser.add_argument(
+        "--ocr-weight",
+        type=float,
+        default=0.0,
+        help="OCR 辅助匹配权重（0 为关闭；需要额外安装 ddddocr）",
+    )
     parser.add_argument(
         "--assignment-mode",
         choices=("sum", "row_z", "row_norm"),
@@ -119,6 +123,7 @@ def main(argv=None) -> int:
         embedder_weight=args.embedder_weight,
         no_embedder=args.no_embedder,
         assignment_mode=args.assignment_mode,
+        ocr_weight=args.ocr_weight,
     )
     if args.json:
         print(json.dumps(result, indent=2))
