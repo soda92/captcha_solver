@@ -5,6 +5,7 @@
 #   pip install -r requirements.txt
 # 如果还没有数据集和模型文件，先解压资源包：
 #   7z x atrust_assets.7z
+#   7z x models.7z
 numpy==1.24.4
 pillow==11.3.0
 opencv-python-headless==4.11.0.86

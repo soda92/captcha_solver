@@ -83,7 +83,7 @@ class AtrustPredictor:
         ):
             if not path.is_file():
                 raise FileNotFoundError(
-                    f"未找到{label}：{path}。请先执行 `7z x atrust_assets.7z`。"
+                    f"未找到{label}：{path}。请先执行 `7z x atrust_assets.7z` 和 `7z x models.7z`。"
                 )
 
         self.samples_root = samples_root

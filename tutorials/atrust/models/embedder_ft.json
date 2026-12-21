@@ -1,7 +1,0 @@
-{
-  "images": 285,
-  "model_point_accuracy": 0.8187,
-  "model_exact": 0.5368,
-  "pixel_point_accuracy": 0.352,
-  "pixel_exact": 0.014
-}
